@@ -1,0 +1,138 @@
+/**
+ * Shared types + helpers for the public online booking page.
+ * Data comes from the booking_page / booking_slots / booking_create RPCs
+ * (see supabase/migrations/20261129_online_booking.sql).
+ */
+export type BookingBusiness = {
+  name: string
+  logo: string | null
+  color: string | null
+  currency: string
+  locale: string
+  timezone: string
+  time_format: '12h' | '24h'
+  week_starts_on: number
+  phone: string | null
+  address: string | null
+  note: string | null
+  auto_confirm: boolean
+  require_email: boolean
+  max_days: number
+  today: string // YYYY-MM-DD in the salon's time zone
+}
+export type BookingService = { id: string; name: string; duration: number; price: number }
+export type BookingStaff = { id: string; name: string; title: string | null }
+export type BookingBranch = { id: string; name: string; address: string | null }
+export type BookingHours = { branch_id: string | null; weekday: number; opens: string; closes: string }
+export type BookingPageData = {
+  business: BookingBusiness
+  branches: BookingBranch[]
+  services: BookingService[]
+  staff: BookingStaff[]
+  hours: BookingHours[]
+}
+export type BookingResult = { id: string; status: 'confirmed' | 'pending'; staff_name: string | null; services: string; date: string; time: string }
+
+export const BOOKING_ERRORS: Record<string, string> = {
+  SLOT_TAKEN: 'Sorry — that time was just taken. Please pick another time.',
+  TOO_MANY_BOOKINGS: 'You already have several upcoming bookings here. Please contact the business to book more.',
+  RATE_LIMITED: 'This business is receiving a lot of bookings right now. Please try again in a few minutes.',
+  INVALID_NAME: 'Please enter your full name.',
+  INVALID_PHONE: 'Please enter a valid phone number.',
+  INVALID_EMAIL: 'Please enter a valid email address.',
+  EMAIL_REQUIRED: 'Please enter your email address.',
+  BOOKING_UNAVAILABLE: 'Online booking is not available for this business right now.',
+}
+
+export function bookingErrorMessage(raw: string | undefined | null): string {
+  if (!raw) return 'Something went wrong. Please try again.'
+  const key = Object.keys(BOOKING_ERRORS).find((k) => raw.includes(k))
+  return key ? BOOKING_ERRORS[key] : 'Something went wrong. Please try again.'
+}
+
+/** Reserved words that can't be used as a booking link. */
+export const RESERVED_SLUGS = new Set([
+  'admin', 'api', 'app', 'book', 'booking', 'billing', 'support', 'help', 'login', 'signup', 'snipforce',
+  'pricing', 'demo', 'about', 'contact', 'settings', 'dashboard', 'www', 'mail', 'test',
+])
+
+export function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40)
+    .replace(/-+$/g, '')
+}
+
+export function isValidSlug(slug: string): boolean {
+  return /^[a-z0-9]([a-z0-9-]{1,38})[a-z0-9]$/.test(slug) && !RESERVED_SLUGS.has(slug)
+}
+
+/** Hours that apply to a location: its own rows if it has any, otherwise the business defaults. */
+export function hoursFor(hours: BookingHours[], branchId: string | null): BookingHours[] {
+  const own = branchId ? hours.filter((h) => h.branch_id === branchId) : []
+  return own.length ? own : hours.filter((h) => h.branch_id === null)
+}
+
+/** "YYYY-MM-DD" + n days, without time-zone drift. */
+export function addDays(iso: string, n: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + n))
+  return dt.toISOString().slice(0, 10)
+}
+
+export function weekdayOf(iso: string): number {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+}
+
+export function formatTime(hhmm: string, fmt: '12h' | '24h'): string {
+  const [h, m] = hhmm.split(':').map(Number)
+  if (fmt === '24h') return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+  const suffix = h >= 12 ? 'PM' : 'AM'
+  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${suffix}`
+}
+
+export function formatDateLong(iso: string, locale = 'en-US'): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Intl.DateTimeFormat(locale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, d)))
+}
+
+export function formatPrice(n: number, currency: string, locale = 'en-US'): string {
+  try {
+    return new Intl.NumberFormat(locale, { style: 'currency', currency, currencyDisplay: 'narrowSymbol', maximumFractionDigits: n % 1 === 0 ? 0 : 2 }).format(n)
+  } catch {
+    return `${currency} ${n}`
+  }
+}
+
+export function formatDuration(min: number): string {
+  if (min < 60) return `${min} min`
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return m ? `${h} hr ${m} min` : `${h} hr`
+}
+
+/** Calendar file so clients can add the appointment to their phone calendar. */
+export function buildIcs(opts: { title: string; date: string; time: string; durationMin: number; location?: string | null; description?: string }): string {
+  const [y, mo, d] = opts.date.split('-').map(Number)
+  const [h, mi] = opts.time.split(':').map(Number)
+  const start = new Date(Date.UTC(y, mo - 1, d, h, mi))
+  const end = new Date(start.getTime() + opts.durationMin * 60000)
+  // floating local time (no Z): the appointment is at that wall-clock time wherever the salon is
+  const fmt = (dt: Date) => dt.toISOString().replace(/[-:]/g, '').slice(0, 15)
+  const esc = (s: string) => s.replace(/[\\,;]/g, (c) => `\\${c}`).replace(/\n/g, '\\n')
+  return [
+    'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//SnipForce//Booking//EN', 'BEGIN:VEVENT',
+    `UID:${fmt(start)}-${Math.random().toString(36).slice(2)}@snip-force.com`,
+    `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`,
+    `DTSTART:${fmt(start)}`, `DTEND:${fmt(end)}`,
+    `SUMMARY:${esc(opts.title)}`,
+    opts.location ? `LOCATION:${esc(opts.location)}` : '',
+    opts.description ? `DESCRIPTION:${esc(opts.description)}` : '',
+    'END:VEVENT', 'END:VCALENDAR',
+  ].filter(Boolean).join('\r\n')
+}

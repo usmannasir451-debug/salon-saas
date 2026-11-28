@@ -494,3 +494,21 @@ Home, /product, /features/[slug] (10 pages), /industries + 7 pages, /pricing (DB
 
 ### Tests
 `npm test` → `tests/logic.test.ts` (29 tests). DB policy tests were run against a local Postgres replica (see docs/AUDIT_AND_ROADMAP.md).
+
+---
+
+## 13. ONLINE BOOKING (29 Nov 2026)
+
+Migration: `supabase/migrations/20261129_online_booking.sql` (run after 20261128_saas_foundation.sql).
+
+- **Settings** live on `profiles.booking_*` (enabled, slug, auto_confirm, lead_minutes, max_days, slot_minutes, require_email, note). Owner UI: `/settings/booking` (also linked from Settings + sidebar).
+- **Opening hours**: `business_hours` (owner_id, branch_id nullable = default for all locations, weekday 0=Sun, opens, closes). A location with its own rows uses those; a weekday with no row is closed. Existing businesses were seeded Mon–Sat 10:00–19:00.
+- `services.online_bookable`, `staff.online_bookable`; `appointments.source` ('staff' | 'online'), `appointments.client_email`.
+- **Public RPCs** (SECURITY DEFINER, granted to anon): `booking_page(slug)`, `booking_slots(slug, branch, service_ids[], staff|null, date)`, `booking_create(...)`. They check `booking_enabled` + `account_is_active()` (trial/subscription) and never expose other clients' data. Internal helpers (`booking_owner`, `account_is_active`) are not callable by anon.
+- `booking_create` takes `pg_advisory_xact_lock` per business+day and re-checks the slot inside the lock → no double booking under concurrency. Limits: 3 upcoming online bookings per phone per business, 40 online bookings per business per hour. Errors are codes (SLOT_TAKEN, TOO_MANY_BOOKINGS, INVALID_PHONE…) mapped to friendly text in `lib/booking.ts`.
+- It also adds the client to `clients` (by phone) and writes a `notifications` row (type `new_appointment`).
+- **Public page**: `/book/[slug]` (`app/book/[slug]/BookingFlow.tsx`), salon-branded, mobile-first: location → services → staff/anyone → date strip + slots → details → confirmation + .ics. Auto-skips an empty first day.
+- `/api/book` calls `booking_create` then emails the client (if email) and the owner (Resend).
+- Appointments list shows a "Booked online" tag and a mobile Confirm button for pending bookings.
+- Slot rules: slots are generated in minutes from opening time (no midnight wrap), the whole service must end by closing, minimum notice computed in the salon's time zone, "anyone" assigns the least-busy bookable staff member.
+- Tests: `tests/logic.test.ts` (booking helpers) + local Postgres suite (27 cases + concurrency race).

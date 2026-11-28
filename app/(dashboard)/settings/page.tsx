@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import { supportedCurrencies, supportedTimeZones } from '@/lib/region'
 import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
@@ -263,6 +264,18 @@ export default function SettingsPage() {
         </h1>
         <p className="text-sm text-gray-500 mt-0.5">Configure your salon branding and preferences</p>
       </div>
+
+      {/* ── Online booking ── */}
+      <Link href="/settings/booking" className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-white p-4 hover:border-primary/40 hover:bg-primary/5 transition-colors">
+        <span className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10"><Globe className="h-5 w-5 text-primary" /></span>
+          <span>
+            <span className="block font-semibold text-gray-900">Online booking</span>
+            <span className="text-sm text-gray-500">Your booking link, opening hours and booking rules</span>
+          </span>
+        </span>
+        <span className="text-sm font-semibold text-primary">Manage →</span>
+      </Link>
 
       {/* ── Plan Limits ── */}
       {planLimits && (

@@ -12,7 +12,7 @@ export const metadata: Metadata = {
 }
 
 const PILLARS = [
-  { icon: CalendarRange, title: 'Calendar & appointments', body: 'Day, week and staff views. Book returning clients by phone in seconds.', href: '/features/calendar' },
+  { icon: CalendarRange, title: 'Online booking & calendar', body: 'Clients book 24/7 from your own page; your team sees everything in day, week and staff views.', href: '/features/online-booking' },
   { icon: CreditCard, title: 'Point of sale & walk-ins', body: 'Fast checkout with discounts, loyalty, memberships and any payment method.', href: '/features/pos' },
   { icon: Users, title: 'Team, pay & permissions', body: 'Six roles, commission payroll, attendance and per-location access.', href: '/features/staff' },
   { icon: BarChart3, title: 'Reports that explain themselves', body: 'Period-over-period dashboard and a built-in profit & loss.', href: '/features/reporting' },
@@ -31,7 +31,7 @@ export default function HomePage() {
               Run your front desk, team and numbers in one place.
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-8 text-sf-muted">
-              SnipForce brings appointments, walk-ins, checkout, clients, staff and reporting together — so your team spends less time on screens and more time with clients.
+              SnipForce brings online booking, appointments, walk-ins, checkout, clients, staff and reporting together — so your team spends less time on screens and more time with clients.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <PrimaryCta>Start free trial</PrimaryCta>

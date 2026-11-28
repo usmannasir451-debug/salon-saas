@@ -602,6 +602,9 @@ export default function AppointmentsPage() {
                               </div>
                             </div>
                           )}
+                          {(appt as { source?: string }).source === 'online' && (
+                            <span className="inline-flex items-center rounded-full bg-sky-50 px-1.5 py-0.5 text-[10px] font-semibold text-sky-700">Booked online</span>
+                          )}
                           {appt.staff && (
                             <div className="flex items-center gap-1 text-xs text-gray-500">
                               <Users className="w-3 h-3 text-gray-400" />
@@ -627,6 +630,14 @@ export default function AppointmentsPage() {
                           >
                             <MessageCircle className="w-3.5 h-3.5" />
                           </a>
+                        )}
+
+                        {/* Pending bookings (e.g. from the online booking page) need a one-tap confirm on every screen size */}
+                        {appt.status === 'pending' && canEdit(role) && (
+                          <button onClick={() => updateStatus(appt.id, 'confirmed')}
+                            className="sm:hidden text-[10px] px-2 py-1.5 rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 transition-colors font-semibold">
+                            Confirm
+                          </button>
                         )}
 
                         {/* Check In / Bill button for confirmed appointments */}

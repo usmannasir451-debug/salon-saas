@@ -37,6 +37,7 @@ import {
   Crown,
   CreditCard,
   LifeBuoy,
+  Globe,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -266,6 +267,11 @@ export default function Sidebar({
       </nav>
 
       <div className="px-3 pb-2 space-y-0.5">
+        {role === 'owner' && (
+          <Link href="/settings/booking" onClick={() => setMobileOpen(false)} className={cn('flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium', pathname.startsWith('/settings/booking') ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900')}>
+            <Globe className="w-4 h-4 text-gray-400" /> Online booking
+          </Link>
+        )}
         {role === 'owner' && (
           <Link href="/billing" onClick={() => setMobileOpen(false)} className={cn('flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium', pathname.startsWith('/billing') ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900')}>
             <CreditCard className="w-4 h-4 text-gray-400" /> Plan & billing

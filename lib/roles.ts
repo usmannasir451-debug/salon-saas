@@ -19,7 +19,7 @@ export const ROLE_COLORS: Record<UserRole, string> = {
 }
 
 export const ROLE_NAV: Record<UserRole, string[]> = {
-  owner: ['/dashboard', '/appointments', '/calendar', '/walkin', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/team', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/pnl', '/reports', '/export', '/settings', '/settings/audit', '/onboarding', '/billing', '/support'],
+  owner: ['/dashboard', '/appointments', '/calendar', '/walkin', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/team', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/pnl', '/reports', '/export', '/settings', '/settings/audit', '/settings/booking', '/onboarding', '/billing', '/support'],
   regional_manager: ['/dashboard', '/branches', '/reports/pnl', '/reports', '/export'],
   manager: ['/dashboard', '/appointments', '/calendar', '/walkin', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/pnl', '/reports', '/export'],
   receptionist: ['/appointments', '/calendar', '/walkin', '/clients', '/memberships'],

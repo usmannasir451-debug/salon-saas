@@ -11,7 +11,7 @@ export type FeaturePage = {
   eyebrow: string
   title: string
   intro: string
-  preview: 'calendar' | 'pos' | 'appointments' | 'clients' | 'staff' | 'reports' | 'locations' | 'memberships' | 'payments'
+  preview: 'calendar' | 'pos' | 'appointments' | 'clients' | 'staff' | 'reports' | 'locations' | 'memberships' | 'payments' | 'booking'
   sections: FeatureSection[]
   related: string[]
 }
@@ -96,6 +96,22 @@ export const FEATURES: FeaturePage[] = [
       { title: 'Taxes and currencies for your region', body: 'Set your currency, time zone and tax rate once. Prices and receipts follow your local format.', points: ['Any currency', 'Tax rate per business', 'Local date and time formats'] },
     ],
     related: ['pos', 'reporting', 'multi-location'],
+  },
+  {
+    slug: 'online-booking',
+    nav: 'Online booking',
+    navBlurb: 'Clients book themselves, 24/7',
+    group: 'Clients',
+    eyebrow: 'Online booking',
+    title: 'Let clients book while you sleep',
+    intro: 'Every SnipForce business gets its own booking page. Share the link on Instagram, Google and WhatsApp — clients pick a service, a team member and a time that is genuinely free, and the appointment lands straight in your calendar.',
+    preview: 'booking',
+    sections: [
+      { title: 'Only real availability', body: 'Times come from your opening hours and your team’s actual calendar, so clients can never book a slot that is already taken — even if two people try at the same moment.', points: ['Opening hours per location', 'Minimum notice and how far ahead clients can book', 'Slot length you choose'] },
+      { title: 'Your brand, your rules', body: 'The page shows your logo and colour. Confirm bookings automatically or approve each one, choose which services and team members appear, and add a message such as your cancellation policy.', points: ['Auto-confirm or approve', 'Choose bookable services and staff', '“Anyone available” spreads bookings fairly'] },
+      { title: 'Nothing to re-type', body: 'Online bookings appear in Appointments and the calendar with an “Booked online” tag, new clients are added to your client list, and both you and the client get an email confirmation.', points: ['Instant notification', 'Email confirmations', 'Add-to-calendar for clients'] },
+    ],
+    related: ['calendar', 'appointments', 'clients'],
   },
   {
     slug: 'clients',
@@ -225,6 +241,7 @@ export const FAQ: { q: string; a: string }[] = [
   { q: 'Can I use SnipForce in my country and currency?', a: 'Yes. Currency, time zone, tax rate and date format are all settings. Choose your country during signup and SnipForce sets sensible defaults.' },
   { q: 'Does SnipForce process card payments?', a: 'SnipForce records payments by method — cash, card terminal, bank transfer, wallets or anything you configure — and works alongside your existing card terminal. Your subscription to SnipForce is billed securely through Stripe.' },
   { q: 'What happens to my data if I cancel?', a: 'Your data stays yours. You can export clients, appointments, expenses and payroll to CSV at any time — even after your subscription ends.' },
+  { q: 'Can clients book online?', a: 'Yes. Every plan includes an online booking page with your logo and colours. Clients only see times that are genuinely free, and bookings go straight into your calendar.' },
   { q: 'Can my staff have their own logins?', a: 'Yes. Invite your team with one of six roles, customise each person’s permissions, and restrict access to a single location if needed.' },
   { q: 'Is there a contract?', a: 'No. Pay monthly, every six months or annually. Longer terms are discounted, and you can cancel any time from your billing page.' },
 ]

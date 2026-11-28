@@ -35,6 +35,8 @@ export type StaffMember = {
 export type AppointmentStatus = 'pending' | 'confirmed' | 'completed' | 'cancelled' | 'no_show'
 
 export type Appointment = {
+  source?: 'staff' | 'online'
+  client_email?: string | null
   id: string
   user_id: string
   client_name: string

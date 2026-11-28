@@ -20,6 +20,12 @@ Do these in order. Nothing here needs code changes.
 
 ---
 
+## 1b. Online booking migration (29 Nov 2026)
+
+In the Supabase SQL Editor, open `supabase/migrations/20261129_online_booking.sql`, copy **all of its contents**, paste and **Run**. Safe to run more than once. Then each salon turns booking on in **Settings → Online booking**.
+
+---
+
 ## 2. Environment variables (Vercel → Project → Settings → Environment Variables)
 
 | Variable | Required | What it is |

@@ -1,0 +1,273 @@
+'use client'
+
+import { useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
+import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
+import { ArrowLeft, Copy, ExternalLink, Globe, Loader2, Check } from 'lucide-react'
+import { createClient } from '@/lib/supabase/client'
+import { useUserContext } from '@/components/RoleContext'
+import { isValidSlug, slugify, RESERVED_SLUGS } from '@/lib/booking'
+import { cn } from '@/lib/utils'
+
+type Hour = { weekday: number; open: boolean; opens: string; closes: string }
+type Row = { id: string; name: string; online_bookable: boolean }
+
+const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+const ORDER = [1, 2, 3, 4, 5, 6, 0]
+const emptyWeek = (): Hour[] => DAYS.map((_, i) => ({ weekday: i, open: i >= 1 && i <= 6, opens: '10:00', closes: '19:00' }))
+
+const inp = 'h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none focus:border-primary focus:ring-3 focus:ring-primary/15'
+
+export default function BookingSettingsPage() {
+  const { role, ownerId } = useUserContext()
+  const router = useRouter()
+  const supabase = useMemo(() => createClient(), [])
+  const [loading, setLoading] = useState(true)
+  const [saving, setSaving] = useState(false)
+  const [origin, setOrigin] = useState('')
+
+  const [s, setS] = useState({
+    booking_enabled: false, booking_slug: '', booking_auto_confirm: true, booking_lead_minutes: 120,
+    booking_max_days: 60, booking_slot_minutes: 15, booking_require_email: false, booking_note: '',
+  })
+  const [salonName, setSalonName] = useState('')
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([])
+  const [scope, setScope] = useState<string>('default') // 'default' or branch id
+  const [weeks, setWeeks] = useState<Record<string, Hour[]>>({ default: emptyWeek() })
+  const [ownHours, setOwnHours] = useState<Record<string, boolean>>({})
+  const [services, setServices] = useState<Row[]>([])
+  const [staff, setStaff] = useState<Row[]>([])
+
+  useEffect(() => {
+    setOrigin(window.location.origin)
+    if (role !== 'owner') { router.replace('/dashboard'); return }
+    ;(async () => {
+      const [p, b, h, sv, st] = await Promise.all([
+        supabase.from('profiles').select('salon_name, booking_enabled, booking_slug, booking_auto_confirm, booking_lead_minutes, booking_max_days, booking_slot_minutes, booking_require_email, booking_note').eq('id', ownerId).single(),
+        supabase.from('branches').select('id, name').eq('user_id', ownerId).order('created_at'),
+        supabase.from('business_hours').select('branch_id, weekday, opens, closes').eq('owner_id', ownerId),
+        supabase.from('services').select('id, name, online_bookable').eq('user_id', ownerId).order('name'),
+        supabase.from('staff').select('id, name, online_bookable').eq('user_id', ownerId).eq('is_active', true).order('name'),
+      ])
+      if (p.data) {
+        setSalonName(p.data.salon_name ?? '')
+        setS({
+          booking_enabled: !!p.data.booking_enabled,
+          booking_slug: p.data.booking_slug ?? slugify(p.data.salon_name ?? ''),
+          booking_auto_confirm: p.data.booking_auto_confirm ?? true,
+          booking_lead_minutes: p.data.booking_lead_minutes ?? 120,
+          booking_max_days: p.data.booking_max_days ?? 60,
+          booking_slot_minutes: p.data.booking_slot_minutes ?? 15,
+          booking_require_email: !!p.data.booking_require_email,
+          booking_note: p.data.booking_note ?? '',
+        })
+      }
+      setBranches(b.data ?? [])
+      const w: Record<string, Hour[]> = { default: emptyWeek().map((d) => ({ ...d, open: false })) }
+      const own: Record<string, boolean> = {}
+      for (const row of h.data ?? []) {
+        const key = row.branch_id ?? 'default'
+        if (!w[key]) w[key] = emptyWeek().map((d) => ({ ...d, open: false }))
+        if (row.branch_id) own[row.branch_id] = true
+        w[key][row.weekday] = { weekday: row.weekday, open: true, opens: String(row.opens).slice(0, 5), closes: String(row.closes).slice(0, 5) }
+      }
+      if (!(h.data ?? []).some((r) => r.branch_id === null)) w.default = emptyWeek()
+      setWeeks(w); setOwnHours(own)
+      setServices((sv.data ?? []) as Row[]); setStaff((st.data ?? []) as Row[])
+      setLoading(false)
+    })()
+  }, [role, ownerId, router, supabase])
+
+  const link = `${origin || 'https://snip-force.com'}/book/${s.booking_slug}`
+  const slugOk = isValidSlug(s.booking_slug)
+  const week = weeks[scope] ?? weeks.default
+  const usingDefault = scope !== 'default' && !ownHours[scope]
+
+  function setDay(i: number, patch: Partial<Hour>) {
+    setWeeks((w) => ({ ...w, [scope]: (w[scope] ?? w.default).map((d) => (d.weekday === i ? { ...d, ...patch } : d)) }))
+  }
+
+  async function save() {
+    if (!slugOk) { toast.error(RESERVED_SLUGS.has(s.booking_slug) ? 'That link name is reserved — please choose another.' : 'Link must be 3–40 lowercase letters, numbers or dashes.'); return }
+    for (const [key, days] of Object.entries(weeks)) {
+      if (key !== 'default' && !ownHours[key]) continue
+      const bad = days.find((d) => d.open && d.closes <= d.opens)
+      if (bad) { toast.error(`${DAYS[bad.weekday]}: closing time must be after opening time`); return }
+    }
+    if (s.booking_enabled && !services.some((x) => x.online_bookable)) { toast.error('Turn on at least one service for online booking'); return }
+    if (s.booking_enabled && !staff.some((x) => x.online_bookable)) { toast.error('Turn on at least one team member for online booking'); return }
+
+    setSaving(true)
+    const { error } = await supabase.from('profiles').update({ ...s, booking_note: s.booking_note.trim() || null }).eq('id', ownerId)
+    if (error) {
+      setSaving(false)
+      toast.error(error.message.includes('booking_slug_key') ? 'That link is already taken — try another.' : error.message)
+      return
+    }
+
+    // Replace hours: default + any location that has its own hours
+    const rows: { owner_id: string; branch_id: string | null; weekday: number; opens: string; closes: string }[] = []
+    for (const [key, days] of Object.entries(weeks)) {
+      if (key !== 'default' && !ownHours[key]) continue
+      for (const d of days) if (d.open) rows.push({ owner_id: ownerId, branch_id: key === 'default' ? null : key, weekday: d.weekday, opens: d.opens, closes: d.closes })
+    }
+    const del = await supabase.from('business_hours').delete().eq('owner_id', ownerId)
+    const ins = rows.length ? await supabase.from('business_hours').insert(rows) : { error: null }
+
+    // Bookable flags
+    const flagJobs = [
+      ...services.map((x) => supabase.from('services').update({ online_bookable: x.online_bookable }).eq('id', x.id)),
+      ...staff.map((x) => supabase.from('staff').update({ online_bookable: x.online_bookable }).eq('id', x.id)),
+    ]
+    const flagResults = await Promise.all(flagJobs)
+    setSaving(false)
+    const err = del.error ?? ins.error ?? flagResults.find((r) => r.error)?.error
+    if (err) { toast.error(err.message); return }
+    toast.success(s.booking_enabled ? 'Saved — your booking page is live' : 'Saved')
+  }
+
+  if (loading) return <div className="flex h-[60vh] items-center justify-center"><Loader2 className="h-6 w-6 animate-spin text-gray-400" /></div>
+
+  return (
+    <div className="mx-auto max-w-4xl px-4 py-8 lg:px-8">
+      <Link href="/settings" className="inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900"><ArrowLeft className="h-4 w-4" /> Settings</Link>
+      <div className="mt-3 flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900"><Globe className="h-6 w-6 text-primary" /> Online booking</h1>
+          <p className="mt-1 text-sm text-gray-500">Let clients book themselves from your website, Instagram or Google profile — 24/7.</p>
+        </div>
+        <button onClick={save} disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-60">
+          {saving && <Loader2 className="h-4 w-4 animate-spin" />} Save changes
+        </button>
+      </div>
+
+      {/* Enable + link */}
+      <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
+        <label className="flex items-center justify-between gap-4">
+          <span>
+            <span className="block font-semibold text-gray-900">Accept online bookings</span>
+            <span className="text-sm text-gray-500">{s.booking_enabled ? 'Your booking page is visible to clients.' : 'Your booking page is switched off.'}</span>
+          </span>
+          <button type="button" role="switch" aria-checked={s.booking_enabled} onClick={() => setS({ ...s, booking_enabled: !s.booking_enabled })}
+            className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors', s.booking_enabled ? 'bg-primary' : 'bg-gray-300')}>
+            <span className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform', s.booking_enabled ? 'translate-x-5' : 'translate-x-0.5')} />
+          </button>
+        </label>
+        <div className="mt-5">
+          <label htmlFor="slug" className="mb-1.5 block text-sm font-medium text-gray-700">Your booking link</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className={cn('flex flex-1 items-center overflow-hidden rounded-lg border bg-gray-50', slugOk ? 'border-gray-200' : 'border-red-300')}>
+              <span className="pl-3 text-sm text-gray-400">{(origin || 'https://snip-force.com').replace(/^https?:\/\//, '')}/book/</span>
+              <input id="slug" value={s.booking_slug} onChange={(e) => setS({ ...s, booking_slug: slugify(e.target.value) })} className="h-10 min-w-0 flex-1 bg-white px-2 text-sm outline-none" placeholder={slugify(salonName) || 'your-salon'} />
+            </div>
+            <button type="button" onClick={() => { navigator.clipboard.writeText(link); toast.success('Link copied') }} className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-sm font-medium hover:bg-gray-50"><Copy className="h-4 w-4" /> Copy</button>
+            {s.booking_enabled && <a href={link} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-sm font-medium hover:bg-gray-50"><ExternalLink className="h-4 w-4" /> Open</a>}
+          </div>
+          {!slugOk && <p className="mt-1 text-xs text-red-600">Use 3–40 lowercase letters, numbers or dashes{RESERVED_SLUGS.has(s.booking_slug) ? ' (this name is reserved)' : ''}.</p>}
+          <p className="mt-2 text-xs text-gray-500">Add it to your Instagram bio, Google Business profile, WhatsApp status and website. Save first if you changed it.</p>
+        </div>
+      </section>
+
+      {/* Rules */}
+      <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
+        <h2 className="font-semibold text-gray-900">Booking rules</h2>
+        <div className="mt-4 grid gap-4 sm:grid-cols-3">
+          <label className="text-sm"><span className="mb-1.5 block font-medium text-gray-700">Minimum notice</span>
+            <select className={cn(inp, 'w-full')} value={s.booking_lead_minutes} onChange={(e) => setS({ ...s, booking_lead_minutes: Number(e.target.value) })}>
+              {[[0, 'None'], [30, '30 minutes'], [60, '1 hour'], [120, '2 hours'], [240, '4 hours'], [720, '12 hours'], [1440, '1 day'], [2880, '2 days']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select></label>
+          <label className="text-sm"><span className="mb-1.5 block font-medium text-gray-700">Book up to</span>
+            <select className={cn(inp, 'w-full')} value={s.booking_max_days} onChange={(e) => setS({ ...s, booking_max_days: Number(e.target.value) })}>
+              {[7, 14, 30, 60, 90, 180].map((v) => <option key={v} value={v}>{v} days ahead</option>)}
+            </select></label>
+          <label className="text-sm"><span className="mb-1.5 block font-medium text-gray-700">Time slots every</span>
+            <select className={cn(inp, 'w-full')} value={s.booking_slot_minutes} onChange={(e) => setS({ ...s, booking_slot_minutes: Number(e.target.value) })}>
+              {[10, 15, 20, 30, 60].map((v) => <option key={v} value={v}>{v} minutes</option>)}
+            </select></label>
+        </div>
+        <div className="mt-4 space-y-3 text-sm">
+          <label className="flex items-start gap-2.5"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--primary)]" checked={s.booking_auto_confirm} onChange={(e) => setS({ ...s, booking_auto_confirm: e.target.checked })} />
+            <span><span className="font-medium text-gray-800">Confirm bookings automatically</span><span className="block text-gray-500">Off: bookings arrive as “pending” and you confirm them in Appointments.</span></span></label>
+          <label className="flex items-start gap-2.5"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--primary)]" checked={s.booking_require_email} onChange={(e) => setS({ ...s, booking_require_email: e.target.checked })} />
+            <span><span className="font-medium text-gray-800">Require an email address</span><span className="block text-gray-500">Clients always get an email confirmation when they give one.</span></span></label>
+        </div>
+        <label className="mt-4 block text-sm"><span className="mb-1.5 block font-medium text-gray-700">Message on your booking page <span className="font-normal text-gray-400">(optional)</span></span>
+          <textarea rows={2} maxLength={500} value={s.booking_note} onChange={(e) => setS({ ...s, booking_note: e.target.value })} placeholder="e.g. Please arrive 5 minutes early. Cancellations need 24 hours’ notice."
+            className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-primary focus:ring-3 focus:ring-primary/15" /></label>
+      </section>
+
+      {/* Hours */}
+      <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div><h2 className="font-semibold text-gray-900">Opening hours</h2><p className="text-sm text-gray-500">Clients can only book inside these hours.</p></div>
+          {branches.length > 1 && (
+            <select aria-label="Location" className={inp} value={scope} onChange={(e) => setScope(e.target.value)}>
+              <option value="default">All locations (default)</option>
+              {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+            </select>
+          )}
+        </div>
+        {scope !== 'default' && (
+          <label className="mt-4 flex items-center gap-2 text-sm">
+            <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={!!ownHours[scope]} onChange={(e) => {
+              setOwnHours({ ...ownHours, [scope]: e.target.checked })
+              if (e.target.checked && !weeks[scope]) setWeeks({ ...weeks, [scope]: weeks.default.map((d) => ({ ...d })) })
+            }} />
+            This location has its own hours
+          </label>
+        )}
+        <div className={cn('mt-4 divide-y divide-gray-100', usingDefault && 'pointer-events-none opacity-40')}>
+          {ORDER.map((i) => {
+            const d = week[i]
+            return (
+              <div key={i} className="flex flex-wrap items-center gap-3 py-2.5">
+                <label className="flex w-36 items-center gap-2 text-sm font-medium text-gray-800">
+                  <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={d.open} onChange={(e) => setDay(i, { open: e.target.checked })} /> {DAYS[i]}
+                </label>
+                {d.open ? (
+                  <div className="flex items-center gap-2 text-sm">
+                    <input type="time" aria-label={`${DAYS[i]} opens`} className={inp} value={d.opens} onChange={(e) => setDay(i, { opens: e.target.value })} />
+                    <span className="text-gray-400">to</span>
+                    <input type="time" aria-label={`${DAYS[i]} closes`} className={inp} value={d.closes} onChange={(e) => setDay(i, { closes: e.target.value })} />
+                  </div>
+                ) : <span className="text-sm text-gray-400">Closed</span>}
+              </div>
+            )
+          })}
+        </div>
+        {usingDefault && <p className="mt-2 text-xs text-gray-500">Using the default hours for all locations.</p>}
+      </section>
+
+      {/* Services + staff */}
+      <div className="mt-6 grid gap-6 md:grid-cols-2">
+        {([['Services clients can book', services, setServices, '/services'], ['Team members clients can choose', staff, setStaff, '/staff']] as const).map(([title, list, setList, href]) => (
+          <section key={title} className="rounded-xl border border-gray-200 bg-white p-5">
+            <h2 className="font-semibold text-gray-900">{title}</h2>
+            {list.length === 0 ? (
+              <p className="mt-2 text-sm text-gray-500">None yet. <Link href={href} className="text-primary underline">Add some</Link>.</p>
+            ) : (
+              <ul className="mt-3 max-h-80 space-y-1 overflow-y-auto">
+                {list.map((x) => (
+                  <li key={x.id}>
+                    <label className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-50">
+                      <span className="text-gray-800">{x.name}</span>
+                      <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={x.online_bookable}
+                        onChange={(e) => (setList as (fn: (rows: Row[]) => Row[]) => void)((rows) => rows.map((r) => (r.id === x.id ? { ...r, online_bookable: e.target.checked } : r)))} />
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        ))}
+      </div>
+
+      <div className="mt-6 flex justify-end">
+        <button onClick={save} disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-60">
+          {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Save changes
+        </button>
+      </div>
+    </div>
+  )
+}

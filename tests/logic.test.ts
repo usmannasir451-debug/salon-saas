@@ -6,6 +6,7 @@ import { stripQuotedReply, htmlToText } from '../lib/support'
 import { syncSubscription } from '../lib/billing/stripe'
 import { templatesFor } from '../lib/onboarding-templates'
 import { regionFor } from '../lib/region'
+import { slugify, isValidSlug, addDays, weekdayOf, hoursFor, formatTime, buildIcs, bookingErrorMessage } from '../lib/booking'
 
 let passed = 0
 async function t(name: string, fn: () => void | Promise<void>) {
@@ -82,6 +83,18 @@ async function main() {
   await t('unknown country falls back safely', () => assert.equal(regionFor('ZZ').currency, 'USD'))
   await t('starter prices scale to PKR', () => assert.equal(templatesFor('barbershop', 'PKR')[0].price, 1200))
   await t('starter prices in USD unchanged', () => assert.equal(templatesFor('barbershop', 'USD')[0].price, 30))
+
+  console.log('online booking helpers')
+  await t('slugify business names', () => { assert.equal(slugify('Glow Studio & Spa!'), 'glow-studio-spa'); assert.equal(slugify('  Café Noël  '), 'cafe-noel') })
+  await t('valid / invalid / reserved links', () => { assert.ok(isValidSlug('glow-studio')); assert.ok(!isValidSlug('ab')); assert.ok(!isValidSlug('-glow')); assert.ok(!isValidSlug('admin')) })
+  await t('addDays crosses month and year', () => { assert.equal(addDays('2026-11-30', 1), '2026-12-01'); assert.equal(addDays('2026-12-31', 1), '2027-01-01') })
+  await t('weekday of a date (Sunday = 0)', () => { assert.equal(weekdayOf('2026-11-29'), 0); assert.equal(weekdayOf('2026-11-30'), 1) })
+  const hrs = [{ branch_id: null, weekday: 1, opens: '10:00', closes: '19:00' }, { branch_id: 'b2', weekday: 1, opens: '12:00', closes: '14:00' }]
+  await t('location uses its own hours when it has them', () => assert.equal(hoursFor(hrs, 'b2')[0].opens, '12:00'))
+  await t('location falls back to default hours', () => assert.equal(hoursFor(hrs, 'b1')[0].opens, '10:00'))
+  await t('12h / 24h time format', () => { assert.equal(formatTime('00:30', '12h'), '12:30 AM'); assert.equal(formatTime('13:05', '12h'), '1:05 PM'); assert.equal(formatTime('9:00', '24h'), '09:00') })
+  await t('calendar file has correct start/end', () => { const ics = buildIcs({ title: 'Cut, Glow', date: '2026-12-01', time: '23:30', durationMin: 60 }); assert.ok(ics.includes('DTSTART:20261201T233000')); assert.ok(ics.includes('DTEND:20261202T003000')); assert.ok(ics.includes('SUMMARY:Cut\\, Glow')) })
+  await t('database errors become friendly messages', () => { assert.match(bookingErrorMessage('ERROR: SLOT_TAKEN'), /just taken/); assert.match(bookingErrorMessage('weird'), /Something went wrong/) })
 
   console.log('webhook signature checks (route handlers)')
   process.env.STRIPE_SECRET_KEY = 'sk_test_dummy'

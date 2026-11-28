@@ -5,7 +5,7 @@ import { Search, Star, Crown, Phone, Check, TrendingUp, TrendingDown } from 'luc
  * Illustrative interface previews, drawn from the real SnipForce screens.
  * Sample names and amounts are placeholders.
  */
-export type PreviewKind = 'calendar' | 'pos' | 'appointments' | 'clients' | 'staff' | 'reports' | 'locations' | 'memberships' | 'payments'
+export type PreviewKind = 'calendar' | 'pos' | 'appointments' | 'clients' | 'staff' | 'reports' | 'locations' | 'memberships' | 'payments' | 'booking'
 
 function Frame({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) {
   return (
@@ -181,6 +181,21 @@ function StaffPreview() {
   )
 }
 
+function BookingPreview() {
+  const days = [['Mon', 12], ['Tue', 13], ['Wed', 14], ['Thu', 15], ['Fri', 16]]
+  const times = ['10:00', '10:30', '11:30', '12:00', '14:00', '14:30', '15:30', '16:00']
+  return (
+    <Frame title="snip-force.com/book/glow-studio">
+      <div className="space-y-4 p-5 text-xs">
+        <div className="flex items-center gap-2.5"><span className="flex h-8 w-8 items-center justify-center rounded-lg bg-sf-green font-bold text-white">GS</span><div><p className="text-sm font-bold text-sf-ink">Glow Studio</p><p className="text-sf-muted">Cut & style · 60 min · with Amira</p></div></div>
+        <div className="flex gap-2">{days.map(([d, n], i) => <div key={d as string} className={cn('flex w-12 flex-col items-center rounded-lg border py-1.5', i === 1 ? 'border-sf-green bg-sf-green text-white' : 'border-sf-line')}><span className={i === 1 ? 'text-white/80' : 'text-sf-muted'}>{d}</span><span className="text-sm font-bold">{n}</span></div>)}</div>
+        <div className="grid grid-cols-4 gap-2">{times.map((t, i) => <span key={t} className={cn('rounded-md border py-2 text-center font-medium', i === 2 ? 'border-sf-green bg-sf-green text-white' : 'border-sf-line text-sf-ink')}>{t}</span>)}</div>
+        <div className="flex items-center justify-between rounded-lg bg-sf-soft p-3"><span className="text-sf-ink-2">Tue 13 May · 11:30</span><span className="rounded-md bg-sf-green px-3 py-1.5 font-semibold text-white">Confirm booking</span></div>
+      </div>
+    </Frame>
+  )
+}
+
 export function ProductPreview({ kind, className }: { kind: PreviewKind; className?: string }) {
   return (
     <div className={className}>
@@ -190,6 +205,7 @@ export function ProductPreview({ kind, className }: { kind: PreviewKind; classNa
       {kind === 'clients' && <ClientsPreview />}
       {kind === 'memberships' && <ClientsPreview membership />}
       {kind === 'staff' && <StaffPreview />}
+      {kind === 'booking' && <BookingPreview />}
       {(kind === 'reports' || kind === 'payments' || kind === 'locations') && <ReportsPreview variant={kind} />}
     </div>
   )
