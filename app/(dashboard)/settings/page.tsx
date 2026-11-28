@@ -270,8 +270,8 @@ export default function SettingsPage() {
         <span className="flex items-center gap-3">
           <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10"><Globe className="h-5 w-5 text-primary" /></span>
           <span>
-            <span className="block font-semibold text-gray-900">Online booking</span>
-            <span className="text-sm text-gray-500">Your booking link, opening hours and booking rules</span>
+            <span className="block font-semibold text-gray-900">Online booking & reminders</span>
+            <span className="text-sm text-gray-500">Your booking link, opening hours, booking rules and client reminders</span>
           </span>
         </span>
         <span className="text-sm font-semibold text-primary">Manage →</span>

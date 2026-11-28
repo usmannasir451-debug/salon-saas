@@ -110,3 +110,28 @@ Open the Vercel preview deployment for the branch, check it, then merge to `main
 - [ ] Send an email to `hello@` → ticket appears in /admin → Support → reply → reply arrives.
 - [ ] Submit /demo → lead appears in /admin → Leads & demos and an email arrives.
 - [ ] Log in as an existing customer → everything works as before, no onboarding.
+
+
+---
+
+## 7. Appointment reminders (29 Nov 2026)
+
+1. **Database:** run `supabase/migrations/20261129b_reminders.sql` in the SQL Editor (copy all, Run).
+2. **Secret:** in Vercel add `CRON_SECRET` = a long random string (e.g. the one Claude generated for you), then Redeploy.
+3. **Schedule (every 15 minutes):** Supabase → **Database → Extensions** → enable **pg_cron** and **pg_net**. Then in the SQL Editor run (replace `YOUR_CRON_SECRET`):
+
+```sql
+select cron.schedule(
+  'snipforce-reminders',
+  '*/15 * * * *',
+  $$ select net.http_post(
+       url     := 'https://snip-force.com/api/cron/reminders',
+       headers := jsonb_build_object('Authorization', 'Bearer YOUR_CRON_SECRET', 'Content-Type', 'application/json'),
+       body    := '{}'::jsonb
+     ) $$
+);
+```
+
+Check it runs: `select * from cron.job_run_details order by start_time desc limit 5;` and see responses in `select * from net._http_response order by created desc limit 5;` (status 200 with `{"claimed":…,"sent":…}`).
+
+Salons control reminders in **Settings → Online booking & reminders** (on by default, 1 day before). Reminders go to any appointment whose client email is known — from the booking or the client’s profile — and never twice.

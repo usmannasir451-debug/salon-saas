@@ -421,6 +421,14 @@ export default function AppointmentsPage() {
     if (error) { toast.error(error.message); return }
     toast.success(`Marked as ${status}`)
 
+    // Let the client know (only sends when we have their email)
+    if (status === 'confirmed') {
+      fetch('/api/appointments/confirmed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id }) })
+        .then((r) => r.json())
+        .then((r) => { if (r?.emailed) toast.message('Confirmation emailed to the client') })
+        .catch(() => {})
+    }
+
     if (status === 'completed') {
       const appt = appointments.find((a) => a.id === id)
       await Promise.all([

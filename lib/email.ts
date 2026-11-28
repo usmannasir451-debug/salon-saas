@@ -12,6 +12,16 @@ export type SendEmailInput = {
   text?: string
   replyTo?: string
   headers?: Record<string, string>
+  /** Display name to send as (e.g. the salon's name). The address stays EMAIL_FROM's. */
+  fromName?: string
+}
+
+function fromHeader(name?: string): string {
+  const base = process.env.EMAIL_FROM || `SnipForce <${SUPPORT_EMAIL}>`
+  if (!name) return base
+  const address = base.match(/<([^>]+)>/)?.[1] ?? base
+  const clean = name.replace(/["<>\r\n]/g, '').trim().slice(0, 60)
+  return clean ? `"${clean}" <${address}>` : base
 }
 
 export function emailConfigured(): boolean {
@@ -31,7 +41,7 @@ export async function sendEmail(input: SendEmailInput): Promise<{ id?: string; e
       method: 'POST',
       headers: { Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        from: process.env.EMAIL_FROM || `SnipForce <${SUPPORT_EMAIL}>`,
+        from: fromHeader(input.fromName),
         to: Array.isArray(input.to) ? input.to : [input.to],
         subject: input.subject,
         html: input.html,

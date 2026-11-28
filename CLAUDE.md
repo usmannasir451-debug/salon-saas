@@ -512,3 +512,13 @@ Migration: `supabase/migrations/20261129_online_booking.sql` (run after 20261128
 - Appointments list shows a "Booked online" tag and a mobile Confirm button for pending bookings.
 - Slot rules: slots are generated in minutes from opening time (no midnight wrap), the whole service must end by closing, minimum notice computed in the salon's time zone, "anyone" assigns the least-busy bookable staff member.
 - Tests: `tests/logic.test.ts` (booking helpers) + local Postgres suite (27 cases + concurrency race).
+
+
+## 14. REMINDERS (29 Nov 2026)
+
+Migration `20261129b_reminders.sql`: `profiles.reminders_enabled` (default true), `profiles.reminder_hours_before` (2/4/12/24/48, default 24), `appointments.reminder_sent_at`.
+- `claim_due_reminders(limit)` (service role only) selects pending/confirmed appointments starting between now+30min and now+reminder_hours_before **in the salon time zone**, booked before that window opened, for active accounts with reminders on, with a client email (appointment.client_email or clients.email matched by phone digits) — and marks them sent in the same statement with FOR UPDATE SKIP LOCKED (no double sends across overlapping runs).
+- `/api/cron/reminders` (Bearer `CRON_SECRET`, timing-safe compare) sends via `lib/reminders.ts`; failed sends get `reminder_sent_at` reset → retried next run. Scheduled by Supabase pg_cron + pg_net every 15 min (SETUP.md §7). Do NOT add a Vercel cron more frequent than daily (Hobby plan rejects it).
+- `/api/appointments/confirmed` emails the client when a pending appointment is confirmed (called from the appointments page Confirm action; RLS-scoped).
+- `sendEmail({ fromName })` sends as `"Salon Name" <EMAIL_FROM address>` with reply-to the salon's email.
+- Tests: 4 cron-auth unit tests in tests/logic.test.ts; DB suite (due/late/not-yet/too-soon/cancelled/profile-email/no-email/disabled/idempotent/concurrent) and an end-to-end run with simulated Resend incl. retry.

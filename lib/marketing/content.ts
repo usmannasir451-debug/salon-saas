@@ -45,7 +45,7 @@ export const FEATURES: FeaturePage[] = [
     sections: [
       { title: 'Recognise every returning client', body: 'Phone lookup runs as you type. Use the saved name with one click and see visits, points and memberships right under the field — no switching screens.', points: ['Instant client lookup by phone', 'Visit count, loyalty balance and membership shown inline', 'Required details enforced so records stay clean'] },
       { title: 'Check in and bill in one click', body: 'When the client arrives, “Check in / Bill” opens the point of sale with the client, staff member, location and services already filled in. When payment is complete, the appointment is marked completed automatically.', points: ['No re-typing at the desk', 'Appointment and sale stay linked', 'Receipts generated as PDF'] },
-      { title: 'A clear status for every booking', body: 'Pending, confirmed, completed, no-show or cancelled — your team always knows what happened, and your reports stay accurate.', points: ['Five standard statuses', 'Notes for preferences and allergies', 'Historical prices frozen at the time of sale'] },
+      { title: 'Fewer no-shows', body: 'Clients get an automatic email reminder before their appointment — 2 hours to 2 days ahead, you choose — sent from your salon’s name. Confirming a requested booking emails the client too.', points: ['Automatic email reminders', 'Confirmation emails', 'Five clear statuses, from pending to completed'] },
     ],
     related: ['calendar', 'pos', 'clients'],
   },
@@ -109,7 +109,7 @@ export const FEATURES: FeaturePage[] = [
     sections: [
       { title: 'Only real availability', body: 'Times come from your opening hours and your team’s actual calendar, so clients can never book a slot that is already taken — even if two people try at the same moment.', points: ['Opening hours per location', 'Minimum notice and how far ahead clients can book', 'Slot length you choose'] },
       { title: 'Your brand, your rules', body: 'The page shows your logo and colour. Confirm bookings automatically or approve each one, choose which services and team members appear, and add a message such as your cancellation policy.', points: ['Auto-confirm or approve', 'Choose bookable services and staff', '“Anyone available” spreads bookings fairly'] },
-      { title: 'Nothing to re-type', body: 'Online bookings appear in Appointments and the calendar with an “Booked online” tag, new clients are added to your client list, and both you and the client get an email confirmation.', points: ['Instant notification', 'Email confirmations', 'Add-to-calendar for clients'] },
+      { title: 'Nothing to re-type', body: 'Online bookings appear in Appointments and the calendar with an “Booked online” tag, new clients are added to your client list, and both you and the client get an email confirmation.', points: ['Instant notification', 'Email confirmations and reminders', 'Add-to-calendar for clients'] },
     ],
     related: ['calendar', 'appointments', 'clients'],
   },
@@ -242,6 +242,7 @@ export const FAQ: { q: string; a: string }[] = [
   { q: 'Does SnipForce process card payments?', a: 'SnipForce records payments by method — cash, card terminal, bank transfer, wallets or anything you configure — and works alongside your existing card terminal. Your subscription to SnipForce is billed securely through Stripe.' },
   { q: 'What happens to my data if I cancel?', a: 'Your data stays yours. You can export clients, appointments, expenses and payroll to CSV at any time — even after your subscription ends.' },
   { q: 'Can clients book online?', a: 'Yes. Every plan includes an online booking page with your logo and colours. Clients only see times that are genuinely free, and bookings go straight into your calendar.' },
+  { q: 'Does SnipForce send appointment reminders?', a: 'Yes — automatic email reminders before each appointment, sent from your salon’s name, whenever the client’s email is known. You choose how far ahead (2 hours to 2 days). Text and WhatsApp reminders are not available yet.' },
   { q: 'Can my staff have their own logins?', a: 'Yes. Invite your team with one of six roles, customise each person’s permissions, and restrict access to a single location if needed.' },
   { q: 'Is there a contract?', a: 'No. Pay monthly, every six months or annually. Longer terms are discounted, and you can cancel any time from your billing page.' },
 ]

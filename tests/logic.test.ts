@@ -123,6 +123,20 @@ async function main() {
   const valid = await inboundPost(new Request('http://x', { method: 'POST', body, headers: { 'svix-id': id, 'svix-timestamp': ts, 'svix-signature': `v1,${sig}` } }))
   await t('inbound email: valid signature accepted (passes to fetch step)', () => assert.notEqual(valid.status, 401))
 
+  console.log('reminder job security')
+  delete process.env.CRON_SECRET
+  const { GET: cronGet } = await import('../app/api/cron/reminders/route')
+  const noSecret = await cronGet(new Request('http://x/api/cron/reminders', { headers: { authorization: 'Bearer anything' } }))
+  await t('refuses to run when CRON_SECRET is not set (401)', () => assert.equal(noSecret.status, 401))
+  process.env.CRON_SECRET = 'cron-secret-123'
+  const wrong = await cronGet(new Request('http://x/api/cron/reminders', { headers: { authorization: 'Bearer nope' } }))
+  await t('wrong secret rejected (401)', () => assert.equal(wrong.status, 401))
+  const missing = await cronGet(new Request('http://x/api/cron/reminders'))
+  await t('missing header rejected (401)', () => assert.equal(missing.status, 401))
+  delete process.env.RESEND_API_KEY
+  const ok = await cronGet(new Request('http://x/api/cron/reminders', { headers: { authorization: 'Bearer cron-secret-123' } }))
+  await t('right secret passes auth (then reports email not configured, 503)', () => assert.equal(ok.status, 503))
+
   console.log(`\n${passed} passed`)
 }
 main().catch((e) => { console.error(e); process.exit(1) })

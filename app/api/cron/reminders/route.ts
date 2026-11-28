@@ -1,0 +1,56 @@
+import { NextResponse } from 'next/server'
+import crypto from 'node:crypto'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { sendReminderEmail, type AppointmentEmailData } from '@/lib/reminders'
+import { emailConfigured } from '@/lib/email'
+
+export const runtime = 'nodejs'
+export const dynamic = 'force-dynamic'
+
+/**
+ * Sends appointment reminders. Called every 15 minutes by Supabase pg_cron
+ * (see SETUP.md §7) with `Authorization: Bearer <CRON_SECRET>`.
+ * claim_due_reminders() marks appointments as sent atomically; if an email
+ * fails we clear the mark so the next run retries it.
+ */
+function authorized(request: Request): boolean {
+  const secret = process.env.CRON_SECRET
+  if (!secret) return false
+  const got = (request.headers.get('authorization') ?? '').replace(/^Bearer\s+/i, '')
+  const a = Buffer.from(got)
+  const b = Buffer.from(secret)
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+
+async function run(request: Request) {
+  if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  if (!emailConfigured()) return NextResponse.json({ error: 'Email is not configured' }, { status: 503 })
+
+  const admin = createAdminClient()
+  const { data, error } = await admin.rpc('claim_due_reminders', { p_limit: 200 })
+  if (error) {
+    console.error('[cron/reminders] claim failed', error.message)
+    return NextResponse.json({ error: 'Claim failed' }, { status: 500 })
+  }
+
+  const rows = (data ?? []) as (AppointmentEmailData & { appointment_id: string })[]
+  let sent = 0
+  const failed: string[] = []
+
+  // send in small parallel batches to stay well inside Resend's rate limits
+  for (let i = 0; i < rows.length; i += 5) {
+    const batch = rows.slice(i, i + 5)
+    const results = await Promise.all(batch.map((r) => sendReminderEmail(r)))
+    results.forEach((res, j) => (res.error ? failed.push(batch[j].appointment_id) : sent++))
+  }
+
+  if (failed.length) {
+    await admin.from('appointments').update({ reminder_sent_at: null }).in('id', failed)
+    console.error(`[cron/reminders] ${failed.length} reminder(s) failed; will retry next run`)
+  }
+
+  return NextResponse.json({ claimed: rows.length, sent, failed: failed.length })
+}
+
+export const POST = run
+export const GET = run

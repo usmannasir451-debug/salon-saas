@@ -1,0 +1,67 @@
+import 'server-only'
+import { emailLayout, escapeHtml, detailsTable, sendEmail } from '@/lib/email'
+import { formatDateLong, formatTime } from '@/lib/booking'
+import { siteUrl } from '@/lib/billing/stripe'
+
+export type AppointmentEmailData = {
+  client_name: string
+  client_email: string
+  appointment_date: string // YYYY-MM-DD
+  appointment_time: string // HH:MM[:SS]
+  services: string | null
+  staff_name: string | null
+  branch_name: string | null
+  branch_address: string | null
+  salon_name: string | null
+  salon_email: string | null
+  salon_phone: string | null
+  salon_address: string | null
+  locale: string | null
+  time_format: string | null
+  booking_slug?: string | null
+}
+
+function when(d: AppointmentEmailData) {
+  return `${formatDateLong(d.appointment_date, d.locale ?? 'en-US')} at ${formatTime(d.appointment_time.slice(0, 5), (d.time_format as '12h' | '24h') ?? '12h')}`
+}
+
+function body(d: AppointmentEmailData, intro: string) {
+  const salon = d.salon_name ?? 'your salon'
+  const where = d.branch_address ?? d.salon_address
+  const firstName = escapeHtml(d.client_name.split(' ')[0] || d.client_name)
+  return `<p>Hi ${firstName},</p>
+    <p>${intro}</p>
+    ${detailsTable([
+      ['When', when(d)],
+      ['Services', d.services],
+      ['With', d.staff_name],
+      ['Where', [d.branch_name, where].filter(Boolean).join(' · ') || null],
+      ['Phone', d.salon_phone],
+    ])}
+    <p style="font-size:13px;color:#64748b;margin-top:18px">Need to change or cancel? Reply to this email${d.salon_phone ? ` or call ${escapeHtml(d.salon_phone)}` : ''}.</p>
+    ${d.booking_slug ? `<p style="font-size:13px;margin-top:6px"><a href="${siteUrl()}/book/${encodeURIComponent(d.booking_slug)}" style="color:#0b5cd6">Book your next visit with ${escapeHtml(salon)} →</a></p>` : ''}`
+}
+
+/** Day-before style reminder. */
+export function sendReminderEmail(d: AppointmentEmailData) {
+  const salon = d.salon_name ?? 'your salon'
+  return sendEmail({
+    to: d.client_email,
+    fromName: salon,
+    replyTo: d.salon_email ?? undefined,
+    subject: `Reminder: your appointment at ${salon}, ${when(d)}`,
+    html: emailLayout('Your appointment is coming up', body(d, `This is a friendly reminder of your appointment at <strong>${escapeHtml(salon)}</strong>.`)),
+  })
+}
+
+/** Sent when the salon confirms a pending (e.g. online) booking. */
+export function sendConfirmedEmail(d: AppointmentEmailData) {
+  const salon = d.salon_name ?? 'your salon'
+  return sendEmail({
+    to: d.client_email,
+    fromName: salon,
+    replyTo: d.salon_email ?? undefined,
+    subject: `Confirmed: your appointment at ${salon}, ${when(d)}`,
+    html: emailLayout('Your appointment is confirmed', body(d, `Good news — <strong>${escapeHtml(salon)}</strong> has confirmed your appointment.`)),
+  })
+}

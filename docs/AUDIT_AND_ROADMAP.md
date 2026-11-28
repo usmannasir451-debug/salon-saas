@@ -48,7 +48,7 @@ Next.js 16 / React 19 / Tailwind 4 app on Vercel with Supabase (Postgres + Auth 
 
 ### Next — product depth (highest customer value)
 1. ~~**Online booking page**~~ — **shipped 29 Nov 2026** (`/book/[slug]`, Settings → Online booking). Next for it: deposits / card-on-file, client self-reschedule and cancel links.
-2. **Automated reminders** (email first, then SMS/WhatsApp) — confirmations, 24h reminders, no-show follow-up.
+2. ~~**Automated reminders**~~ — **email reminders + confirmation emails shipped 29 Nov 2026**. Next: SMS/WhatsApp (needs a provider such as Twilio or the WhatsApp Business API) and no-show follow-ups.
 3. **Calendar v2**: drag-and-drop to move/resize, month view, staff working hours & time off, blocked time, conflict indicators drawn on the grid, branch filter.
 4. **Atomic checkout**: move POS completion into one Postgres function (sale + services + loyalty + membership redemption in a single transaction).
 5. **Role-level RLS**: enforce receptionist/cashier/staff permissions in the database, not only in the UI.

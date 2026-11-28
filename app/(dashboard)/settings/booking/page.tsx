@@ -30,6 +30,7 @@ export default function BookingSettingsPage() {
   const [s, setS] = useState({
     booking_enabled: false, booking_slug: '', booking_auto_confirm: true, booking_lead_minutes: 120,
     booking_max_days: 60, booking_slot_minutes: 15, booking_require_email: false, booking_note: '',
+    reminders_enabled: true, reminder_hours_before: 24,
   })
   const [salonName, setSalonName] = useState('')
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([])
@@ -44,7 +45,7 @@ export default function BookingSettingsPage() {
     if (role !== 'owner') { router.replace('/dashboard'); return }
     ;(async () => {
       const [p, b, h, sv, st] = await Promise.all([
-        supabase.from('profiles').select('salon_name, booking_enabled, booking_slug, booking_auto_confirm, booking_lead_minutes, booking_max_days, booking_slot_minutes, booking_require_email, booking_note').eq('id', ownerId).single(),
+        supabase.from('profiles').select('salon_name, booking_enabled, booking_slug, booking_auto_confirm, booking_lead_minutes, booking_max_days, booking_slot_minutes, booking_require_email, booking_note, reminders_enabled, reminder_hours_before').eq('id', ownerId).single(),
         supabase.from('branches').select('id, name').eq('user_id', ownerId).order('created_at'),
         supabase.from('business_hours').select('branch_id, weekday, opens, closes').eq('owner_id', ownerId),
         supabase.from('services').select('id, name, online_bookable').eq('user_id', ownerId).order('name'),
@@ -61,6 +62,8 @@ export default function BookingSettingsPage() {
           booking_slot_minutes: p.data.booking_slot_minutes ?? 15,
           booking_require_email: !!p.data.booking_require_email,
           booking_note: p.data.booking_note ?? '',
+          reminders_enabled: p.data.reminders_enabled ?? true,
+          reminder_hours_before: p.data.reminder_hours_before ?? 24,
         })
       }
       setBranches(b.data ?? [])
@@ -195,6 +198,29 @@ export default function BookingSettingsPage() {
         <label className="mt-4 block text-sm"><span className="mb-1.5 block font-medium text-gray-700">Message on your booking page <span className="font-normal text-gray-400">(optional)</span></span>
           <textarea rows={2} maxLength={500} value={s.booking_note} onChange={(e) => setS({ ...s, booking_note: e.target.value })} placeholder="e.g. Please arrive 5 minutes early. Cancellations need 24 hours’ notice."
             className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-primary focus:ring-3 focus:ring-primary/15" /></label>
+      </section>
+
+      {/* Reminders */}
+      <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
+        <div className="flex items-center justify-between gap-4">
+          <span>
+            <span className="block font-semibold text-gray-900">Appointment reminders</span>
+            <span className="text-sm text-gray-500">Email clients before their appointment — online and staff-booked — whenever we have their email address. Cuts no-shows.</span>
+          </span>
+          <button type="button" role="switch" aria-checked={s.reminders_enabled} aria-label="Appointment reminders" onClick={() => setS({ ...s, reminders_enabled: !s.reminders_enabled })}
+            className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors', s.reminders_enabled ? 'bg-primary' : 'bg-gray-300')}>
+            <span className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform', s.reminders_enabled ? 'translate-x-5' : 'translate-x-0.5')} />
+          </button>
+        </div>
+        {s.reminders_enabled && (
+          <label className="mt-4 flex flex-wrap items-center gap-2 text-sm text-gray-700">Send the reminder
+            <select aria-label="Reminder timing" className={inp} value={s.reminder_hours_before} onChange={(e) => setS({ ...s, reminder_hours_before: Number(e.target.value) })}>
+              {[[2, '2 hours'], [4, '4 hours'], [12, '12 hours'], [24, '1 day'], [48, '2 days']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+            before the appointment
+          </label>
+        )}
+        <p className="mt-3 text-xs text-gray-500">Emails come from your salon’s name, and client replies go to your account email. Tip: add clients’ email addresses to their profiles so they get reminders too.</p>
       </section>
 
       {/* Hours */}
