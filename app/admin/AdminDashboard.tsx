@@ -92,7 +92,7 @@ type Salon = {
   salon_name: string | null
   subscription_status: string | null
   created_at: string
-  last_set_password: string | null
+  last_set_password?: string | null
   member_count?: number
   max_branches?: number | null
   max_staff?: number | null
@@ -113,7 +113,7 @@ type SalonDetailData = {
     display_name: string | null
     status: string
     joined_at: string | null
-    last_set_password: string | null
+    last_set_password?: string | null
     permissions: string[] | null
   }>
   appointmentCount: number
@@ -127,7 +127,7 @@ const STATUS_STYLES: Record<string, string> = {
   lost: 'bg-gray-100 text-gray-500 border-gray-200',
 }
 
-export default function AdminDashboard({ salons: initialSalons }: { salons: Salon[] }) {
+export default function AdminDashboard({ salons: initialSalons, embedded = false }: { salons: Salon[]; embedded?: boolean }) {
   const router = useRouter()
   const [salons, setSalons] = useState(initialSalons)
   const [activeView, setActiveView] = useState<'salons' | 'leads'>('salons')
@@ -413,9 +413,8 @@ export default function AdminDashboard({ salons: initialSalons }: { salons: Salo
         toast.error(res.error)
       } else {
         toast.success('Password reset')
-        setSalons((prev) =>
-          prev.map((s) => (s.id === resetSalonId ? { ...s, last_set_password: resetPw } : s))
-        )
+        navigator.clipboard?.writeText(resetPw).catch(() => {})
+        toast.message('New password copied to your clipboard — share it securely. It is not stored.')
         setResetSalonId(null)
         setResetPw('')
       }
@@ -454,7 +453,7 @@ export default function AdminDashboard({ salons: initialSalons }: { salons: Salo
     if (!credentials) return
     const origin = window.location.origin
     navigator.clipboard.writeText(
-      `Welcome to Snipforce!\nLogin URL: ${origin}/login\nEmail: ${credentials.email}\nPassword: ${credentials.password}\nPlease change your password after first login.`
+      `Welcome to SnipForce!\nLogin URL: ${origin}/login\nEmail: ${credentials.email}\nPassword: ${credentials.password}\nPlease change your password after first login.`
     )
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
@@ -468,9 +467,8 @@ export default function AdminDashboard({ salons: initialSalons }: { salons: Salo
 
   function copyLoginLink(salon: Salon) {
     const origin = window.location.origin
-    const pw = salon.last_set_password ?? '[reset password first]'
     navigator.clipboard.writeText(
-      `Welcome to Snipforce!\nLogin URL: ${origin}/login\nEmail: ${salon.email}\nPassword: ${pw}\nPlease change your password after first login.`
+      `Welcome to SnipForce!\nLogin URL: ${origin}/login\nEmail: ${salon.email}\nIf you don't have your password, use "Forgot password?" on the login page.`
     )
     setCopiedLinkId(salon.id)
     setTimeout(() => setCopiedLinkId(null), 2000)
@@ -554,7 +552,8 @@ export default function AdminDashboard({ salons: initialSalons }: { salons: Salo
   )
 
   return (
-    <div className="min-h-screen bg-gray-50 flex">
+    <div className={embedded ? "flex" : "min-h-screen bg-gray-50 flex"}>
+      {!embedded && (<>
       {/* ── Desktop sidebar ── */}
       <aside className="hidden md:flex w-52 bg-white border-r border-gray-200 fixed h-screen flex-col z-10">
         <div className="px-4 py-4 border-b border-gray-200">
@@ -653,10 +652,12 @@ export default function AdminDashboard({ salons: initialSalons }: { salons: Salo
         </div>
       </div>
 
+      </>)}
+
       {/* ── Main content ── */}
-      <main className="md:ml-52 flex-1 min-h-screen">
+      <main className={embedded ? "flex-1 min-w-0" : "md:ml-52 flex-1 min-h-screen"}>
         {activeView === 'salons' ? (
-          <div className="p-4 md:p-6 pt-28 md:pt-6 space-y-4 max-w-5xl">
+          <div className={embedded ? "space-y-4" : "p-4 md:p-6 pt-28 md:pt-6 space-y-4 max-w-5xl"}>
             {/* Salons toolbar */}
             <div className="flex flex-col sm:flex-row gap-3 items-start sm:items-center justify-between">
               <div className="relative w-full sm:w-72">

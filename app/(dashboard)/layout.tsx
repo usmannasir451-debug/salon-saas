@@ -6,6 +6,8 @@ import BrandColorApplier from '@/components/BrandColorApplier'
 import { RoleProvider, type UserCtx } from '@/components/RoleContext'
 import { PermissionGuard } from '@/components/PermissionGuard'
 import type { UserRole } from '@/lib/types'
+import AccountBanner from '@/components/AccountBanner'
+import { accessState, type AccountAccess } from '@/lib/billing/access'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
@@ -43,6 +45,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   const enabledModules = (profile?.enabled_modules as string[] | null) ?? null
 
+  // Account state for the trial / payment banner, and activity for the admin usage view
+  const [{ data: access }] = await Promise.all([
+    supabase.rpc('get_account_access').maybeSingle<AccountAccess>(),
+    supabase.rpc('touch_last_active'),
+  ])
+  const state = access ? accessState(access) : { kind: 'ok' as const }
+
   const ctx: UserCtx = { role, ownerId, staffId, permissions, enabledModules, isOwner, displayName }
 
   return (
@@ -61,10 +70,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
         />
         <div className="lg:pl-60">
           <main className="pt-16 lg:pt-0 min-h-screen">
+            <AccountBanner state={state} isOwner={isOwner} />
             <PermissionGuard>{children}</PermissionGuard>
           </main>
           <footer className="lg:block text-center py-3 text-xs text-gray-300">
-            Powered by Snipforce
+            Powered by SnipForce
           </footer>
         </div>
         <FloatingWalkIn />

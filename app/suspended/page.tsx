@@ -1,52 +1,33 @@
-import { createClient } from '@/lib/supabase/server'
+import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { Button } from '@/components/ui/button'
-import { Scissors, MessageCircle } from 'lucide-react'
+import { createClient } from '@/lib/supabase/server'
+import { Logo } from '@/components/brand/Logo'
+import { Mail, MessageCircle, LifeBuoy } from 'lucide-react'
+
+export const metadata = { title: 'Account paused', robots: { index: false } }
 
 export default async function SuspendedPage() {
   const supabase = await createClient()
   const { data: { user } } = await supabase.auth.getUser()
-
   if (!user) redirect('/login')
 
+  const whatsapp = process.env.NEXT_PUBLIC_SUPPORT_WHATSAPP ?? '923171116067'
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-pink-50 via-white to-rose-50 flex flex-col items-center justify-center px-4">
-      <div className="w-full max-w-md text-center">
-        <div className="inline-flex items-center gap-2 mb-8">
-          <div className="w-10 h-10 bg-primary rounded-lg flex items-center justify-center">
-            <Scissors className="w-5 h-5 text-white" />
+    <div className="flex min-h-screen flex-col items-center justify-center bg-sf-soft px-4">
+      <div className="w-full max-w-md">
+        <div className="mb-8 flex justify-center"><Logo /></div>
+        <div className="rounded-xl border border-sf-line bg-white p-8 text-center">
+          <h1 className="font-display text-2xl font-bold text-sf-ink">Your account is paused</h1>
+          <p className="mt-3 text-sf-muted">Access to this SnipForce account has been paused. Your data is safe. Contact us and we’ll help you restore access.</p>
+          <div className="mt-7 grid gap-2.5">
+            <Link href="/support" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-sf-blue font-semibold text-white hover:bg-sf-blue-dark"><LifeBuoy className="h-4 w-4" /> Open a support request</Link>
+            <a href="mailto:hello@mettletechnologies.com" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-sf-line font-semibold text-sf-ink hover:bg-sf-soft"><Mail className="h-4 w-4" /> hello@mettletechnologies.com</a>
+            {whatsapp && <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-sf-line font-semibold text-sf-ink hover:bg-sf-soft"><MessageCircle className="h-4 w-4 text-emerald-600" /> WhatsApp</a>}
           </div>
-          <span className="font-bold text-xl text-gray-900">Snipforce</span>
         </div>
-
-        <div className="bg-white rounded-2xl shadow-xl shadow-gray-200/50 p-8 border border-gray-100">
-          <div className="w-16 h-16 bg-red-50 rounded-full flex items-center justify-center mx-auto mb-4">
-            <div className="w-8 h-8 rounded-full bg-red-100 flex items-center justify-center">
-              <div className="w-3 h-3 rounded-full bg-red-500" />
-            </div>
-          </div>
-
-          <h1 className="text-2xl font-bold text-gray-900 mb-3">Account Suspended</h1>
-          <p className="text-gray-600 mb-8">
-            Your account has been suspended. Please contact Snipforce support to restore access.
-          </p>
-
-          <a
-            href="https://wa.me/923171116067"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Button className="w-full bg-green-500 hover:bg-green-600 text-white h-11 text-base">
-              <MessageCircle className="w-5 h-5 mr-2" />
-              Contact Support on WhatsApp
-            </Button>
-          </a>
-        </div>
-
-        <form action="/auth/signout" method="post" className="mt-4">
-          <button type="submit" className="text-sm text-gray-400 hover:text-gray-600 transition-colors">
-            Sign out
-          </button>
+        <form action="/auth/signout" method="post" className="mt-4 text-center">
+          <button type="submit" className="text-sm text-sf-muted hover:text-sf-ink">Sign out</button>
         </form>
       </div>
     </div>

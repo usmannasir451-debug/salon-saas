@@ -43,13 +43,13 @@ const MODULE_PATH_MAP: Record<string, string[]> = {
 }
 
 // Always blocked for sub-users — even if owner accidentally grants these permissions
-const OWNER_ONLY_PATHS = ['/team', '/settings', '/payroll', '/admin']
+const OWNER_ONLY_PATHS = ['/team', '/settings', '/payroll', '/admin', '/billing']
 const OWNER_ONLY_PERM_KEYS = new Set(['team', 'settings', 'payroll', 'team_members'])
 
 function isModuleEnabled(pathname: string, enabledModules: string[] | null | undefined): boolean {
   if (!enabledModules) return true // no restriction if null (all enabled)
   // These paths are always accessible
-  if (pathname.startsWith('/export') || pathname.startsWith('/onboarding') || pathname.startsWith('/suspended')) return true
+  if (pathname.startsWith('/export') || pathname.startsWith('/onboarding') || pathname.startsWith('/suspended') || pathname.startsWith('/billing') || pathname.startsWith('/support')) return true
 
   for (const [mod, paths] of Object.entries(MODULE_PATH_MAP)) {
     const covers = paths.some((p) => pathname === p || pathname.startsWith(p + '/'))
@@ -87,6 +87,7 @@ export function PermissionGuard({ children }: { children: React.ReactNode }) {
 
     // Sub-user role/permission checks
     if (role === 'owner') return
+    if (pathname === '/support' || pathname.startsWith('/support/')) return // every team member can contact support
 
     const isOwnerOnlyPath = OWNER_ONLY_PATHS.some(
       (p) => pathname === p || pathname.startsWith(p + '/')

@@ -28,20 +28,34 @@ export interface InvoiceData {
   discountAmount?: number
   discountLabel?: string
   taxPercentage?: number
+  /** Tax already calculated at checkout. When set, `total` already includes it. */
+  taxAmount?: number
   total: number
   paymentMethod?: string
   currency?: string
 }
 
-function formatMoney(n: number, currency = 'PKR') {
-  return `${currency} ${Math.round(n).toLocaleString()}`
+function formatMoney(n: number, currency = 'USD') {
+  // ASCII-safe for the PDF font: currency code + locale-grouped number with the currency's own decimals
+  try {
+    const digits = new Intl.NumberFormat('en', { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2
+    return `${currency} ${n.toLocaleString('en', { minimumFractionDigits: digits, maximumFractionDigits: digits })}`
+  } catch {
+    return `${currency} ${n.toFixed(2)}`
+  }
 }
 
-function InvoicePrintArea({ data }: { data: InvoiceData }) {
+function taxAndGrandTotal(data: InvoiceData): { tax: number; grand: number } {
+  if (data.taxAmount != null) return { tax: data.taxAmount, grand: data.total }
   const tax = data.taxPercentage && data.taxPercentage > 0
     ? (data.subtotal - (data.discountAmount ?? 0)) * (data.taxPercentage / 100)
     : 0
-  const currency = data.currency ?? 'PKR'
+  return { tax, grand: data.total + tax }
+}
+
+function InvoicePrintArea({ data }: { data: InvoiceData }) {
+  const { tax, grand } = taxAndGrandTotal(data)
+  const currency = data.currency ?? 'USD'
 
   return (
     <div id="invoice-print-area" className="bg-white font-sans text-gray-900 max-w-sm mx-auto p-6">
@@ -109,7 +123,7 @@ function InvoicePrintArea({ data }: { data: InvoiceData }) {
         )}
         <div className="flex justify-between font-bold text-base border-t border-gray-300 pt-2 mt-2">
           <span>Total</span>
-          <span className="text-primary">{formatMoney(data.total + tax, currency)}</span>
+          <span className="text-primary">{formatMoney(grand, currency)}</span>
         </div>
         {data.paymentMethod && (
           <div className="flex justify-between text-xs text-gray-500 pt-1">
@@ -160,10 +174,8 @@ export default function InvoiceModal({ open, onClose, data }: InvoiceModalProps)
     if (!data) return
     const { jsPDF } = await import('jspdf')
     const doc = new jsPDF({ format: 'a5', orientation: 'portrait' })
-    const currency = data.currency ?? 'PKR'
-    const tax = data.taxPercentage && data.taxPercentage > 0
-      ? (data.subtotal - (data.discountAmount ?? 0)) * (data.taxPercentage / 100)
-      : 0
+    const currency = data.currency ?? 'USD'
+    const { tax, grand } = taxAndGrandTotal(data)
 
     let y = 20
 
@@ -270,7 +282,7 @@ export default function InvoiceModal({ open, onClose, data }: InvoiceModalProps)
     doc.setFontSize(12)
     doc.setTextColor(30)
     doc.text('Total', 15, y)
-    doc.text(formatMoney(data.total + tax, currency), 133, y, { align: 'right' })
+    doc.text(formatMoney(grand, currency), 133, y, { align: 'right' })
     y += 8
 
     if (data.paymentMethod) {

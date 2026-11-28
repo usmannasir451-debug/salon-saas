@@ -5,6 +5,7 @@ import { format } from 'date-fns'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { findConflicts, conflictMessage } from '@/lib/appointments'
 import { useUserContext } from '@/components/RoleContext'
 import { canCreate, canEdit, canDelete } from '@/lib/roles'
 import type { Appointment, Service, StaffMember, AppointmentStatus, Branch } from '@/lib/types'
@@ -317,6 +318,18 @@ export default function AppointmentsPage() {
     const allServiceIds = form.deal_id && selectedDeal
       ? [...dealServiceIds, ...form.service_ids.filter(id => !dealServiceIds.includes(id))]
       : form.service_ids
+
+    // Double-booking guard: warn if this staff member already has an overlapping booking
+    if (!['cancelled', 'no_show'].includes(form.status)) {
+      const durationMin = allServiceIds.reduce((sum, sid) => sum + (services.find((s) => s.id === sid)?.duration ?? 0), 0) || 30
+      const conflicts = await findConflicts(supabase, {
+        staffId: form.staff_id, date: form.appointment_date, time: form.appointment_time, durationMin, excludeId: editingId,
+      })
+      if (conflicts.length && !window.confirm(conflictMessage(staff.find((s) => s.id === form.staff_id)?.name, conflicts))) {
+        setSaving(false)
+        return
+      }
+    }
 
     const basePayload = {
       client_name: form.client_name.trim(),

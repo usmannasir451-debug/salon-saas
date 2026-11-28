@@ -24,7 +24,8 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json() as { email?: string; role?: string; staff_id?: string }
-  const { email, role, staff_id } = body
+  const { role, staff_id } = body
+  const email = body.email?.trim().toLowerCase()
 
   if (!email || !role) {
     return NextResponse.json({ error: 'Email and role are required' }, { status: 400 })
@@ -86,16 +87,11 @@ export async function POST(request: Request) {
       inviteErr.message.toLowerCase().includes('already been invited')
 
     if (alreadyExists) {
-      const { data: usersPage } = await adminClient.auth.admin.listUsers({ page: 1, perPage: 1000 })
-      const existingUser = usersPage?.users?.find((u) => u.email === email)
-      if (existingUser) {
-        await supabase
-          .from('salon_members')
-          .update({ member_user_id: existingUser.id, status: 'active', joined_at: new Date().toISOString() })
-          .eq('owner_id', user.id)
-          .eq('email', email)
-        return NextResponse.json({ success: true })
-      }
+      // An existing login is never attached silently — it may belong to another business.
+      await supabase.from('salon_members').delete().eq('owner_id', user.id).eq('email', email).eq('status', 'pending')
+      return NextResponse.json({
+        error: 'This email already has a SnipForce login. Ask them to use a different email, or create the member with a new email from the Team page.',
+      }, { status: 409 })
     }
     // Rollback insert on real failure
     await supabase.from('salon_members').delete().eq('owner_id', user.id).eq('email', email)

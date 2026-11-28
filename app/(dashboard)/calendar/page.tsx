@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useCallback } from 'react'
 import { format, addDays, subDays, startOfWeek, isSameDay } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
+import { findConflicts, conflictMessage } from '@/lib/appointments'
 import { useUserContext } from '@/components/RoleContext'
 import { toast } from 'sonner'
 import { canEdit, canDelete } from '@/lib/roles'
@@ -186,6 +187,16 @@ export default function CalendarPage() {
     if (!selected) return
     setSaving(true)
     const supabase = createClient()
+    if (editForm.staff_id && !['cancelled', 'no_show'].includes(editForm.status)) {
+      const durationMin = services.find((s) => s.id === editForm.service_id)?.duration ?? selected.services?.duration ?? 30
+      const conflicts = await findConflicts(supabase, {
+        staffId: editForm.staff_id, date: editForm.appointment_date, time: editForm.appointment_time, durationMin, excludeId: selected.id,
+      })
+      if (conflicts.length && !window.confirm(conflictMessage(staffList.find((s) => s.id === editForm.staff_id)?.name, conflicts))) {
+        setSaving(false)
+        return
+      }
+    }
     const { error } = await supabase
       .from('appointments')
       .update({

@@ -4,12 +4,34 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Self-hosted fonts (no runtime request to Google) */
+:root {
+  --font-inter: 'Inter Variable';
+  --font-manrope: 'Manrope Variable';
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: ui-monospace, monospace;
-  --font-heading: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-heading: var(--font-manrope), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-manrope), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+
+  /* SnipForce brand tokens — used by marketing site, auth, billing and admin.
+     The in-app product uses --primary, which each salon can re-brand. */
+  --color-sf-ink: #0e1726;
+  --color-sf-ink-2: #344054;
+  --color-sf-muted: #667085;
+  --color-sf-line: #e6e9ef;
+  --color-sf-soft: #f6f8fb;
+  --color-sf-blue: #1a4bd6;
+  --color-sf-blue-dark: #12389f;
+  --color-sf-blue-tint: #eef3ff;
+  --color-sf-green: #0f9d6b;
+  --color-sf-green-tint: #e7f6ef;
+  --color-sf-amber: #d98a1c;
+  --color-sf-navy: #0b1b3f;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -55,33 +77,33 @@
   --card-foreground: oklch(0.15 0 0);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.15 0 0);
-  /* Rose/Pink primary for salon theme */
-  --primary: oklch(0.51 0.232 356.9);
+  /* Default product colour (SnipForce blue). Salons override via Settings → Branding. */
+  --primary: oklch(0.49 0.2 264);
   --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.96 0.005 356.9);
-  --secondary-foreground: oklch(0.51 0.232 356.9);
+  --secondary: oklch(0.965 0.012 264);
+  --secondary-foreground: oklch(0.42 0.18 264);
   --muted: oklch(0.96 0 0);
   --muted-foreground: oklch(0.52 0 0);
-  --accent: oklch(0.96 0.01 356.9);
-  --accent-foreground: oklch(0.45 0.22 356.9);
+  --accent: oklch(0.965 0.012 264);
+  --accent-foreground: oklch(0.42 0.18 264);
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.91 0 0);
   --input: oklch(0.91 0 0);
-  --ring: oklch(0.51 0.232 356.9);
-  --chart-1: oklch(0.51 0.232 356.9);
-  --chart-2: oklch(0.65 0.18 356.9);
-  --chart-3: oklch(0.75 0.12 356.9);
-  --chart-4: oklch(0.85 0.07 356.9);
-  --chart-5: oklch(0.92 0.03 356.9);
+  --ring: oklch(0.49 0.2 264);
+  --chart-1: oklch(0.49 0.2 264);
+  --chart-2: oklch(0.62 0.14 165);
+  --chart-3: oklch(0.72 0.13 75);
+  --chart-4: oklch(0.66 0.12 230);
+  --chart-5: oklch(0.6 0.03 264);
   --radius: 0.625rem;
   --sidebar: oklch(0.985 0 0);
   --sidebar-foreground: oklch(0.15 0 0);
-  --sidebar-primary: oklch(0.51 0.232 356.9);
+  --sidebar-primary: oklch(0.49 0.2 264);
   --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.96 0.01 356.9);
-  --sidebar-accent-foreground: oklch(0.45 0.22 356.9);
+  --sidebar-accent: oklch(0.965 0.012 264);
+  --sidebar-accent-foreground: oklch(0.42 0.18 264);
   --sidebar-border: oklch(0.91 0 0);
-  --sidebar-ring: oklch(0.51 0.232 356.9);
+  --sidebar-ring: oklch(0.49 0.2 264);
 }
 
 .dark {
@@ -91,37 +113,36 @@
   --card-foreground: oklch(0.98 0 0);
   --popover: oklch(0.18 0 0);
   --popover-foreground: oklch(0.98 0 0);
-  --primary: oklch(0.72 0.19 356.9);
+  --primary: oklch(0.72 0.14 264);
   --primary-foreground: oklch(0.15 0 0);
-  --secondary: oklch(0.25 0.02 356.9);
+  --secondary: oklch(0.25 0.02 264);
   --secondary-foreground: oklch(0.98 0 0);
   --muted: oklch(0.25 0 0);
   --muted-foreground: oklch(0.65 0 0);
-  --accent: oklch(0.25 0.02 356.9);
+  --accent: oklch(0.25 0.02 264);
   --accent-foreground: oklch(0.98 0 0);
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 10%);
   --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.72 0.19 356.9);
-  --chart-1: oklch(0.72 0.19 356.9);
-  --chart-2: oklch(0.62 0.16 356.9);
-  --chart-3: oklch(0.52 0.13 356.9);
-  --chart-4: oklch(0.42 0.1 356.9);
-  --chart-5: oklch(0.32 0.07 356.9);
+  --ring: oklch(0.72 0.14 264);
+  --chart-1: oklch(0.72 0.14 264);
+  --chart-2: oklch(0.7 0.12 165);
+  --chart-3: oklch(0.75 0.12 75);
+  --chart-4: oklch(0.7 0.1 230);
+  --chart-5: oklch(0.6 0.03 264);
   --sidebar: oklch(0.18 0 0);
   --sidebar-foreground: oklch(0.98 0 0);
-  --sidebar-primary: oklch(0.72 0.19 356.9);
+  --sidebar-primary: oklch(0.72 0.14 264);
   --sidebar-primary-foreground: oklch(0.15 0 0);
-  --sidebar-accent: oklch(0.25 0.02 356.9);
+  --sidebar-accent: oklch(0.25 0.02 264);
   --sidebar-accent-foreground: oklch(0.98 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.72 0.19 356.9);
+  --sidebar-ring: oklch(0.72 0.14 264);
 }
 
 @layer base {
   * {
     @apply border-border outline-ring/50;
-    transition: background-color 200ms ease, border-color 200ms ease, color 200ms ease;
   }
   body {
     @apply bg-background text-foreground;
@@ -147,3 +168,11 @@
 .dark .hover\:bg-gray-100:hover { background-color: oklch(0.24 0 0) !important; }
 .dark .hover\:bg-gray-50:hover { background-color: oklch(0.20 0 0) !important; }
 
+
+/* ── SnipForce marketing helpers ─────────────────────────────────────────── */
+.sf-container { width: 100%; max-width: 1200px; margin-inline: auto; padding-inline: 1.25rem; }
+@media (min-width: 768px) { .sf-container { padding-inline: 2rem; } }
+.sf-eyebrow { font-size: .75rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--color-sf-blue); }
+.sf-reveal { opacity: 0; transform: translateY(12px); transition: opacity .6s ease, transform .6s ease; }
+.sf-reveal.is-visible { opacity: 1; transform: none; }
+@media (prefers-reduced-motion: reduce) { .sf-reveal { opacity: 1; transform: none; transition: none; } }

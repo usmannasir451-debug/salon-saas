@@ -1,0 +1,230 @@
+/**
+ * Website copy. Every capability described here exists in the product today.
+ * When a feature ships, add it here — never describe roadmap items as available.
+ */
+export type FeatureSection = { title: string; body: string; points: string[] }
+export type FeaturePage = {
+  slug: string
+  nav: string
+  navBlurb: string
+  group: 'Front desk' | 'Clients' | 'Team & business'
+  eyebrow: string
+  title: string
+  intro: string
+  preview: 'calendar' | 'pos' | 'appointments' | 'clients' | 'staff' | 'reports' | 'locations' | 'memberships' | 'payments'
+  sections: FeatureSection[]
+  related: string[]
+}
+
+export const FEATURES: FeaturePage[] = [
+  {
+    slug: 'calendar',
+    nav: 'Calendar & scheduling',
+    navBlurb: 'Day, week and side-by-side staff views',
+    group: 'Front desk',
+    eyebrow: 'Calendar & scheduling',
+    title: 'See the whole day at a glance — and nothing you don’t need',
+    intro: 'A calm, readable calendar that shows who is booked, with whom, and for how long. Switch between day, week and staff views, and open any appointment to change it in seconds.',
+    preview: 'calendar',
+    sections: [
+      { title: 'Staff view for busy floors', body: 'One column per team member for the selected day, with a running count of bookings in each column header. Unassigned bookings get their own column so nothing slips through.', points: ['Day, week and staff views', 'Filter the week by team member', 'Appointment length drawn to scale'] },
+      { title: 'Edit without leaving the calendar', body: 'Click any booking to change the client, time, service, staff member, status or notes. Changes are saved straight to the appointment record your whole team sees.', points: ['Status at a glance: pending, confirmed, completed, no-show, cancelled', 'Notes on every booking', 'Team members only see what their role allows'] },
+      { title: 'Built for multi-location teams', body: 'Each appointment belongs to a location, so managers can focus on their own branch while owners see the whole business.', points: ['Location on every booking', 'Branch-restricted logins for managers and front desk'] },
+    ],
+    related: ['appointments', 'walk-ins', 'staff'],
+  },
+  {
+    slug: 'appointments',
+    nav: 'Appointments',
+    navBlurb: 'Book, confirm, check in and bill',
+    group: 'Front desk',
+    eyebrow: 'Appointment management',
+    title: 'From booking to checkout in one continuous flow',
+    intro: 'Book a client in a few keystrokes. Type a phone number and SnipForce pulls up their name, visit history, loyalty points and active membership before you’ve finished the booking.',
+    preview: 'appointments',
+    sections: [
+      { title: 'Recognise every returning client', body: 'Phone lookup runs as you type. Use the saved name with one click and see visits, points and memberships right under the field — no switching screens.', points: ['Instant client lookup by phone', 'Visit count, loyalty balance and membership shown inline', 'Required details enforced so records stay clean'] },
+      { title: 'Check in and bill in one click', body: 'When the client arrives, “Check in / Bill” opens the point of sale with the client, staff member, location and services already filled in. When payment is complete, the appointment is marked completed automatically.', points: ['No re-typing at the desk', 'Appointment and sale stay linked', 'Receipts generated as PDF'] },
+      { title: 'A clear status for every booking', body: 'Pending, confirmed, completed, no-show or cancelled — your team always knows what happened, and your reports stay accurate.', points: ['Five standard statuses', 'Notes for preferences and allergies', 'Historical prices frozen at the time of sale'] },
+    ],
+    related: ['calendar', 'pos', 'clients'],
+  },
+  {
+    slug: 'walk-ins',
+    nav: 'Walk-ins',
+    navBlurb: 'Serve clients who don’t book ahead',
+    group: 'Front desk',
+    eyebrow: 'Walk-ins',
+    title: 'No booking? No problem.',
+    intro: 'Walk-in clients go straight to checkout. Pick the services, assign the staff member, and take payment — the visit is added to the client’s history and your reports.',
+    preview: 'pos',
+    sections: [
+      { title: 'Always one tap away', body: 'A quick-access walk-in button is available from every screen, so the front desk never has to hunt for it during a rush.', points: ['Floating walk-in shortcut', 'Works on desktop, tablet and phone'] },
+      { title: 'Every walk-in is a client record', body: 'Enter a phone number and the walk-in is linked to the client’s profile, earning loyalty points and counting towards their visit history.', points: ['Automatic client history', 'Loyalty earned on every visit', 'Staff member required, so commissions are right'] },
+      { title: 'A daily orders log', body: 'Step back through previous days to review or reprint any sale.', points: ['Day-by-day order history', 'Receipts on demand'] },
+    ],
+    related: ['pos', 'appointments', 'clients'],
+  },
+  {
+    slug: 'pos',
+    nav: 'Point of sale',
+    navBlurb: 'Fast checkout for services and deals',
+    group: 'Front desk',
+    eyebrow: 'Point of sale',
+    title: 'Checkout that keeps up with a busy reception desk',
+    intro: 'A split-screen register: services and deals on the left, the order on the right. Add items with a tap, adjust quantities, apply a discount or loyalty points, and take payment.',
+    preview: 'pos',
+    sections: [
+      { title: 'Designed around speed', body: 'Search or tap services, add several at once with quantities, and see the total update instantly. Discounts and loyalty stay tucked away until you need them.', points: ['Service and deal grid with search', 'Quantities per item', 'Discounts by amount or percentage'] },
+      { title: 'Memberships and packages, applied automatically', body: 'When a client has an active membership or package, SnipForce shows it at checkout. Redeem included services in one click, or pay from a prepaid balance.', points: ['Membership and package redemption', 'Balance-based memberships', 'Remaining sessions tracked for you'] },
+      { title: 'Take payment your way', body: 'Record cash, card terminal, bank transfer, wallets or any method you configure. Every sale is broken down by method for end-of-day reconciliation.', points: ['Configurable payment methods', 'Tax on receipts', 'Branded PDF receipts'] },
+    ],
+    related: ['walk-ins', 'payments', 'memberships'],
+  },
+  {
+    slug: 'payments',
+    nav: 'Payments',
+    navBlurb: 'Every method, reconciled',
+    group: 'Front desk',
+    eyebrow: 'Payments',
+    title: 'Know exactly how every sale was paid',
+    intro: 'SnipForce records payments against every appointment and walk-in using the methods your business accepts — and works alongside the card terminal you already use.',
+    preview: 'payments',
+    sections: [
+      { title: 'Your methods, your names', body: 'Turn payment methods on or off and rename them to match how your team talks — cash, card, bank transfer, local wallets.', points: ['Configurable list of methods', 'Payment method required at checkout'] },
+      { title: 'Reconcile in minutes', body: 'The dashboard breaks revenue down by payment method for any period, so closing the till takes minutes, not an hour.', points: ['Revenue by payment method', 'Discounts and loyalty shown separately', 'Net revenue after discounts'] },
+      { title: 'Taxes and currencies for your region', body: 'Set your currency, time zone and tax rate once. Prices and receipts follow your local format.', points: ['Any currency', 'Tax rate per business', 'Local date and time formats'] },
+    ],
+    related: ['pos', 'reporting', 'multi-location'],
+  },
+  {
+    slug: 'clients',
+    nav: 'Client management',
+    navBlurb: 'Profiles, history and loyalty',
+    group: 'Clients',
+    eyebrow: 'Client management',
+    title: 'Every client, every visit, in one place',
+    intro: 'Client profiles build themselves from appointments and walk-ins. See full visit history, spend, loyalty balance and active memberships — and know who you’re speaking to before they say their name.',
+    preview: 'clients',
+    sections: [
+      { title: 'Profiles that build themselves', body: 'Phone number is the key, so every booking and sale lands on the right profile without manual data entry.', points: ['Full visit history', 'Loyalty points earned and redeemed', 'Active memberships and packages'] },
+      { title: 'A loyalty programme with no extra software', body: 'Choose what percentage of each bill becomes points and how long points last. Clients redeem them at checkout.', points: ['Configurable earn rate', 'Optional points expiry', 'Full transaction log'] },
+      { title: 'Your data, exportable', body: 'Export clients, appointments, expenses and payroll to CSV whenever you need to.', points: ['CSV export for your records', 'Profit & loss as PDF'] },
+    ],
+    related: ['memberships', 'appointments', 'reporting'],
+  },
+  {
+    slug: 'memberships',
+    nav: 'Memberships & packages',
+    navBlurb: 'Recurring revenue made simple',
+    group: 'Clients',
+    eyebrow: 'Memberships & packages',
+    title: 'Turn regulars into recurring revenue',
+    intro: 'Create membership plans that include a set number of services each period, or a prepaid balance — plus one-off packages of sessions with an expiry date.',
+    preview: 'memberships',
+    sections: [
+      { title: 'Two kinds of membership', body: 'Service-based plans include specific services per period. Balance-based plans give the client a credit to spend. Both can include a discount on everything else.', points: ['Monthly, quarterly or yearly', 'Included services with quantities', 'Member discount on other services'] },
+      { title: 'Packages with expiry', body: 'Sell bundles like “5 blow-dries” with a validity period. Sessions are deducted automatically at checkout.', points: ['Sessions remaining tracked', 'Expiry dates enforced', 'Expiring-soon alerts on the dashboard'] },
+      { title: 'See what it’s worth', body: 'Active members, membership revenue and packages sold appear on your dashboard and in your profit & loss report.', points: ['Members count and revenue', 'Membership revenue in P&L'] },
+    ],
+    related: ['clients', 'pos', 'reporting'],
+  },
+  {
+    slug: 'staff',
+    nav: 'Staff management',
+    navBlurb: 'Schedules, pay, permissions',
+    group: 'Team & business',
+    eyebrow: 'Staff management',
+    title: 'Run your team without spreadsheets',
+    intro: 'Keep staff records, track attendance, calculate pay with commission, and give each person a login that shows exactly what their role needs — nothing more.',
+    preview: 'staff',
+    sections: [
+      { title: 'Roles and permissions that make sense', body: 'Owner, regional manager, manager, receptionist, cashier and staff roles, with per-person permission overrides and optional restriction to a single location.', points: ['Six built-in roles', 'Custom permissions per person', 'Location-restricted access'] },
+      { title: 'Pay that calculates itself', body: 'Fixed salary, commission or both. Payroll pulls each person’s revenue, applies pro-rata and attendance adjustments, and records when you paid.', points: ['Fixed, commission or both', 'Attendance-based deductions', 'Payment records per month'] },
+      { title: 'Performance you can see', body: 'Revenue, appointments and walk-ins per team member, so you can recognise your top performers and spot who needs support.', points: ['Revenue per staff member', 'Attendance summary', 'Leave allowance tracking'] },
+    ],
+    related: ['multi-location', 'reporting', 'calendar'],
+  },
+  {
+    slug: 'multi-location',
+    nav: 'Locations & business',
+    navBlurb: 'One business, many branches',
+    group: 'Team & business',
+    eyebrow: 'Business & location management',
+    title: 'One login to run every location',
+    intro: 'Add locations as you grow. Appointments, sales, attendance and expenses are recorded per location, and owners see the whole picture or drill into a single branch.',
+    preview: 'locations',
+    sections: [
+      { title: 'Central control, local focus', body: 'Owners and regional managers see every location; branch managers and front-desk staff can be restricted to their own.', points: ['Location filters across the product', 'Branch-restricted team logins', 'Regional manager role'] },
+      { title: 'Branded as your business', body: 'Upload your logo and choose your brand colour — your team sees your business, not ours.', points: ['Your logo and colour', 'Light and dark mode'] },
+      { title: 'Configured for your region', body: 'Currency, time zone, tax rate and date formats are settings, not code. SnipForce works the same in Dubai, London or Lahore.', points: ['Any currency and time zone', 'Local tax label and rate'] },
+    ],
+    related: ['staff', 'reporting', 'payments'],
+  },
+  {
+    slug: 'reporting',
+    nav: 'Reporting & analytics',
+    navBlurb: 'Know your numbers',
+    group: 'Team & business',
+    eyebrow: 'Reporting & analytics',
+    title: 'Answers, not spreadsheets',
+    intro: 'A dashboard that compares every number with the previous period, plus a profit & loss report that brings revenue, discounts, loyalty and expenses together.',
+    preview: 'reports',
+    sections: [
+      { title: 'A dashboard that explains itself', body: 'Revenue, appointments, walk-ins and discounts for today, this week, this month or any range — each with the change versus the previous period.', points: ['Period comparisons', 'Sales by source and payment method', 'Busy-hours heatmap'] },
+      { title: 'Profit & loss, built in', body: 'Gross revenue from appointments, walk-ins and memberships, less discounts and loyalty, less expenses — by month and location, exportable to PDF.', points: ['P&L by month and location', 'Expense categories and budgets', 'PDF export'] },
+      { title: 'Stock and spend under control', body: 'Track inventory with reorder alerts and log expenses with receipt photos.', points: ['Low-stock alerts', 'Receipt uploads', 'Recurring expenses'] },
+    ],
+    related: ['staff', 'payments', 'multi-location'],
+  },
+]
+
+export type Industry = { slug: string; name: string; short: string; title: string; intro: string; points: { title: string; body: string }[]; features: string[] }
+
+export const INDUSTRIES: Industry[] = [
+  { slug: 'hair-salons', name: 'Hair salons', short: 'Cuts, colour and chair time', title: 'Salon software that keeps every chair moving', intro: 'Long colour appointments, quick trims and walk-ins all on one calendar — with commission and product tracking built in.', points: [
+    { title: 'Long and short services side by side', body: 'Durations are drawn to scale, so a three-hour colour and a 30-minute cut are easy to read at a glance.' },
+    { title: 'Commission without the calculator', body: 'Revenue per stylist feeds straight into payroll.' },
+    { title: 'Regulars rewarded', body: 'Loyalty points and memberships keep clients coming back.' },
+  ], features: ['calendar', 'pos', 'staff'] },
+  { slug: 'barbershops', name: 'Barbershops', short: 'Walk-ins and quick turnarounds', title: 'Built for the walk-in rush', intro: 'Most barbershop clients don’t book. SnipForce gets them from the door to the chair to checkout with as few taps as possible.', points: [
+    { title: 'Walk-in first', body: 'A walk-in button on every screen and a checkout designed for speed.' },
+    { title: 'Who cut whom', body: 'Every sale is assigned to a barber, so pay and performance are always accurate.' },
+    { title: 'Simple memberships', body: 'Offer monthly cut plans and track remaining visits automatically.' },
+  ], features: ['walk-ins', 'pos', 'memberships'] },
+  { slug: 'spas', name: 'Spas', short: 'Treatments, packages, memberships', title: 'Calm operations for calm spaces', intro: 'Packages, memberships and treatment menus — managed with the same calm your clients expect.', points: [
+    { title: 'Packages that track themselves', body: 'Sell multi-session packages and let checkout deduct sessions automatically.' },
+    { title: 'Memberships with real value', body: 'Included treatments, a member discount and recurring revenue on your dashboard.' },
+    { title: 'Know your busiest hours', body: 'A heatmap shows when you need more therapists on the floor.' },
+  ], features: ['memberships', 'appointments', 'reporting'] },
+  { slug: 'nail-salons', name: 'Nail salons', short: 'High volume, short services', title: 'Keep up with a full nail bar', intro: 'Many short appointments and lots of walk-ins: SnipForce keeps the queue moving and the numbers right.', points: [
+    { title: 'Fast, repeatable checkout', body: 'Add services with quantities and take payment in seconds.' },
+    { title: 'Technician performance', body: 'See revenue and visits per technician.' },
+    { title: 'Loyalty that brings them back', body: 'Points on every visit, redeemable at checkout.' },
+  ], features: ['pos', 'walk-ins', 'clients'] },
+  { slug: 'beauty-studios', name: 'Beauty studios', short: 'Brows, lashes, makeup', title: 'Everything a growing beauty studio needs', intro: 'From a single room to several locations — bookings, clients, team and finances in one system.', points: [
+    { title: 'Client history at your fingertips', body: 'See past treatments and notes before every appointment.' },
+    { title: 'Grow into more rooms', body: 'Add staff and locations without changing systems.' },
+    { title: 'Clean finances', body: 'Expenses, inventory and P&L included.' },
+  ], features: ['clients', 'appointments', 'reporting'] },
+  { slug: 'med-spas', name: 'Med spas & clinics', short: 'High-value treatments', title: 'Organised operations for aesthetic clinics', intro: 'High-value treatments demand accurate records, clear packages and a team that knows exactly what they can access.', points: [
+    { title: 'Role-based access', body: 'Front desk, practitioners and managers each see only what they need.' },
+    { title: 'Treatment packages', body: 'Sell courses of treatments with expiry dates and automatic session tracking.' },
+    { title: 'Multi-location ready', body: 'Run several clinics with central reporting.' },
+  ], features: ['memberships', 'staff', 'multi-location'] },
+  { slug: 'massage-studios', name: 'Massage studios', short: 'Therapists and rooms', title: 'Simple software for massage studios', intro: 'Book therapists, sell packages and pay commission — without a complicated system.', points: [
+    { title: 'Therapist schedules side by side', body: 'Staff view shows every therapist’s day in one screen.' },
+    { title: 'Packages and memberships', body: 'Reward regular clients and smooth out revenue.' },
+    { title: 'Payroll included', body: 'Fixed pay, commission or both.' },
+  ], features: ['calendar', 'memberships', 'staff'] },
+]
+
+export const FAQ: { q: string; a: string }[] = [
+  { q: 'How long does it take to get started?', a: 'A guided setup walks you through your business details, locations, a starter service menu and your team — and everything can be changed later.' },
+  { q: 'Do I need a credit card for the free trial?', a: 'No. The 14-day trial includes the full product. Choose a plan any time during the trial — you won’t be charged until it ends.' },
+  { q: 'Can I use SnipForce in my country and currency?', a: 'Yes. Currency, time zone, tax rate and date format are all settings. Choose your country during signup and SnipForce sets sensible defaults.' },
+  { q: 'Does SnipForce process card payments?', a: 'SnipForce records payments by method — cash, card terminal, bank transfer, wallets or anything you configure — and works alongside your existing card terminal. Your subscription to SnipForce is billed securely through Stripe.' },
+  { q: 'What happens to my data if I cancel?', a: 'Your data stays yours. You can export clients, appointments, expenses and payroll to CSV at any time — even after your subscription ends.' },
+  { q: 'Can my staff have their own logins?', a: 'Yes. Invite your team with one of six roles, customise each person’s permissions, and restrict access to a single location if needed.' },
+  { q: 'Is there a contract?', a: 'No. Pay monthly, every six months or annually. Longer terms are discounted, and you can cancel any time from your billing page.' },
+]

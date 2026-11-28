@@ -1,93 +1,107 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
+import { accessState, type AccountAccess } from '@/lib/billing/access'
+
+const AUTH_ROUTES = ['/login', '/signup', '/reset-password']
+const APP_ROUTES = [
+  '/dashboard', '/appointments', '/calendar', '/walkin', '/services', '/staff',
+  '/clients', '/branches', '/team', '/settings', '/expenses', '/inventory',
+  '/payroll', '/reports', '/reviews', '/export', '/onboarding', '/suspended',
+  '/memberships', '/billing', '/support',
+]
+// Pages a blocked or not-yet-onboarded owner can still reach
+const ALWAYS_ALLOWED = ['/billing', '/support', '/suspended', '/onboarding', '/export']
+
+function isAdmin(email?: string | null) {
+  const raw = process.env.ADMIN_EMAILS || process.env.NEXT_PUBLIC_ADMIN_EMAIL || ''
+  return !!email && raw.split(',').map((e) => e.trim().toLowerCase()).includes(email.toLowerCase())
+}
+
+function startsWithAny(pathname: string, routes: string[]) {
+  return routes.some((r) => pathname === r || pathname.startsWith(r + '/'))
+}
 
 export async function middleware(request: NextRequest) {
-  let supabaseResponse = NextResponse.next({ request })
+  let response = NextResponse.next({ request })
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  const url = process.env.NEXT_PUBLIC_SUPABASE_URL
+  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  if (!url || !key) return response
 
-  if (!supabaseUrl || !supabaseAnonKey) {
-    return supabaseResponse
-  }
-
-  const supabase = createServerClient(
-    supabaseUrl,
-    supabaseAnonKey,
-    {
-      cookies: {
-        getAll() {
-          return request.cookies.getAll()
-        },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value }) =>
-            request.cookies.set(name, value)
-          )
-          supabaseResponse = NextResponse.next({ request })
-          cookiesToSet.forEach(({ name, value, options }) =>
-            supabaseResponse.cookies.set(name, value, options)
-          )
-        },
+  const supabase = createServerClient(url, key, {
+    cookies: {
+      getAll() {
+        return request.cookies.getAll()
       },
-    }
-  )
+      setAll(cookiesToSet) {
+        cookiesToSet.forEach(({ name, value }) => request.cookies.set(name, value))
+        response = NextResponse.next({ request })
+        cookiesToSet.forEach(({ name, value, options }) => response.cookies.set(name, value, options))
+      },
+    },
+  })
+
+  const { pathname } = request.nextUrl
+  const isAuthRoute = startsWithAny(pathname, AUTH_ROUTES)
+  const isAppRoute = startsWithAny(pathname, APP_ROUTES)
+  const isAdminRoute = startsWithAny(pathname, ['/admin'])
+
+  if (!isAuthRoute && !isAppRoute && !isAdminRoute) return response // marketing + API
 
   let user: { id: string; email?: string } | null = null
   try {
     const { data } = await supabase.auth.getUser()
     user = data.user
   } catch {
-    return supabaseResponse
+    return response
   }
 
-  const { pathname } = request.nextUrl
-  const authRoutes = ['/login', '/signup', '/reset-password']
-  const protectedRoutes = [
-    '/dashboard', '/appointments', '/calendar', '/walkin', '/services', '/staff',
-    '/clients', '/branches', '/team', '/settings', '/expenses', '/inventory',
-    '/payroll', '/reports', '/reviews', '/export', '/onboarding', '/suspended', '/admin',
-    '/memberships',
-  ]
+  const redirect = (to: string) => {
+    const r = NextResponse.redirect(new URL(to, request.url))
+    response.cookies.getAll().forEach((c) => r.cookies.set(c))
+    return r
+  }
 
-  const isAuthRoute = authRoutes.some((r) => pathname.startsWith(r))
-  const isProtectedRoute = protectedRoutes.some((r) => pathname.startsWith(r))
-
-  if (!user && isProtectedRoute) {
-    return NextResponse.redirect(new URL('/login', request.url))
+  if (!user && (isAppRoute || isAdminRoute)) {
+    const login = new URL('/login', request.url)
+    login.searchParams.set('next', pathname)
+    return NextResponse.redirect(login)
   }
 
   if (user && isAuthRoute) {
-    return NextResponse.redirect(new URL('/dashboard', request.url))
+    return redirect(isAdmin(user.email) ? '/admin' : '/dashboard')
   }
 
-  if (user && pathname.startsWith('/admin')) {
-    if (user.email !== process.env.NEXT_PUBLIC_ADMIN_EMAIL) {
-      return NextResponse.redirect(new URL('/dashboard', request.url))
-    }
-    return supabaseResponse
+  if (isAdminRoute) {
+    if (!isAdmin(user?.email)) return redirect('/dashboard')
+    return response
   }
 
-  if (user && isProtectedRoute && !pathname.startsWith('/suspended')) {
+  if (user && isAppRoute) {
     try {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('subscription_status')
-        .eq('id', user.id)
-        .single()
-
-      if (profile?.subscription_status === 'suspended') {
-        return NextResponse.redirect(new URL('/suspended', request.url))
+      const { data } = await supabase.rpc('get_account_access').maybeSingle<AccountAccess>()
+      if (data) {
+        const state = accessState(data)
+        if (state.kind === 'blocked' && !startsWithAny(pathname, ALWAYS_ALLOWED)) {
+          return redirect(state.reason === 'suspended' ? '/suspended' : '/billing')
+        }
+        if (
+          data.is_owner && !data.onboarding_completed_at && state.kind !== 'blocked' &&
+          !startsWithAny(pathname, ALWAYS_ALLOWED)
+        ) {
+          return redirect('/onboarding')
+        }
       }
     } catch {
-      // proceed on DB error
+      // fail open on transient DB errors; RLS still protects all data
     }
   }
 
-  return supabaseResponse
+  return response
 }
 
 export const config = {
   matcher: [
-    '/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)',
+    '/((?!_next/static|_next/image|favicon.ico|api/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|txt|xml)$).*)',
   ],
 }
