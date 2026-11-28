@@ -44,7 +44,7 @@ function pct(value: number, total: number) {
   return total > 0 ? `${Math.round((value / total) * 100)}%` : '0%'
 }
 
-const CHART_COLORS = ['#f43f5e', '#ec4899', '#a855f7', '#3b82f6', '#f97316', '#10b981', '#6b7280', '#eab308']
+const CHART_COLORS = ['#5b50c4', '#cc4486', '#9a83e0', '#5f9bdc', '#f0a35e', '#3fb187', '#6f6e87', '#e5b94e']
 
 function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
   return (
@@ -833,11 +833,11 @@ export default function ReportsPage() {
                   <CardContent>
                     <ResponsiveContainer width="100%" height={180}>
                       <BarChart data={salesData.daily} margin={{ left: -10 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" />
                         <XAxis dataKey="displayDate" tick={{ fontSize: 10 }} />
                         <YAxis tick={{ fontSize: 10 }} />
                         <Tooltip formatter={(v) => formatAmount(Number(v))} />
-                        <Bar dataKey="revenue" fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} />
+                        <Bar dataKey="revenue" fill="var(--primary)" radius={[3, 3, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </CardContent>
@@ -889,11 +889,11 @@ export default function ReportsPage() {
                     <CardContent>
                       <ResponsiveContainer width="100%" height={160}>
                         <BarChart data={walkinData.byHour} margin={{ left: -10 }}>
-                          <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                          <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" />
                           <XAxis dataKey="hour" tick={{ fontSize: 9 }} interval={1} />
                           <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
                           <Tooltip />
-                          <Bar dataKey="count" fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} />
+                          <Bar dataKey="count" fill="var(--primary)" radius={[3, 3, 0, 0]} />
                         </BarChart>
                       </ResponsiveContainer>
                     </CardContent>
@@ -920,11 +920,11 @@ export default function ReportsPage() {
                   <CardContent>
                     <ResponsiveContainer width="100%" height={140}>
                       <BarChart data={walkinData.byDay} margin={{ left: -10 }}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" />
                         <XAxis dataKey="day" tick={{ fontSize: 10 }} />
                         <YAxis tick={{ fontSize: 10 }} allowDecimals={false} />
                         <Tooltip />
-                        <Bar dataKey="count" fill="hsl(var(--primary))" radius={[3, 3, 0, 0]} />
+                        <Bar dataKey="count" fill="var(--primary)" radius={[3, 3, 0, 0]} />
                       </BarChart>
                     </ResponsiveContainer>
                   </CardContent>

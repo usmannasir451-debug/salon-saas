@@ -4,6 +4,54 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* ── Palette: every existing utility class picks up the SnipForce identity ── */
+@theme {
+  --color-gray-50: #f7f7fa;  --color-gray-100: #f0f0f5; --color-gray-200: #e5e4ed; --color-gray-300: #d0cfdc;
+  --color-gray-400: #9d9cb2; --color-gray-500: #6f6e87; --color-gray-600: #56556c; --color-gray-700: #403f55;
+  --color-gray-800: #2b2a3e; --color-gray-900: #1a192c; --color-gray-950: #0f0e1d;
+  --color-slate-50: #f7f7fa; --color-slate-100: #f0f0f5; --color-slate-200: #e5e4ed; --color-slate-300: #d0cfdc;
+  --color-slate-400: #9d9cb2; --color-slate-500: #6f6e87; --color-slate-600: #56556c; --color-slate-700: #403f55;
+  --color-slate-800: #2b2a3e; --color-slate-900: #1a192c;
+  --color-zinc-50: #f7f7fa; --color-zinc-100: #f0f0f5; --color-zinc-200: #e5e4ed; --color-zinc-300: #d0cfdc;
+  --color-zinc-400: #9d9cb2; --color-zinc-500: #6f6e87; --color-zinc-600: #56556c; --color-zinc-700: #403f55;
+
+  /* blue + indigo + violet → brand indigo */
+  --color-blue-50: #f2f1fc; --color-blue-100: #e6e4f9; --color-blue-200: #cfcbf2; --color-blue-300: #ada6e7;
+  --color-blue-400: #8a80d9; --color-blue-500: #6a5fc9; --color-blue-600: #4f45b3; --color-blue-700: #3f3797;
+  --color-blue-800: #332d7a; --color-blue-900: #29255f; --color-blue-950: #1a173f;
+  --color-indigo-50: #f2f1fc; --color-indigo-100: #e6e4f9; --color-indigo-200: #cfcbf2; --color-indigo-300: #ada6e7;
+  --color-indigo-400: #8a80d9; --color-indigo-500: #6a5fc9; --color-indigo-600: #4f45b3; --color-indigo-700: #3f3797;
+  --color-indigo-800: #332d7a; --color-indigo-900: #29255f;
+  --color-violet-50: #f4f1fd; --color-violet-100: #e9e3fa; --color-violet-200: #d5caf5; --color-violet-300: #b7a6ec;
+  --color-violet-400: #9a83e0; --color-violet-500: #7f65d1; --color-violet-600: #6a4fbc; --color-violet-700: #57409c;
+  --color-sky-50: #f0f6fd; --color-sky-100: #ddebf9; --color-sky-200: #bcd7f3; --color-sky-300: #8fbbe9;
+  --color-sky-400: #5f9bdc; --color-sky-500: #3f7fc9; --color-sky-600: #2f66ab; --color-sky-700: #28528a;
+  --color-sky-800: #234470; --color-sky-900: #1f3a5c;
+
+  /* purple → lavender-plum */
+  --color-purple-50: #f7f1fb; --color-purple-100: #eee2f7; --color-purple-200: #ddc4ee; --color-purple-300: #c49ee0;
+  --color-purple-400: #a877cf; --color-purple-500: #9259bd; --color-purple-600: #7d45a6; --color-purple-700: #683889;
+  --color-purple-800: #552f6f; --color-purple-900: #45285a;
+
+  /* pink + rose + fuchsia → berry */
+  --color-pink-50: #fdf0f6; --color-pink-100: #fbe1ee; --color-pink-200: #f6c2db; --color-pink-300: #ee97bf;
+  --color-pink-400: #e06a9f; --color-pink-500: #cc4486; --color-pink-600: #b4246e; --color-pink-700: #941c5a;
+  --color-pink-800: #76184a; --color-pink-900: #5e153d;
+  --color-rose-50: #fdf0f6; --color-rose-100: #fbe1ee; --color-rose-200: #f6c2db; --color-rose-300: #ee97bf;
+  --color-rose-400: #e06a9f; --color-rose-500: #cc4486; --color-rose-600: #b4246e; --color-rose-700: #941c5a;
+  --color-rose-800: #76184a; --color-rose-900: #5e153d;
+  --color-fuchsia-50: #fdf0f6; --color-fuchsia-100: #fbe1ee; --color-fuchsia-500: #cc4486; --color-fuchsia-600: #b4246e;
+
+  /* green + emerald → calm teal-emerald */
+  --color-green-50: #ecf8f3; --color-green-100: #d4f0e4; --color-green-200: #a8e0c9; --color-green-300: #73cba9;
+  --color-green-400: #3fb187; --color-green-500: #1f9a70; --color-green-600: #157f5d; --color-green-700: #12664c;
+  --color-green-800: #10513e; --color-green-900: #0e4233;
+  --color-emerald-50: #ecf8f3; --color-emerald-100: #d4f0e4; --color-emerald-200: #a8e0c9; --color-emerald-300: #73cba9;
+  --color-emerald-400: #3fb187; --color-emerald-500: #1f9a70; --color-emerald-600: #157f5d; --color-emerald-700: #12664c;
+  --color-emerald-800: #10513e; --color-emerald-900: #0e4233; --color-emerald-950: #08291f;
+}
+
+
 /* Self-hosted fonts (no runtime request to Google) */
 :root {
   --font-inter: 'Inter Variable';
@@ -18,20 +66,28 @@
   --font-heading: var(--font-manrope), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-display: var(--font-manrope), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
 
-  /* SnipForce brand tokens — used by marketing site, auth, billing and admin.
-     The in-app product uses --primary, which each salon can re-brand. */
-  --color-sf-ink: #0e1726;
-  --color-sf-ink-2: #344054;
-  --color-sf-muted: #667085;
-  --color-sf-line: #e6e9ef;
-  --color-sf-soft: #f6f8fb;
-  --color-sf-blue: #1a4bd6;
-  --color-sf-blue-dark: #12389f;
-  --color-sf-blue-tint: #eef3ff;
-  --color-sf-green: #0f9d6b;
-  --color-sf-green-tint: #e7f6ef;
-  --color-sf-amber: #d98a1c;
-  --color-sf-navy: #0b1b3f;
+  /* SnipForce brand system (one identity across website, app, booking page and emails).
+     Navy chrome · indigo primary · berry accent · soft pastels · pink→lavender gradients. */
+  --color-sf-ink: #17163a;
+  --color-sf-ink-2: #3d3c58;
+  --color-sf-muted: #6c6b86;
+  --color-sf-line: #e6e5ef;
+  --color-sf-soft: #f6f5fb;
+  --color-sf-blue: #3c3591;
+  --color-sf-blue-dark: #2c2771;
+  --color-sf-blue-tint: #efeefb;
+  --color-sf-berry: #b4246e;
+  --color-sf-berry-dark: #941c5a;
+  --color-sf-berry-tint: #fdf0f6;
+  --color-sf-green: #157f5d;
+  --color-sf-green-tint: #e8f6ef;
+  --color-sf-amber: #c27a12;
+  --color-sf-navy: #1f1d4f;
+  --color-sf-navy-2: #2b2867;
+  --color-sf-lilac: #dcd6f7;
+  --color-sf-blush: #f7cfe0;
+  --color-sf-aqua: #a9e2e0;
+  --color-sf-peach: #fbddc8;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -61,6 +117,8 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
+  --shadow-sf-card: 0 1px 2px rgb(23 22 58 / 0.04), 0 6px 20px -10px rgb(23 22 58 / 0.10);
+  --shadow-sf-pop: 0 2px 6px rgb(23 22 58 / 0.06), 0 24px 48px -16px rgb(23 22 58 / 0.22);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
@@ -71,73 +129,77 @@
 }
 
 :root {
-  --background: oklch(0.99 0 0);
-  --foreground: oklch(0.15 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.15 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.15 0 0);
-  /* Default product colour (SnipForce blue). Salons override via Settings → Branding. */
-  --primary: oklch(0.49 0.2 264);
-  --primary-foreground: oklch(1 0 0);
-  --secondary: oklch(0.965 0.012 264);
-  --secondary-foreground: oklch(0.42 0.18 264);
-  --muted: oklch(0.96 0 0);
-  --muted-foreground: oklch(0.52 0 0);
-  --accent: oklch(0.965 0.012 264);
-  --accent-foreground: oklch(0.42 0.18 264);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.91 0 0);
-  --input: oklch(0.91 0 0);
-  --ring: oklch(0.49 0.2 264);
-  --chart-1: oklch(0.49 0.2 264);
-  --chart-2: oklch(0.62 0.14 165);
-  --chart-3: oklch(0.72 0.13 75);
-  --chart-4: oklch(0.66 0.12 230);
-  --chart-5: oklch(0.6 0.03 264);
+  --background: #f7f7fa;
+  --foreground: #17163a;
+  --card: #ffffff;
+  --card-foreground: #17163a;
+  --popover: #ffffff;
+  --popover-foreground: #17163a;
+  /* Fixed SnipForce identity — salons no longer re-brand the product. */
+  --primary: #3c3591;
+  --primary-foreground: #ffffff;
+  --secondary: #efeefb;
+  --secondary-foreground: #2c2771;
+  --muted: #f0f0f5;
+  --muted-foreground: #6c6b86;
+  --accent: #efeefb;
+  --accent-foreground: #2c2771;
+  --destructive: #d43c3c;
+  --border: #e6e5ef;
+  --input: #dddce8;
+  --ring: #6a5fc9;
+  --chart-1: #3c3591;
+  --chart-2: #cc4486;
+  --chart-3: #3fb187;
+  --chart-4: #8a80d9;
+  --chart-5: #f0a35e;
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.15 0 0);
-  --sidebar-primary: oklch(0.49 0.2 264);
-  --sidebar-primary-foreground: oklch(1 0 0);
-  --sidebar-accent: oklch(0.965 0.012 264);
-  --sidebar-accent-foreground: oklch(0.42 0.18 264);
-  --sidebar-border: oklch(0.91 0 0);
-  --sidebar-ring: oklch(0.49 0.2 264);
+  --sidebar: #1f1d4f;
+  --sidebar-foreground: #e9e8f7;
+  --sidebar-primary: #ffffff;
+  --sidebar-primary-foreground: #1f1d4f;
+  --sidebar-accent: #2b2867;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.08);
+  --sidebar-ring: #8a80d9;
+  --sf-gradient: linear-gradient(120deg, #f7cfe0 0%, #e2d4f6 45%, #cfdaf7 100%);
+  --sf-gradient-strong: linear-gradient(120deg, #e9a5c6 0%, #b9a8ee 50%, #9fb6f0 100%);
 }
 
 .dark {
-  --background: oklch(0.13 0 0);
-  --foreground: oklch(0.98 0 0);
-  --card: oklch(0.18 0 0);
-  --card-foreground: oklch(0.98 0 0);
-  --popover: oklch(0.18 0 0);
-  --popover-foreground: oklch(0.98 0 0);
-  --primary: oklch(0.72 0.14 264);
-  --primary-foreground: oklch(0.15 0 0);
-  --secondary: oklch(0.25 0.02 264);
-  --secondary-foreground: oklch(0.98 0 0);
-  --muted: oklch(0.25 0 0);
-  --muted-foreground: oklch(0.65 0 0);
-  --accent: oklch(0.25 0.02 264);
-  --accent-foreground: oklch(0.98 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.72 0.14 264);
-  --chart-1: oklch(0.72 0.14 264);
-  --chart-2: oklch(0.7 0.12 165);
-  --chart-3: oklch(0.75 0.12 75);
-  --chart-4: oklch(0.7 0.1 230);
-  --chart-5: oklch(0.6 0.03 264);
-  --sidebar: oklch(0.18 0 0);
-  --sidebar-foreground: oklch(0.98 0 0);
-  --sidebar-primary: oklch(0.72 0.14 264);
-  --sidebar-primary-foreground: oklch(0.15 0 0);
-  --sidebar-accent: oklch(0.25 0.02 264);
-  --sidebar-accent-foreground: oklch(0.98 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.72 0.14 264);
+  --background: #12112a;
+  --foreground: #ecebf8;
+  --card: #1b1a3a;
+  --card-foreground: #ecebf8;
+  --popover: #1f1e40;
+  --popover-foreground: #ecebf8;
+  --primary: #a49cf0;
+  --primary-foreground: #14133a;
+  --secondary: #2a2858;
+  --secondary-foreground: #ecebf8;
+  --muted: #24234a;
+  --muted-foreground: #a3a2c0;
+  --accent: #2a2858;
+  --accent-foreground: #ecebf8;
+  --destructive: #f07070;
+  --border: rgb(255 255 255 / 0.09);
+  --input: rgb(255 255 255 / 0.14);
+  --ring: #a49cf0;
+  --chart-1: #a49cf0;
+  --chart-2: #ee97bf;
+  --chart-3: #73cba9;
+  --chart-4: #ada6e7;
+  --chart-5: #f5c08e;
+  --sidebar: #0e0d24;
+  --sidebar-foreground: #e9e8f7;
+  --sidebar-primary: #ffffff;
+  --sidebar-primary-foreground: #1f1d4f;
+  --sidebar-accent: #23214f;
+  --sidebar-accent-foreground: #ffffff;
+  --sidebar-border: rgb(255 255 255 / 0.07);
+  --sidebar-ring: #a49cf0;
+  --sf-gradient: linear-gradient(120deg, #3a2347 0%, #2a2659 50%, #1e2b52 100%);
+  --sf-gradient-strong: linear-gradient(120deg, #6b2f5c 0%, #4a3d9a 50%, #2f4a8f 100%);
 }
 
 @layer base {
@@ -146,17 +208,23 @@
   }
   body {
     @apply bg-background text-foreground;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: "cv11", "ss01";
   }
+  h1, h2, h3 { font-family: var(--font-heading); letter-spacing: -0.015em; }
+  ::selection { background: #dcd6f7; color: #17163a; }
+  button:not(:disabled), [role="button"]:not([aria-disabled="true"]), a { -webkit-tap-highlight-color: transparent; }
   html {
     @apply font-sans;
   }
 }
 
 /* Dark mode overrides for explicit Tailwind color classes */
-.dark .bg-white { background-color: oklch(0.18 0 0) !important; }
-.dark .bg-gray-50 { background-color: oklch(0.16 0 0) !important; }
-.dark .bg-gray-100 { background-color: oklch(0.22 0 0) !important; }
-.dark .bg-gray-200 { background-color: oklch(0.28 0 0) !important; }
+.dark .bg-white { background-color: #1b1a3a !important; }
+.dark .bg-gray-50 { background-color: #17163a !important; }
+.dark .bg-gray-100 { background-color: #24234a !important; }
+.dark .bg-gray-200 { background-color: #2e2d58 !important; }
 .dark .text-gray-900 { color: oklch(0.95 0 0) !important; }
 .dark .text-gray-800 { color: oklch(0.90 0 0) !important; }
 .dark .text-gray-700 { color: oklch(0.82 0 0) !important; }
@@ -165,8 +233,8 @@
 .dark .text-gray-400 { color: oklch(0.52 0 0) !important; }
 .dark .border-gray-100 { border-color: oklch(1 0 0 / 10%) !important; }
 .dark .border-gray-200 { border-color: oklch(1 0 0 / 15%) !important; }
-.dark .hover\:bg-gray-100:hover { background-color: oklch(0.24 0 0) !important; }
-.dark .hover\:bg-gray-50:hover { background-color: oklch(0.20 0 0) !important; }
+.dark .hover\:bg-gray-100:hover { background-color: #27264f !important; }
+.dark .hover\:bg-gray-50:hover { background-color: #201f45 !important; }
 
 
 /* ── SnipForce marketing helpers ─────────────────────────────────────────── */
@@ -176,3 +244,82 @@
 .sf-reveal { opacity: 0; transform: translateY(12px); transition: opacity .6s ease, transform .6s ease; }
 .sf-reveal.is-visible { opacity: 1; transform: none; }
 @media (prefers-reduced-motion: reduce) { .sf-reveal { opacity: 1; transform: none; transition: none; } }
+
+
+/* ── SnipForce app polish (applies across every dashboard page) ──────────── */
+.sf-app { background:
+  radial-gradient(1200px 400px at 100% -10%, rgb(220 214 247 / 0.45), transparent 60%),
+  radial-gradient(900px 300px at -10% -10%, rgb(247 207 224 / 0.35), transparent 60%),
+  var(--background); }
+.dark .sf-app { background: var(--background); }
+
+/* Page titles: consistent weight, size and an icon chip for the leading icon */
+.sf-main h1 { font-family: var(--font-heading); letter-spacing: -0.02em; }
+.sf-main h1.text-2xl, .sf-main h1.text-xl { font-size: 1.5rem; line-height: 2rem; font-weight: 700; }
+.sf-main h1 > svg:first-child {
+  box-sizing: content-box; width: 18px; height: 18px; padding: 8px; border-radius: 12px;
+  color: var(--primary); background: linear-gradient(135deg, #efeefb, #fbe9f2);
+  box-shadow: inset 0 0 0 1px rgb(60 53 145 / 0.08);
+}
+.dark .sf-main h1 > svg:first-child { background: #2a2858; box-shadow: none; }
+.sf-main h1 + p { color: var(--muted-foreground); }
+
+/* Native form controls used across older pages */
+.sf-main select:not([data-slot]), .sf-main input[type="date"], .sf-main input[type="time"], .sf-main input[type="month"] { accent-color: var(--primary); }
+.sf-main input[type="checkbox"], .sf-main input[type="radio"] { accent-color: var(--primary); }
+
+/* Tables: quieter headers, airy rows */
+.sf-main table thead th { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); }
+.sf-main table tbody tr { transition: background-color .12s ease; }
+
+/* Numbers line up */
+.sf-main .tabular, .sf-main td { font-variant-numeric: tabular-nums; }
+
+/* Thin, quiet scrollbars */
+.sf-app * { scrollbar-width: thin; scrollbar-color: #d0cfdc transparent; }
+.dark .sf-app * { scrollbar-color: #3a3966 transparent; }
+
+/* Skeleton shimmer for loading states */
+@keyframes sf-shimmer { 0% { background-position: -400px 0 } 100% { background-position: 400px 0 } }
+.sf-skeleton { background: linear-gradient(90deg, #efeef5 0px, #f8f8fc 120px, #efeef5 240px); background-size: 800px 100%; animation: sf-shimmer 1.4s linear infinite; border-radius: 10px; }
+.dark .sf-skeleton { background: linear-gradient(90deg, #23224a 0px, #2c2b58 120px, #23224a 240px); background-size: 800px 100%; }
+
+/* Gradient helpers */
+.sf-gradient { background-image: var(--sf-gradient); }
+.sf-gradient-strong { background-image: var(--sf-gradient-strong); }
+.sf-glass { background: rgb(255 255 255 / 0.72); backdrop-filter: saturate(1.4) blur(14px); -webkit-backdrop-filter: saturate(1.4) blur(14px); }
+.dark .sf-glass { background: rgb(27 26 58 / 0.72); }
+
+@media (prefers-reduced-motion: reduce) { .sf-skeleton { animation: none; } }
+
+/* Cards that wrap a full-bleed table/list shouldn't show an empty band above it */
+[data-slot="card"]:has(> [data-slot="card-content"].p-0:first-child) { padding-top: 0; }
+[data-slot="card"]:has(> [data-slot="card-content"].p-0:last-child) { padding-bottom: 0; }
+
+/* Dark mode: tinted surfaces and text used across older pages */
+.dark .bg-amber-50, .dark .bg-yellow-50, .dark .bg-green-50, .dark .bg-emerald-50, .dark .bg-red-50, .dark .bg-blue-50, .dark .bg-indigo-50, .dark .bg-purple-50, .dark .bg-pink-50, .dark .bg-rose-50, .dark .bg-orange-50, .dark .bg-sky-50, .dark .bg-violet-50, .dark .bg-teal-50, .dark .bg-cyan-50, .dark .bg-lime-50, .dark .bg-fuchsia-50 { background-color: rgb(255 255 255 / 0.05) !important; }
+.dark .bg-amber-100, .dark .bg-yellow-100, .dark .bg-green-100, .dark .bg-emerald-100, .dark .bg-red-100, .dark .bg-blue-100, .dark .bg-indigo-100, .dark .bg-purple-100, .dark .bg-pink-100, .dark .bg-rose-100, .dark .bg-orange-100, .dark .bg-sky-100, .dark .bg-violet-100, .dark .bg-teal-100, .dark .bg-cyan-100, .dark .bg-lime-100, .dark .bg-fuchsia-100 { background-color: rgb(255 255 255 / 0.08) !important; }
+.dark .border-amber-100, .dark .border-amber-200, .dark .border-amber-300, .dark .border-yellow-100, .dark .border-yellow-200, .dark .border-yellow-300, .dark .border-green-100, .dark .border-green-200, .dark .border-green-300, .dark .border-emerald-100, .dark .border-emerald-200, .dark .border-emerald-300, .dark .border-red-100, .dark .border-red-200, .dark .border-red-300, .dark .border-blue-100, .dark .border-blue-200, .dark .border-blue-300, .dark .border-indigo-100, .dark .border-indigo-200, .dark .border-indigo-300, .dark .border-purple-100, .dark .border-purple-200, .dark .border-purple-300, .dark .border-pink-100, .dark .border-pink-200, .dark .border-pink-300, .dark .border-rose-100, .dark .border-rose-200, .dark .border-rose-300, .dark .border-orange-100, .dark .border-orange-200, .dark .border-orange-300, .dark .border-sky-100, .dark .border-sky-200, .dark .border-sky-300, .dark .border-violet-100, .dark .border-violet-200, .dark .border-violet-300, .dark .border-teal-100, .dark .border-teal-200, .dark .border-teal-300, .dark .border-cyan-100, .dark .border-cyan-200, .dark .border-cyan-300, .dark .border-lime-100, .dark .border-lime-200, .dark .border-lime-300, .dark .border-fuchsia-100, .dark .border-fuchsia-200, .dark .border-fuchsia-300 { border-color: rgb(255 255 255 / 0.12) !important; }
+.dark .text-amber-700, .dark .text-amber-800, .dark .text-amber-900 { color: var(--color-amber-300) !important; }
+.dark .text-yellow-700, .dark .text-yellow-800, .dark .text-yellow-900 { color: var(--color-yellow-300) !important; }
+.dark .text-green-700, .dark .text-green-800, .dark .text-green-900 { color: var(--color-green-300) !important; }
+.dark .text-emerald-700, .dark .text-emerald-800, .dark .text-emerald-900 { color: var(--color-emerald-300) !important; }
+.dark .text-red-700, .dark .text-red-800, .dark .text-red-900 { color: var(--color-red-300) !important; }
+.dark .text-blue-700, .dark .text-blue-800, .dark .text-blue-900 { color: var(--color-blue-300) !important; }
+.dark .text-indigo-700, .dark .text-indigo-800, .dark .text-indigo-900 { color: var(--color-indigo-300) !important; }
+.dark .text-purple-700, .dark .text-purple-800, .dark .text-purple-900 { color: var(--color-purple-300) !important; }
+.dark .text-pink-700, .dark .text-pink-800, .dark .text-pink-900 { color: var(--color-pink-300) !important; }
+.dark .text-rose-700, .dark .text-rose-800, .dark .text-rose-900 { color: var(--color-rose-300) !important; }
+.dark .text-orange-700, .dark .text-orange-800, .dark .text-orange-900 { color: var(--color-orange-300) !important; }
+.dark .text-sky-700, .dark .text-sky-800, .dark .text-sky-900 { color: var(--color-sky-300) !important; }
+.dark .text-violet-700, .dark .text-violet-800, .dark .text-violet-900 { color: var(--color-violet-300) !important; }
+.dark .text-teal-700, .dark .text-teal-800, .dark .text-teal-900 { color: var(--color-teal-300) !important; }
+.dark .text-cyan-700, .dark .text-cyan-800, .dark .text-cyan-900 { color: var(--color-cyan-300) !important; }
+.dark .text-lime-700, .dark .text-lime-800, .dark .text-lime-900 { color: var(--color-lime-300) !important; }
+.dark .text-fuchsia-700, .dark .text-fuchsia-800, .dark .text-fuchsia-900 { color: var(--color-fuchsia-300) !important; }
+
+/* Gentle page entrance */
+@keyframes sf-in { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
+.sf-main > div:not(:first-child) { animation: sf-in .28s ease-out both; }
+@media (prefers-reduced-motion: reduce) { .sf-main > div { animation: none !important; } }
+.dark .border-gray-50, .dark .divide-gray-50 > * + *, .dark .divide-gray-100 > * + * { border-color: rgb(255 255 255 / 0.07) !important; }

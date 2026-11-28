@@ -440,7 +440,7 @@ export default function StaffPerformancePage() {
                   ) : (
                     <ResponsiveContainer width="100%" height={140}>
                       <LineChart data={monthlyData}>
-                        <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0" />
+                        <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" />
                         <XAxis dataKey="month" tick={{ fontSize: 10 }} />
                         <YAxis tick={{ fontSize: 10 }} width={40} />
                         <Tooltip
@@ -451,9 +451,9 @@ export default function StaffPerformancePage() {
                         <Line
                           type="monotone"
                           dataKey="revenue"
-                          stroke="#f43f5e"
+                          stroke="#5b50c4"
                           strokeWidth={2}
-                          dot={{ r: 3, fill: '#f43f5e' }}
+                          dot={{ r: 3, fill: '#5b50c4' }}
                         />
                       </LineChart>
                     </ResponsiveContainer>

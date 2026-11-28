@@ -17,7 +17,6 @@ import {
   Mail,
   Globe,
   DollarSign,
-  Palette,
   Image as ImageIcon,
   Percent,
   Gift,
@@ -47,15 +46,6 @@ const currencyName = (code: string) => {
 }
 const CURRENCIES = supportedCurrencies().map((code) => ({ code, label: `${code} — ${currencyName(code)}` }))
 
-const PRESET_COLORS = [
-  { hex: '#e11d48', label: 'Rose' },
-  { hex: '#7c3aed', label: 'Purple' },
-  { hex: '#2563eb', label: 'Blue' },
-  { hex: '#059669', label: 'Green' },
-  { hex: '#ea580c', label: 'Orange' },
-  { hex: '#0d9488', label: 'Teal' },
-]
-
 type FormState = {
   salon_name: string
   salon_address: string
@@ -63,7 +53,6 @@ type FormState = {
   salon_email: string
   salon_timezone: string
   salon_currency: string
-  salon_primary_color: string
   salon_logo_url: string
   tax_percentage: string
   loyalty_enabled: boolean
@@ -78,7 +67,6 @@ const defaultForm: FormState = {
   salon_email: '',
   salon_timezone: 'UTC',
   salon_currency: 'USD',
-  salon_primary_color: '#e11d48',
   salon_logo_url: '',
   tax_percentage: '0',
   loyalty_enabled: false,
@@ -111,14 +99,6 @@ export default function SettingsPage() {
     loadPlanLimits()
   }, [role, router]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Apply brand color preview in real time
-  useEffect(() => {
-    const color = form.salon_primary_color?.trim() || '#e11d48'
-    document.documentElement.style.setProperty('--primary', color)
-    document.documentElement.style.setProperty('--ring', color)
-    document.documentElement.style.setProperty('--sidebar-primary', color)
-  }, [form.salon_primary_color])
-
   async function loadPlanLimits() {
     const supabase = createClient()
     const [profileRes, branchRes, staffRes] = await Promise.all([
@@ -138,7 +118,7 @@ export default function SettingsPage() {
     const supabase = createClient()
     const { data } = await supabase
       .from('profiles')
-      .select('salon_name, salon_address, salon_phone, salon_email, salon_timezone, salon_currency, salon_primary_color, salon_logo_url, tax_percentage, loyalty_enabled, loyalty_earn_pct, loyalty_expiry_days, payment_methods')
+      .select('salon_name, salon_address, salon_phone, salon_email, salon_timezone, salon_currency, salon_logo_url, tax_percentage, loyalty_enabled, loyalty_earn_pct, loyalty_expiry_days, payment_methods')
       .eq('id', ownerId)
       .single()
 
@@ -150,7 +130,6 @@ export default function SettingsPage() {
         salon_email: data.salon_email ?? '',
         salon_timezone: data.salon_timezone ?? 'UTC',
         salon_currency: data.salon_currency ?? 'USD',
-        salon_primary_color: data.salon_primary_color ?? '#e11d48',
         salon_logo_url: data.salon_logo_url ?? '',
         tax_percentage: String(data.tax_percentage ?? 0),
         loyalty_enabled: data.loyalty_enabled ?? false,
@@ -214,7 +193,6 @@ export default function SettingsPage() {
         salon_email: form.salon_email.trim() || null,
         salon_timezone: form.salon_timezone || null,
         salon_currency: form.salon_currency || null,
-        salon_primary_color: form.salon_primary_color || null,
         salon_logo_url: form.salon_logo_url || null,
         tax_percentage: parseFloat(form.tax_percentage) || 0,
         loyalty_enabled: form.loyalty_enabled,
@@ -262,7 +240,7 @@ export default function SettingsPage() {
           <Settings className="w-6 h-6 text-primary" />
           Salon Settings
         </h1>
-        <p className="text-sm text-gray-500 mt-0.5">Configure your salon branding and preferences</p>
+        <p className="text-sm text-gray-500 mt-0.5">Business details, logo, tax, payments and loyalty</p>
       </div>
 
       {/* ── Online booking ── */}
@@ -483,67 +461,6 @@ export default function SettingsPage() {
                 </select>
               </div>
             </div>
-          </CardContent>
-        </Card>
-
-        {/* ── Brand Color ── */}
-        <Card className="border-gray-100">
-          <CardHeader className="pb-3 border-b border-gray-50">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Palette className="w-4 h-4 text-primary" />
-              Brand Color
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-5 space-y-4">
-            {/* Preset swatches */}
-            <div>
-              <p className="text-xs text-gray-500 mb-2">Preset colors</p>
-              <div className="flex items-center gap-2 flex-wrap">
-                {PRESET_COLORS.map((c) => (
-                  <button
-                    key={c.hex}
-                    type="button"
-                    title={c.label}
-                    onClick={() => set('salon_primary_color', c.hex)}
-                    className="w-8 h-8 rounded-lg shadow-sm transition-transform hover:scale-110 focus:outline-none focus:ring-2 focus:ring-offset-1"
-                    style={{
-                      backgroundColor: c.hex,
-                      outline: form.salon_primary_color === c.hex ? `3px solid ${c.hex}` : undefined,
-                      outlineOffset: form.salon_primary_color === c.hex ? '2px' : undefined,
-                    }}
-                  />
-                ))}
-              </div>
-            </div>
-
-            {/* Custom color picker */}
-            <div className="flex items-center gap-4">
-              <div className="relative">
-                <input
-                  type="color"
-                  value={form.salon_primary_color}
-                  onChange={(e) => set('salon_primary_color', e.target.value)}
-                  className="w-12 h-12 rounded-xl border border-gray-200 cursor-pointer p-1 bg-white"
-                />
-              </div>
-              <div className="flex-1">
-                <Input
-                  value={form.salon_primary_color}
-                  onChange={(e) => {
-                    const val = e.target.value
-                    if (/^#[0-9a-fA-F]{0,6}$/.test(val)) set('salon_primary_color', val)
-                  }}
-                  placeholder="#e11d48"
-                  className="h-10 font-mono"
-                  maxLength={7}
-                />
-              </div>
-              <div
-                className="w-12 h-12 rounded-xl shadow-sm flex-shrink-0 border border-gray-100"
-                style={{ backgroundColor: form.salon_primary_color }}
-              />
-            </div>
-            <p className="text-xs text-gray-400">Color updates apply immediately after saving. The sidebar, buttons, and accents will reflect your brand color.</p>
           </CardContent>
         </Card>
 

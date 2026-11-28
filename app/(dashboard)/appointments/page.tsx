@@ -46,7 +46,6 @@ import {
   MessageSquare,
   Lock,
   FileText,
-  X,
   Crown,
   Star,
   Zap,
@@ -532,7 +531,7 @@ export default function AppointmentsPage() {
             {isStaffRole ? 'My Appointments' : 'Appointments'}
           </h1>
           <p className="text-sm text-gray-500 mt-0.5">
-            {isStaffRole ? 'Showing your appointments for today' : role === 'cashier' ? 'Mark payments and collect feedback' : 'Appointment Management'}
+            {isStaffRole ? 'Showing your appointments for today' : role === 'cashier' ? 'Mark payments and collect feedback' : 'Book, confirm, check in and bill'}
           </p>
         </div>
         {canCreate(role) && (
@@ -1055,14 +1054,6 @@ export default function AppointmentsPage() {
 
       <InvoiceModal open={!!invoiceData} onClose={() => setInvoiceData(null)} data={invoiceData} />
 
-      {/* Floating Walk-In button */}
-      <a
-        href="/walkin"
-        className="fixed bottom-6 right-6 z-50 flex items-center gap-2 bg-primary text-white px-4 py-3 rounded-full shadow-lg hover:bg-primary/90 transition-all hover:scale-105 font-medium text-sm"
-      >
-        <X className="w-4 h-4 rotate-45" />
-        <span className="hidden sm:inline">New Walk-In</span>
-      </a>
     </div>
   )
 }

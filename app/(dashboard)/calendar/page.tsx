@@ -8,6 +8,7 @@ import { findConflicts, conflictMessage } from '@/lib/appointments'
 import { useUserContext } from '@/components/RoleContext'
 import { canCreate, canDelete, canEdit } from '@/lib/roles'
 import { formatTime } from '@/lib/booking'
+import { useCurrency } from '@/hooks/useCurrency'
 import {
   DAY_MIN, SNAP_MIN, apptDuration, gridRange, isoAddDays, isoWeekday, layoutLanes, monthDays, nowInZone,
   outsideWindows, overlappingIds, snap, toMin, toTime, weekStart,
@@ -15,10 +16,10 @@ import {
 import { Button } from '@/components/ui/button'
 import { ApptDetailDialog, BlockDetailDialog, BlockTimeDialog, WorkingHoursDialog } from '@/components/calendar/CalendarDialogs'
 import {
-  HATCH, STATUS_STYLE, serviceNames,
+  HATCH, serviceNames, serviceColor, primaryServiceId,
   type BizHours, type BlockedTime, type CalAppt, type CalBranch, type CalStaff, type StaffHours,
 } from '@/components/calendar/types'
-import { Ban, ChevronLeft, ChevronRight, Clock3, Globe, Loader2, Plus, RefreshCw } from 'lucide-react'
+import { Ban, Check, ChevronLeft, ChevronRight, Clock3, Globe, Loader2, Plus, RefreshCw } from 'lucide-react'
 
 // ─── Layout constants ────────────────────────────────────────────────────────
 const PX_PER_MIN = 1.6        // 96px per hour, 24px per 15 min
@@ -44,7 +45,7 @@ type DragState = { id: string; mode: 'move' | 'resize'; col: string; start: numb
 const APPT_SELECT =
   'id, client_name, client_phone, client_email, appointment_date, appointment_time, status, payment_status, notes, source, staff_id, branch_id, service_id, duration_override, services(id, name, price, duration), appointment_services(services(id, name, price, duration))'
 
-const selectCls = 'h-8 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
+const selectCls = 'h-9 rounded-[10px] border border-input bg-card px-2.5 text-sm shadow-[0_1px_2px_rgb(23_22_58/0.04)] outline-none hover:border-[#c9c7da] focus-visible:ring-4 focus-visible:ring-[#6a5fc9]/15'
 
 function readPref<T extends string>(key: string, allowed: readonly T[]): T | null {
   try { const v = localStorage.getItem(key) as T | null; return v && allowed.includes(v) ? v : null } catch { return null }
@@ -58,6 +59,7 @@ export default function CalendarPage() {
   const mayEdit = canEdit(role)
   const mayCreate = canCreate(role)
   const mayDelete = canDelete(role)
+  const { formatAmount } = useCurrency()
 
   // settings
   const [tz, setTz] = useState('UTC')
@@ -546,13 +548,15 @@ export default function CalendarPage() {
         {all.map((a) => {
           const sp = span(a)
           const ln = lanes.get(a.id) ?? { lane: 0, lanes: 1 }
-          const st = STATUS_STYLE[a.status] ?? STATUS_STYLE.pending
+          const pal = serviceColor(primaryServiceId(a))
           const faded = a.status === 'cancelled' || a.status === 'no_show'
           const isDragging = drag?.id === a.id
+          const isSelected = selected?.id === a.id
           const locked = a.status === 'completed' || a.payment_status === 'paid'
           const h = Math.max(MIN_BLOCK_PX, (sp.end - sp.start) * PX_PER_MIN - 2)
           const names = serviceNames(a)
           const conflict = conflictIds.has(a.id)
+          const timeLabel = `${formatTime(toTime(sp.start), timeFormat)} – ${formatTime(toTime(sp.end), timeFormat)}`
           return (
             <div
               key={a.id}
@@ -563,30 +567,39 @@ export default function CalendarPage() {
               onPointerMove={(e) => { e.stopPropagation(); if (hover) setHover(null) }}
               onClick={(e) => { e.stopPropagation(); if (!suppressClick.current) setSelected(a) }}
               onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(a) } }}
-              className={`group absolute z-[3] select-none overflow-hidden rounded-md border border-l-[3px] px-1.5 py-1 text-left shadow-[0_1px_2px_rgba(16,24,40,.06)] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-primary
-                ${st.card} ${faded ? 'opacity-60' : ''} ${conflict ? 'ring-2 ring-red-500' : ''}
-                ${isDragging ? 'pointer-events-none z-20 opacity-90 shadow-lg ring-2 ring-primary' : 'hover:shadow-md'}
+              className={`group absolute z-[3] select-none overflow-hidden rounded-[8px] px-2 py-1.5 text-left outline-none transition-[box-shadow,transform] duration-150 focus-visible:ring-2 focus-visible:ring-[#1f1d4f]
+                ${faded ? 'opacity-55' : ''}
+                ${conflict ? 'ring-2 ring-red-500' : isSelected ? 'ring-2 ring-[#1f1d4f] dark:ring-white' : ''}
+                ${a.status === 'pending' && !conflict && !isSelected ? 'outline-dashed outline-[1.5px] -outline-offset-[1.5px] outline-current/30' : ''}
+                ${isDragging ? 'pointer-events-none z-20 scale-[1.02] shadow-[0_16px_32px_-12px_rgb(23_22_58/0.45)] ring-2 ring-[#1f1d4f]' : 'hover:shadow-[0_6px_16px_-8px_rgb(23_22_58/0.35)]'}
                 ${mayEdit && !locked && col.droppable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
               style={{
                 top: y(sp.start) + 1, height: h,
-                left: `calc(${(ln.lane / ln.lanes) * 100}% + 2px)`,
-                width: `calc(${100 / ln.lanes}% - 4px)`,
+                left: `calc(${(ln.lane / ln.lanes) * 100}% + 3px)`,
+                width: `calc(${100 / ln.lanes}% - 6px)`,
+                background: faded ? `repeating-linear-gradient(135deg, ${pal.bg} 0 6px, #ffffff 6px 12px)` : pal.bg,
+                color: pal.text,
               }}
-              title={`${a.client_name} · ${formatTime(toTime(sp.start), timeFormat)}–${formatTime(toTime(sp.end), timeFormat)}${names.length ? ` · ${names.join(', ')}` : ''}${conflict ? ' · overlaps another booking or time off' : ''}`}
+              title={`${a.client_name} · ${timeLabel}${names.length ? ` · ${names.join(', ')}` : ''}${a.status === 'pending' ? ' · unconfirmed' : ''}${conflict ? ' · overlaps another booking or time off' : ''}`}
             >
-              <div className="flex items-center gap-1 text-[11px] font-semibold leading-tight">
+              {h > 44 && names.length > 0 && (
+                <div className="truncate text-[9.5px] font-semibold uppercase leading-tight tracking-[0.06em]" style={{ color: pal.sub }}>{names.join(' + ')}</div>
+              )}
+              <div className="flex items-center gap-1 text-[12px] font-semibold leading-tight">
                 <span className={`truncate ${faded ? 'line-through' : ''}`}>{a.client_name}</span>
-                {a.source === 'online' && <Globe className="size-3 shrink-0 opacity-70" aria-label="Booked online" />}
+                {a.source === 'online' && <Globe className="size-3 shrink-0 opacity-60" aria-label="Booked online" />}
+                {a.status === 'completed' && <Check className="size-3 shrink-0 opacity-70" aria-label="Completed" />}
               </div>
               {h > 30 && (
-                <div className="truncate text-[10.5px] leading-tight opacity-80">
-                  {formatTime(toTime(sp.start), timeFormat)}{isDragging ? ` – ${formatTime(toTime(sp.end), timeFormat)}` : ''}
-                  {names.length ? ` · ${names.join(', ')}` : ''}
+                <div className="truncate text-[11px] leading-tight" style={{ color: pal.sub }}>
+                  {isDragging ? timeLabel : (h > 44 ? timeLabel : formatTime(toTime(sp.start), timeFormat))}
+                  {h <= 44 && names.length ? ` · ${names.join(', ')}` : ''}
                 </div>
               )}
-              {h > 48 && view === 'week' && a.staff_id && !staffFilter && (
-                <div className="truncate text-[10.5px] leading-tight opacity-70">{staffName(a.staff_id)}</div>
+              {h > 62 && view === 'week' && a.staff_id && !staffFilter && (
+                <div className="mt-0.5 truncate text-[10.5px] leading-tight" style={{ color: pal.sub }}>{staffName(a.staff_id)}</div>
               )}
+              {a.status === 'pending' && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-amber-500" aria-label="Unconfirmed" />}
               {mayEdit && !locked && !faded && (
                 <div
                   onPointerDown={(e) => onApptPointerDown(e, a, col, 'resize')}
@@ -615,7 +628,7 @@ export default function CalendarPage() {
     const minCol = view === 'day' ? 150 : 110
     const template = `56px repeat(${columns.length}, minmax(${minCol}px, 1fr))`
     return (
-      <div ref={scrollRef} className="relative overflow-auto rounded-xl border bg-background" style={{ maxHeight: 'calc(100dvh - 210px)', minHeight: 420 }}>
+      <div ref={scrollRef} className="relative overflow-auto rounded-2xl bg-card shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8" style={{ maxHeight: 'calc(100dvh - 210px)', minHeight: 420 }}>
         <div style={{ minWidth: 56 + columns.length * minCol }}>
           {/* header */}
           <div className="sticky top-0 z-10 grid border-b bg-background/95 backdrop-blur" style={{ gridTemplateColumns: template }}>
@@ -630,13 +643,13 @@ export default function CalendarPage() {
                 {view === 'week' ? (
                   <>
                     <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{c.title}</span>
-                    <span className={`mt-0.5 grid size-7 place-items-center rounded-full text-sm font-semibold ${c.isToday ? 'bg-primary text-primary-foreground' : ''}`}>{c.subtitle}</span>
+                    <span className={`mt-0.5 grid size-7 place-items-center rounded-full text-sm font-semibold ${c.isToday ? 'bg-[#1f1d4f] text-white dark:bg-white dark:text-[#1f1d4f]' : ''}`}>{c.subtitle}</span>
                   </>
                 ) : (
                   <>
                     <span className="flex max-w-full items-center gap-1.5">
-                      {c.staffId && <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/10 text-[10px] font-semibold text-primary">{initials(c.title)}</span>}
-                      <span className="truncate text-sm font-semibold">{c.title}</span>
+                      {c.staffId && <span className="grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-semibold ring-2 ring-white dark:ring-[#1b1a3a]" style={{ background: serviceColor(c.staffId).bg, color: serviceColor(c.staffId).text }}>{initials(c.title)}</span>}
+                      <span className="truncate text-[13.5px] font-semibold">{c.title}</span>
                     </span>
                     <span className="text-[11px] text-muted-foreground">
                       {c.subtitle ?? (c.windows.length ? c.windows.map((w) => `${formatTime(toTime(w.start), timeFormat)}–${formatTime(toTime(w.end), timeFormat)}`).join(', ') : 'Not working')}
@@ -666,7 +679,7 @@ export default function CalendarPage() {
     const order = Array.from({ length: 7 }, (_, i) => (weekStartsOn + i) % 7)
     const month = date.slice(0, 7)
     return (
-      <div className="overflow-hidden rounded-xl border bg-background">
+      <div className="overflow-hidden rounded-2xl bg-card shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
         <div className="grid grid-cols-7 border-b bg-muted/40">
           {order.map((d) => (
             <div key={d} className="px-2 py-2 text-center text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -687,11 +700,11 @@ export default function CalendarPage() {
                 onClick={() => { setDate(d); changeView('day') }}
                 className={`flex min-h-[92px] min-w-0 flex-col gap-0.5 border-b p-1.5 text-left hover:bg-muted/50 sm:min-h-[112px] ${i % 7 ? 'border-l' : ''} ${off ? 'bg-muted/30 text-muted-foreground' : ''}`}
               >
-                <span className={`mb-0.5 grid size-6 place-items-center rounded-full text-xs font-semibold ${isToday ? 'bg-primary text-primary-foreground' : ''}`}>{Number(d.slice(8))}</span>
+                <span className={`mb-0.5 grid size-6 place-items-center rounded-full text-xs font-semibold ${isToday ? 'bg-[#1f1d4f] text-white dark:bg-white dark:text-[#1f1d4f]' : ''}`}>{Number(d.slice(8))}</span>
                 {closedAll && <span className="truncate rounded px-1 text-[10.5px] text-slate-600" style={{ backgroundImage: HATCH }}>{closedAll.reason || 'Closed'}</span>}
                 {list.slice(0, 3).map((a) => (
                   <span key={a.id} className={`flex min-w-0 items-center gap-1 truncate text-[11px] ${a.status === 'cancelled' || a.status === 'no_show' ? 'line-through opacity-60' : ''}`}>
-                    <span className={`size-1.5 shrink-0 rounded-full ${(STATUS_STYLE[a.status] ?? STATUS_STYLE.pending).dot}`} />
+                    <span className="size-2 shrink-0 rounded-[3px]" style={{ background: serviceColor(primaryServiceId(a)).sub }} />
                     <span className="hidden tabular-nums text-muted-foreground sm:inline">{formatTime(a.appointment_time.slice(0, 5), timeFormat).replace(/:00(?= |$)/, '')}</span>
                     <span className="truncate">{a.client_name}</span>
                   </span>
@@ -719,14 +732,14 @@ export default function CalendarPage() {
           <Button variant="outline" size="sm" onClick={() => setDate(now.date)}>Today</Button>
           <Button variant="ghost" size="icon-sm" onClick={() => shift(-1)} aria-label="Previous"><ChevronLeft /></Button>
           <Button variant="ghost" size="icon-sm" onClick={() => shift(1)} aria-label="Next"><ChevronRight /></Button>
-          <h1 className="ml-1 truncate text-base font-semibold sm:text-lg">{heading}</h1>
+          <h1 className="ml-1 truncate text-lg font-semibold tracking-tight sm:text-xl">{heading}</h1>
           {loading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
         </div>
 
-        <div className="flex rounded-lg bg-muted p-0.5 text-sm" role="tablist" aria-label="Calendar view">
+        <div className="flex rounded-[11px] bg-card p-[3px] text-sm shadow-[0_1px_2px_rgb(23_22_58/0.05)] ring-1 ring-[#e6e5ef] dark:ring-white/10" role="tablist" aria-label="Calendar view">
           {(['day', 'week', 'month'] as const).map((v) => (
             <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => changeView(v)}
-              className={`rounded-md px-3 py-1 capitalize ${view === v ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{v}</button>
+              className={`rounded-[8px] px-3.5 py-1 capitalize transition ${view === v ? 'bg-[#1f1d4f] font-medium text-white shadow-sm dark:bg-white dark:text-[#1f1d4f]' : 'text-muted-foreground hover:text-foreground'}`}>{v}</button>
           ))}
         </div>
       </div>
@@ -744,7 +757,7 @@ export default function CalendarPage() {
             {activeStaff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         )}
-        <label className="flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-sm">
+        <label className="flex h-9 cursor-pointer items-center gap-2 rounded-[10px] border border-input bg-card px-3 text-sm shadow-[0_1px_2px_rgb(23_22_58/0.04)]">
           <input type="checkbox" className="size-3.5 accent-[var(--primary)]" checked={hideCancelled}
                  onChange={(e) => { setHideCancelled(e.target.checked); writePref('sf.calendar.hideCancelled', e.target.checked ? '1' : '0') }} />
           Hide cancelled
@@ -764,7 +777,7 @@ export default function CalendarPage() {
             </Button>
           )}
           {mayCreate && (
-            <Button size="sm" className="gap-1.5" onClick={() => router.push(`/appointments?new=1&date=${view === 'day' ? date : now.date}${staffFilter ? `&staff=${staffFilter}` : ''}${branchFilter ? `&branch=${branchFilter}` : ''}`)}>
+            <Button size="sm" variant="accent" className="gap-1.5" onClick={() => router.push(`/appointments?new=1&date=${view === 'day' ? date : now.date}${staffFilter ? `&staff=${staffFilter}` : ''}${branchFilter ? `&branch=${branchFilter}` : ''}`)}>
               <Plus className="size-3.5" /> New<span className="hidden sm:inline"> appointment</span>
             </Button>
           )}
@@ -779,7 +792,7 @@ export default function CalendarPage() {
 
       <p className={`mt-2 hidden text-[12px] text-muted-foreground ${view === 'month' ? '' : 'sm:block'}`}>
         {mayEdit ? 'Drag a booking to move it, drag its bottom edge to change its length, or click an empty slot to book. ' : ''}
-        Grey = closed or not working · striped = blocked time · red outline = double-booked.
+        Grey = closed or not working · striped = blocked time · dashed = unconfirmed · red outline = double-booked.
       </p>
 
       <ApptDetailDialog
@@ -788,6 +801,7 @@ export default function CalendarPage() {
         branchName={selected ? branchName(selected.branch_id) : undefined}
         timeFormat={timeFormat}
         dateLabel={dateLabel}
+        money={formatAmount}
         canEdit={mayEdit}
         canDelete={mayDelete}
         busy={busy}

@@ -65,7 +65,7 @@ export async function POST(request: Request) {
           `<p>Hi ${escapeHtml(str('name', 120).split(' ')[0])},</p>
            <p>${booking.status === 'confirmed' ? `You’re booked at <strong>${escapeHtml(name)}</strong>.` : `${escapeHtml(name)} will confirm your appointment shortly.`}</p>
            ${detailsTable([['When', when], ['Services', booking.services], ['With', booking.staff_name], ['Where', biz?.salon_address], ['Phone', biz?.salon_phone]])}
-           <p style="font-size:13px;color:#64748b;margin-top:16px">Need to change or cancel? Reply to this email or call ${escapeHtml(biz?.salon_phone ?? 'the salon')}.</p>`,
+           <p style="font-size:13px;color:#6c6b86;margin-top:16px">Need to change or cancel? Reply to this email or call ${escapeHtml(biz?.salon_phone ?? 'the salon')}.</p>`,
         ),
       }))
     }
@@ -76,7 +76,7 @@ export async function POST(request: Request) {
         replyTo: email || undefined,
         html: emailLayout(booking.status === 'confirmed' ? 'New online booking' : 'Online booking waiting for your confirmation',
           `${detailsTable([['Client', str('name', 120)], ['Phone', str('phone', 30)], ['Email', email], ['When', when], ['Services', booking.services], ['With', booking.staff_name], ['Notes', str('notes', 1000)]])}
-           <p style="margin-top:16px"><a href="${siteUrl()}/appointments" style="color:#0b5cd6">Open appointments →</a></p>`),
+           <p style="margin-top:16px"><a href="${siteUrl()}/appointments" style="color:#3c3591">Open appointments →</a></p>`),
       }))
     }
     await Promise.allSettled(jobs)

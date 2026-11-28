@@ -534,3 +534,15 @@ Migration `20261129c_calendar.sql`:
 
 UI: `app/(dashboard)/calendar/page.tsx` + `components/calendar/` (types, dialogs). Day view = one column per staff (+ Unassigned), week = days with side-by-side lanes (`layoutLanes`), month = chips. Mouse/pen drag moves (day view can change staff; week view changes day) and bottom-edge drag resizes, snapped to 15 min, with conflict confirm, optimistic update, revert on error and an Undo toast. Touch = tap only. Completed/paid bookings can't be dragged. Empty-slot click → `/appointments?new=1&date=&time=&staff=&branch=`; "Edit details" → `/appointments?edit=<id>` (appointments page handles both, then clears the URL). Times/dates use the salon time zone (`nowInZone`) and ISO strings — never the browser's local date. Preferences (view, hide cancelled) in localStorage.
 
+## 16. DESIGN SYSTEM (29 Nov 2026 — premium UI overhaul)
+
+One fixed SnipForce identity everywhere (website, app, booking page, emails). Salons can no longer pick a brand colour: `BrandColorApplier` and the Settings "Brand Color" card were removed (the `profiles.salon_primary_color` column is simply unused; logos still work).
+- Palette (globals.css): navy chrome `#1f1d4f`, indigo primary `#3c3591` (`--primary`), berry accent `#b4246e` (Button `variant="accent"`, top-bar "New"), pastels for calendar blocks (`SERVICE_PALETTE` in components/calendar/types.ts, colour chosen per service id), soft pink→lavender→periwinkle gradients (`.sf-gradient`, `--sf-gradient`).
+- Tailwind's gray/slate/zinc, blue/indigo/violet/sky, purple, pink/rose/fuchsia and green/emerald scales are REMAPPED in `@theme` so every existing page picks up the palette without per-page edits. Use those utilities normally; don't hardcode old hexes (#f43f5e, #3b82f6…). Chart colours: `#5b50c4` main series, `#cc4486`, `#9a83e0`, `#5f9bdc`, `#f0a35e`, `#3fb187`.
+- Shell: `components/Sidebar.tsx` (navy, grouped nav: Front desk / Clients / Catalog / Team / Business / Account; exports `visibleNavItems`, `isActivePath`, `allNavItems`) + `components/Topbar.tsx` (breadcrumb, Ctrl/⌘K command palette that also searches clients by name/phone, dark-mode toggle, help, notifications, "New" menu). Main content has `pt-14` and `lg:pl-[248px]`; full-height screens use `h-[calc(100dvh-3.5rem)]`.
+- Global page polish lives in `.sf-app` / `.sf-main` rules: page h1 + leading icon becomes an icon chip, table header style, skeleton (`.sf-skeleton`), entrance animation, dark-mode overrides for tinted -50/-100 surfaces.
+- shadcn primitives restyled (button h-9/rounded-[10px]/shadows, card rounded-2xl + `shadow-sf-card`, inputs h-9 with soft focus ring, dialog rounded-2xl with blurred navy overlay, select/dropdown popovers `shadow-sf-pop`).
+- Calendar appointment details open as a right-side panel (Mangomint-style) instead of a centred modal.
+- Auth pages: split layout with navy marketing panel. Booking page: gradient header, fixed brand colour.
+- Visual QA harness (not in repo): local mock Supabase (/home/claude/mockpg/rest.py) + demo data (/home/claude/dbtest/demo_fixture.sql) + Playwright screenshots with a fake session cookie.
+

@@ -176,7 +176,12 @@ function formatPercent(value: number) {
 const WEEK_DAYS  = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
 const HOURS      = [8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22]
 const DOW_TO_IDX = [6, 0, 1, 2, 3, 4, 5] // JS getDay (0=Sun) → WEEK_DAYS index
-const DONUT_COLORS = ['#f43f5e', '#ec4899', '#a855f7', '#3b82f6', '#f97316', '#10b981', '#6b7280']
+function greeting() {
+  const h = new Date().getHours()
+  return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'
+}
+
+const DONUT_COLORS = ['#5b50c4', '#cc4486', '#9a83e0', '#5f9bdc', '#f0a35e', '#3fb187', '#6f6e87']
 const STAFF_COLORS = ['bg-primary', 'bg-rose-400', 'bg-pink-400', 'bg-fuchsia-400', 'bg-purple-400', 'bg-violet-400']
 
 const statusConfig: Record<string, { label: string; className: string }> = {
@@ -702,11 +707,11 @@ export default function DashboardPage() {
   const salesBySource = useMemo(() => {
     if (!metrics) return []
     const entries = [
-      { name: 'Appointments', value: metrics.apptRevenue,  color: '#f43f5e' },
-      { name: 'Walk-Ins',     value: metrics.walkInRevenue, color: '#ec4899' },
+      { name: 'Appointments', value: metrics.apptRevenue,  color: '#5b50c4' },
+      { name: 'Walk-Ins',     value: metrics.walkInRevenue, color: '#cc4486' },
     ]
     if (modOn('memberships') && metrics.memRevenue > 0)
-      entries.push({ name: 'Memberships', value: metrics.memRevenue, color: '#a855f7' })
+      entries.push({ name: 'Memberships', value: metrics.memRevenue, color: '#9a83e0' })
     return entries.filter(e => e.value > 0)
   }, [metrics, modOn])
 
@@ -871,19 +876,32 @@ export default function DashboardPage() {
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
 
       {/* ── Header ── */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <Sparkles className="w-5 h-5 text-primary" />
-            <h1 className="text-2xl font-bold text-gray-900 dark:text-white">
-              Welcome, {salonName || 'Dashboard'}! 👋
+      <div className="relative overflow-hidden rounded-3xl bg-[#1f1d4f] px-6 py-7 text-white shadow-[0_24px_48px_-24px_rgb(31_29_79/0.7)] sm:px-8">
+        <div aria-hidden className="pointer-events-none absolute -top-24 -right-10 size-72 rounded-full bg-[#e9a5c6]/40 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute -bottom-28 right-48 size-72 rounded-full bg-[#8a80d9]/45 blur-3xl" />
+        <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgb(255_255_255/0.06)_1px,transparent_0)] [background-size:22px_22px]" />
+        <div className="relative flex flex-wrap items-end justify-between gap-5">
+          <div>
+            <p className="text-[13px] font-medium text-white/60">
+              {format(new Date(), 'EEEE, MMMM d')} <span className="mx-1.5 text-white/30">·</span> {liveTime}
+            </p>
+            <h1 className="mt-1.5 !text-[28px] !leading-tight font-bold tracking-tight text-white sm:!text-[32px]">
+              {greeting()}{salonName ? <>, <span className="bg-gradient-to-r from-[#f7cfe0] via-[#dcd6f7] to-[#b9cdf7] bg-clip-text text-transparent">{salonName}</span></> : ''}
             </h1>
+            <p className="mt-1.5 text-sm text-white/75">Here’s how the business is doing. Pick a period below to dig in.</p>
           </div>
-          <p className="text-gray-500 text-sm dark:text-gray-400">
-            {format(new Date(), 'EEEE, MMMM d, yyyy')}
-            <span className="mx-2 text-gray-300">—</span>
-            <span className="font-medium text-gray-700 dark:text-gray-300">{liveTime}</span>
-          </p>
+          <div className="flex flex-wrap gap-2">
+            {modOn('calendar') && (
+              <Link href="/calendar" className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-medium text-white ring-1 ring-white/15 backdrop-blur transition hover:bg-white/15">
+                <CalendarDays className="size-4" /> Open calendar
+              </Link>
+            )}
+            {modOn('walkin') && (
+              <Link href="/walkin" className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#ffffff] px-4 text-sm font-semibold text-[#1f1d4f] shadow-[0_6px_20px_-8px_rgb(0_0_0/0.5)] transition hover:bg-[#f4f2ff]">
+                <Zap className="size-4 text-[#b4246e]" /> New checkout
+              </Link>
+            )}
+          </div>
         </div>
       </div>
 
@@ -945,8 +963,8 @@ export default function DashboardPage() {
               onClick={() => { setActiveFilter(f); setShowCustomPicker(false) }}
               className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all ${
                 activeFilter === f
-                  ? 'bg-primary text-white shadow-sm shadow-primary/30'
-                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300 dark:hover:bg-gray-700'
+                  ? 'bg-[#1f1d4f] text-white shadow-[0_4px_12px_-4px_rgb(31_29_79/0.5)] dark:bg-white dark:text-[#1f1d4f]'
+                  : 'bg-white text-gray-600 ring-1 ring-gray-200 hover:ring-gray-300 hover:text-gray-900 dark:bg-gray-800 dark:text-gray-300 dark:ring-white/10'
               }`}>
               {filterLabels[f]}
             </button>
@@ -955,8 +973,8 @@ export default function DashboardPage() {
             onClick={() => { setShowCustomPicker(v => !v); setActiveFilter('custom') }}
             className={`px-4 py-1.5 rounded-full text-sm font-medium transition-all flex items-center gap-1.5 ${
               activeFilter === 'custom'
-                ? 'bg-primary text-white shadow-sm shadow-primary/30'
-                : 'bg-gray-100 text-gray-600 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-300'
+                ? 'bg-[#1f1d4f] text-white shadow-[0_4px_12px_-4px_rgb(31_29_79/0.5)] dark:bg-white dark:text-[#1f1d4f]'
+                : 'bg-white text-gray-600 ring-1 ring-gray-200 hover:ring-gray-300 hover:text-gray-900 dark:bg-gray-800 dark:text-gray-300 dark:ring-white/10'
             }`}>
             <CalendarDays className="w-3.5 h-3.5" />
             {customLabel ?? 'Custom Range'}
@@ -1064,12 +1082,12 @@ export default function DashboardPage() {
               ) : (
                 <ResponsiveContainer width="100%" height={180}>
                   <BarChart data={dailySalesData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 10, fill: '#9ca3af' }} axisLine={false} tickLine={false}
+                    <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9d9cb2' }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: '#9d9cb2' }} axisLine={false} tickLine={false}
                       tickFormatter={v => Number(v) >= 1000 ? `${Math.round(Number(v) / 1000)}k` : String(v)} width={34} />
                     <Tooltip formatter={(v: unknown) => formatAmount(Number(v ?? 0))} />
-                    <Bar dataKey="revenue" fill="#f43f5e" radius={[4, 4, 0, 0]} maxBarSize={34} />
+                    <Bar dataKey="revenue" fill="#5b50c4" radius={[4, 4, 0, 0]} maxBarSize={34} />
                   </BarChart>
                 </ResponsiveContainer>
               )}
@@ -1327,13 +1345,13 @@ export default function DashboardPage() {
               ) : (
                 <ResponsiveContainer width="100%" height={200}>
                   <LineChart data={revenueTrendData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                    <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false}
+                    <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" />
+                    <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false}
                       tickFormatter={v => v >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : String(v)} width={36} />
                     <Tooltip content={<ChartTooltip formatAmount={formatAmount} />} />
-                    <Line type="monotone" dataKey="revenue" stroke="#f43f5e" strokeWidth={2.5}
-                      dot={{ fill: '#f43f5e', r: 4 }} activeDot={{ r: 6 }} />
+                    <Line type="monotone" dataKey="revenue" stroke="#5b50c4" strokeWidth={2.5}
+                      dot={{ fill: '#5b50c4', r: 4 }} activeDot={{ r: 6 }} />
                   </LineChart>
                 </ResponsiveContainer>
               )}
@@ -1400,11 +1418,11 @@ export default function DashboardPage() {
             ) : (
               <ResponsiveContainer width="100%" height={Math.max(120, servicePopularity.length * 42)}>
                 <BarChart data={servicePopularity} layout="vertical" margin={{ top: 0, right: 32, left: 8, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" horizontal={false} />
-                  <XAxis type="number" tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false} allowDecimals={false} />
-                  <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={110} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" horizontal={false} />
+                  <XAxis type="number" tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#6f6e87' }} axisLine={false} tickLine={false} width={110} />
                   <Tooltip formatter={(v: unknown) => [Number(v ?? 0), 'Bookings']} />
-                  <Bar dataKey="count" fill="#f43f5e" radius={[0, 4, 4, 0]} maxBarSize={28} />
+                  <Bar dataKey="count" fill="#5b50c4" radius={[0, 4, 4, 0]} maxBarSize={28} />
                 </BarChart>
               </ResponsiveContainer>
             )}
@@ -1533,10 +1551,10 @@ export default function DashboardPage() {
                         return (
                           <div key={hour}
                             className="flex-1 mx-px h-5 rounded-sm flex items-center justify-center"
-                            style={{ backgroundColor: count === 0 ? '#f3f4f6' : `rgba(244,63,94,${0.15 + intensity * 0.85})` }}
+                            style={{ backgroundColor: count === 0 ? '#efeef5' : `rgba(91,80,196,${0.15 + intensity * 0.85})` }}
                             title={`${day} ${hour}:00 — ${count}`}>
                             {count > 0 && (
-                              <span className="text-[7px] font-bold" style={{ color: intensity > 0.5 ? '#fff' : '#f43f5e' }}>
+                              <span className="text-[7px] font-bold" style={{ color: intensity > 0.5 ? '#fff' : '#5b50c4' }}>
                                 {count}
                               </span>
                             )}
@@ -1548,7 +1566,7 @@ export default function DashboardPage() {
                   <div className="flex items-center gap-1.5 mt-2 justify-end">
                     <span className="text-[8px] text-gray-400">Low</span>
                     {[0.15, 0.4, 0.65, 0.9].map(o => (
-                      <div key={o} className="w-3.5 h-2.5 rounded-sm" style={{ backgroundColor: `rgba(244,63,94,${o})` }} />
+                      <div key={o} className="w-3.5 h-2.5 rounded-sm" style={{ backgroundColor: `rgba(91,80,196,${o})` }} />
                     ))}
                     <span className="text-[8px] text-gray-400">High</span>
                   </div>

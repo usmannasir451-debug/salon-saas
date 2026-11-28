@@ -197,7 +197,7 @@ export default function PnLPage() {
       const doc = new jsPDF() as any
       const W = doc.internal.pageSize.width
 
-      doc.setFillColor(244, 63, 94)
+      doc.setFillColor(60, 53, 145)
       doc.rect(0, 0, W, 38, 'F')
       doc.setTextColor(255, 255, 255)
       doc.setFontSize(20)
@@ -227,7 +227,7 @@ export default function PnLPage() {
           ['Net Revenue', fmt(netRevenue, currency)],
         ],
         theme: 'striped',
-        headStyles: { fillColor: [244, 63, 94] },
+        headStyles: { fillColor: [60, 53, 145] },
         styles: { fontSize: 10 },
       })
 
@@ -243,7 +243,7 @@ export default function PnLPage() {
           ['Total Expenses', fmt(totalExpenses, currency)],
         ],
         theme: 'striped',
-        headStyles: { fillColor: [244, 63, 94] },
+        headStyles: { fillColor: [60, 53, 145] },
         styles: { fontSize: 10 },
       })
 
@@ -265,7 +265,7 @@ export default function PnLPage() {
           head: [['Payment Method', `Amount (${currency})`]],
           body: paymentBreakdown.map(p => [p.method, fmt(p.amount, currency)]),
           theme: 'striped',
-          headStyles: { fillColor: [244, 63, 94] },
+          headStyles: { fillColor: [60, 53, 145] },
           styles: { fontSize: 10 },
         })
       }
@@ -422,18 +422,18 @@ export default function PnLPage() {
             <CardContent className="pt-4">
               <ResponsiveContainer width="100%" height={240}>
                 <BarChart data={trendData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false}
+                  <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" />
+                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false} />
+                  <YAxis tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false}
                     tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} width={36} />
                   <Tooltip formatter={(v, name) => [
                     fmt(Number(v ?? 0), currency),
                     name === 'revenue' ? 'Net Revenue' : name === 'expenses' ? 'Expenses' : 'Profit',
                   ]} />
                   <Legend formatter={v => v === 'revenue' ? 'Revenue' : v === 'expenses' ? 'Expenses' : 'Profit'} />
-                  <Bar dataKey="revenue" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={28} />
-                  <Bar dataKey="expenses" fill="#f43f5e" radius={[4, 4, 0, 0]} maxBarSize={28} />
-                  <Bar dataKey="profit" fill="#3b82f6" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey="revenue" fill="#3fb187" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey="expenses" fill="#5b50c4" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                  <Bar dataKey="profit" fill="#5f9bdc" radius={[4, 4, 0, 0]} maxBarSize={28} />
                 </BarChart>
               </ResponsiveContainer>
             </CardContent>

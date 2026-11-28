@@ -18,13 +18,12 @@ function initials(name: string): string {
   return (words.length > 1 ? words[0][0] + words[1][0] : name.slice(0, 2)).toUpperCase()
 }
 
-function safeColor(c: string | null): string {
-  return c && /^#[0-9a-f]{6}$/i.test(c) ? c : '#1a4bd6'
-}
+// One SnipForce identity on every booking page (salons no longer pick a brand colour)
+const BRAND = '#3c3591'
 
 export default function BookingFlow({ slug, data }: { slug: string; data: BookingPageData }) {
   const { business, branches, services, staff, hours } = data
-  const brand = safeColor(business.color)
+  const brand = BRAND
   const [step, setStep] = useState<Step>('services')
   const [branchId, setBranchId] = useState<string | null>(branches[0]?.id ?? null)
   const [serviceIds, setServiceIds] = useState<string[]>([])
@@ -138,18 +137,19 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
   const evening = (slots ?? []).filter((s) => s.slot >= '17:00')
 
   return (
-    <div className="min-h-screen bg-gray-50" style={{ ['--brand' as string]: brand }}>
+    <div className="min-h-screen bg-[#f7f7fa]" style={{ ['--brand' as string]: brand }}>
       <div ref={topRef} />
       {/* Header */}
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-4">
+      <header className="relative overflow-hidden bg-[radial-gradient(700px_260px_at_90%_0%,#e2d4f6_0%,transparent_65%),radial-gradient(600px_240px_at_10%_0%,#f7cfe0_0%,transparent_60%)] bg-white">
+        <div className="mx-auto flex max-w-5xl items-center gap-3.5 px-4 py-6">
           {business.logo
-            ? <img src={business.logo} alt="" className="h-10 w-10 rounded-lg object-cover" />
-            : <div className="flex h-10 w-10 items-center justify-center rounded-lg text-sm font-bold text-white" style={{ background: brand }}>{initials(business.name)}</div>}
+            ? <img src={business.logo} alt="" className="h-12 w-12 rounded-xl object-cover shadow-sm ring-1 ring-black/5" />
+            : <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-[#4a41b0] to-[#1f1d4f] text-sm font-bold text-white shadow-[0_8px_20px_-8px_rgb(31_29_79/0.6)]">{initials(business.name)}</div>}
           <div className="min-w-0">
-            <p className="truncate font-semibold text-gray-900">{business.name}</p>
-            <p className="truncate text-xs text-gray-500">{branch?.address ?? business.address ?? 'Book an appointment'}</p>
+            <p className="truncate text-lg font-semibold tracking-tight text-[#17163a]">{business.name}</p>
+            <p className="truncate text-[13px] text-[#6c6b86]">{branch?.address ?? business.address ?? 'Book an appointment'}</p>
           </div>
+          <span className="ml-auto hidden rounded-full bg-white/70 px-3 py-1 text-xs font-medium text-[#3c3591] ring-1 ring-[#e2dcf5] backdrop-blur sm:inline">Online booking</span>
         </div>
       </header>
 
@@ -158,7 +158,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
           <ol className="grid grid-cols-4 gap-2" aria-label="Booking progress">
             {['Services', 'Team member', 'Date & time', 'Your details'].map((l, i) => (
               <li key={l} className="flex flex-col gap-1.5">
-                <span className="h-1 rounded-full" style={{ background: i <= stepIndex ? brand : '#e5e7eb' }} />
+                <span className="h-1 rounded-full" style={{ background: i <= stepIndex ? brand : '#e6e5ef' }} />
                 <span className={`hidden text-xs sm:block ${i === stepIndex ? 'font-semibold text-gray-900' : 'text-gray-400'}`}>{l}</span>
               </li>
             ))}
@@ -183,7 +183,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                     {branches.map((b) => (
                       <button key={b.id} onClick={() => { setBranchId(b.id); setDate(null) }} aria-pressed={branchId === b.id}
                         className="flex items-start gap-2 rounded-xl border bg-white p-3 text-left text-sm"
-                        style={{ borderColor: branchId === b.id ? brand : '#e5e7eb', boxShadow: branchId === b.id ? `0 0 0 1px ${brand}` : undefined }}>
+                        style={{ borderColor: branchId === b.id ? brand : '#e6e5ef', boxShadow: branchId === b.id ? `0 0 0 1px ${brand}` : undefined }}>
                         <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
                         <span><span className="block font-semibold text-gray-900">{b.name}</span>{b.address && <span className="text-gray-500">{b.address}</span>}</span>
                       </button>
@@ -218,13 +218,13 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
               <h1 className="text-xl font-bold text-gray-900">Who would you like?</h1>
               <div className="mt-4 grid gap-2 sm:grid-cols-2">
                 <button onClick={() => { setStaffId(null); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-left"
-                  style={{ borderColor: staffId === null ? brand : '#e5e7eb' }}>
+                  style={{ borderColor: staffId === null ? brand : '#e6e5ef' }}>
                   <span className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100"><Users className="h-5 w-5 text-gray-500" /></span>
                   <span><span className="block font-semibold text-gray-900">Anyone available</span><span className="text-sm text-gray-500">Most availability</span></span>
                 </button>
                 {staff.map((p) => (
                   <button key={p.id} onClick={() => { setStaffId(p.id); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-left"
-                    style={{ borderColor: staffId === p.id ? brand : '#e5e7eb' }}>
+                    style={{ borderColor: staffId === p.id ? brand : '#e6e5ef' }}>
                     <span className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold text-white" style={{ background: brand }}>{p.name.slice(0, 1).toUpperCase()}</span>
                     <span><span className="block font-semibold text-gray-900">{p.name}</span>{p.title && <span className="text-sm text-gray-500">{p.title}</span>}</span>
                   </button>
@@ -249,7 +249,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                       return (
                         <button key={d} onClick={() => { autoAdvanced.current = true; setDate(d) }} aria-pressed={on}
                           className="flex w-16 shrink-0 flex-col items-center rounded-xl border bg-white py-2.5"
-                          style={{ borderColor: on ? brand : '#e5e7eb', background: on ? brand : 'white', color: on ? 'white' : undefined }}>
+                          style={{ borderColor: on ? brand : '#e6e5ef', background: on ? brand : 'white', color: on ? 'white' : undefined }}>
                           <span className={`text-xs ${on ? 'text-white/80' : 'text-gray-500'}`}>{new Intl.DateTimeFormat(business.locale, { weekday: 'short', timeZone: 'UTC' }).format(dt)}</span>
                           <span className="text-lg font-bold">{dd}</span>
                           <span className={`text-xs ${on ? 'text-white/80' : 'text-gray-500'}`}>{new Intl.DateTimeFormat(business.locale, { month: 'short', timeZone: 'UTC' }).format(dt)}</span>
@@ -279,7 +279,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                             return (
                               <button key={s.slot} onClick={() => setTime(s)} aria-pressed={on}
                                 className="rounded-lg border bg-white py-2.5 text-sm font-medium"
-                                style={{ borderColor: on ? brand : '#e5e7eb', background: on ? brand : 'white', color: on ? 'white' : '#111827' }}>
+                                style={{ borderColor: on ? brand : '#e6e5ef', background: on ? brand : 'white', color: on ? 'white' : '#111827' }}>
                                 {formatTime(s.slot, business.time_format)}
                               </button>
                             )

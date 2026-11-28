@@ -1122,7 +1122,7 @@ export default function WalkInPage() {
 
   // ──────────────── Full Page Layout ────────────────
   return (
-    <div className="flex flex-col h-[calc(100vh-0px)] lg:h-screen overflow-hidden bg-gray-50">
+    <div className="flex flex-col h-[calc(100dvh-3.5rem)] overflow-hidden">
 
       {/* ── Page Header ── */}
       <div className="flex-shrink-0 bg-white border-b border-gray-100 px-4 py-3 flex items-center justify-between gap-2">
@@ -1131,8 +1131,8 @@ export default function WalkInPage() {
             <Zap className="w-4 h-4 text-primary" />
           </div>
           <div className="hidden sm:block min-w-0">
-            <h1 className="text-base font-bold text-gray-900">Walk-In POS</h1>
-            <p className="text-xs text-gray-400">Select services, choose payment</p>
+            <h1 className="text-base font-bold text-gray-900">Checkout</h1>
+            <p className="text-xs text-gray-400">Walk-ins and appointment check-outs</p>
           </div>
         </div>
         {/* Tab switcher */}

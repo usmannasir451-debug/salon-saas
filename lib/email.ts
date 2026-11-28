@@ -64,12 +64,13 @@ export function escapeHtml(s: string): string {
 
 /** Minimal branded wrapper so every email looks consistent. */
 export function emailLayout(title: string, bodyHtml: string): string {
-  return `<!doctype html><html><body style="margin:0;background:#f6f7f9;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f172a">
+  return `<!doctype html><html><body style="margin:0;background:#f4f3f9;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#17163a">
   <table width="100%" cellpadding="0" cellspacing="0" style="padding:32px 12px"><tr><td align="center">
-  <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border:1px solid #e5e7eb;border-radius:8px">
-  <tr><td style="padding:24px 28px;border-bottom:1px solid #eef0f3;font-weight:700;font-size:16px;color:#0b3d91">SnipForce</td></tr>
-  <tr><td style="padding:28px"><h1 style="margin:0 0 16px;font-size:18px">${escapeHtml(title)}</h1>${bodyHtml}</td></tr>
-  <tr><td style="padding:18px 28px;border-top:1px solid #eef0f3;font-size:12px;color:#64748b">SnipForce — a product by Mettle Technologies</td></tr>
+  <table width="560" cellpadding="0" cellspacing="0" style="max-width:560px;background:#fff;border:1px solid #e6e5ef;border-radius:16px;overflow:hidden">
+  <tr><td style="height:6px;background:#3c3591;background-image:linear-gradient(90deg,#e9a5c6,#b9a8ee,#9fb6f0)"></td></tr>
+  <tr><td style="padding:22px 28px 0;font-weight:700;font-size:15px;color:#1f1d4f;letter-spacing:-0.01em">SnipForce</td></tr>
+  <tr><td style="padding:16px 28px 28px"><h1 style="margin:0 0 16px;font-size:20px;line-height:1.3;color:#17163a">${escapeHtml(title)}</h1>${bodyHtml}</td></tr>
+  <tr><td style="padding:16px 28px;border-top:1px solid #efeef5;font-size:12px;color:#6c6b86;background:#faf9fd">SnipForce — a product by Mettle Technologies</td></tr>
   </table></td></tr></table></body></html>`
 }
 

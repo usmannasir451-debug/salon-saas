@@ -72,7 +72,7 @@ export async function POST(request: Request) {
             html: emailLayout(
               'We couldn’t process your payment',
               `<p>Your latest SnipForce payment didn’t go through. Your account stays open while we retry, but please update your card to avoid interruption.</p>
-               <p><a href="${siteUrl()}/billing" style="color:#0b5cd6">Update payment method →</a></p>
+               <p><a href="${siteUrl()}/billing" style="color:#3c3591">Update payment method →</a></p>
                ${inv.hosted_invoice_url ? `<p style="font-size:13px;color:#64748b">Invoice: <a href="${escapeHtml(inv.hosted_invoice_url)}">${escapeHtml(inv.number ?? 'view')}</a></p>` : ''}`,
             ),
           })

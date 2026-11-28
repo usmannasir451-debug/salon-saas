@@ -23,12 +23,13 @@ export default function HomePage() {
     <MarketingShell>
       {/* Hero */}
       <section className="relative overflow-hidden border-b border-sf-line">
-        <div className="absolute inset-x-0 top-0 h-[520px] bg-gradient-to-b from-sf-soft to-white" aria-hidden />
+        <div className="absolute inset-0 bg-[radial-gradient(900px_500px_at_85%_10%,#e2d4f6_0%,transparent_60%),radial-gradient(700px_420px_at_60%_90%,#f7cfe0_0%,transparent_60%),radial-gradient(600px_400px_at_100%_70%,#cfdaf7_0%,transparent_60%)] opacity-90" aria-hidden />
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgb(31_29_79/0.05)_1px,transparent_0)] [background-size:24px_24px] [mask-image:linear-gradient(to_bottom,black,transparent)]" aria-hidden />
         <div className="sf-container relative grid items-center gap-12 py-16 lg:grid-cols-[1fr_1.15fr] lg:py-24">
           <div>
             <p className="sf-eyebrow">Salon & spa management software</p>
-            <h1 className="mt-4 font-display text-[2.6rem] font-extrabold leading-[1.08] tracking-tight text-sf-ink sm:text-6xl">
-              Run your front desk, team and numbers in one place.
+            <h1 className="mt-4 font-display text-[2.6rem] font-extrabold leading-[1.06] tracking-tight text-sf-ink sm:text-6xl">
+              Run your front desk, team and numbers <span className="bg-gradient-to-r from-[#b4246e] via-[#6a5fc9] to-[#3c3591] bg-clip-text text-transparent">in one place.</span>
             </h1>
             <p className="mt-6 max-w-xl text-lg leading-8 text-sf-muted">
               SnipForce brings online booking, appointments, walk-ins, checkout, clients, staff and reporting together — so your team spends less time on screens and more time with clients.
@@ -40,7 +41,8 @@ export default function HomePage() {
             <p className="mt-4 text-sm text-sf-muted">14-day free trial · No credit card · Cancel anytime</p>
           </div>
           <div className="relative">
-            <ProductPreview kind="calendar" />
+            <div aria-hidden className="absolute -inset-6 rounded-[2rem] bg-white/40 blur-2xl" />
+            <div className="relative"><ProductPreview kind="calendar" /></div>
           </div>
         </div>
       </section>

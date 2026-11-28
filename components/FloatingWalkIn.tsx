@@ -1,26 +1,29 @@
 'use client'
 
 import Link from 'next/link'
+import { usePathname } from 'next/navigation'
 import { Zap } from 'lucide-react'
 import { useUserContext } from '@/components/RoleContext'
 
+/** Quick checkout button for phones and tablets (desktop uses the "New" menu in the top bar). */
 export default function FloatingWalkIn() {
   const { role, permissions } = useUserContext()
+  const pathname = usePathname()
 
   const canSeeWalkIn =
     ['owner', 'regional_manager', 'manager', 'receptionist', 'cashier'].includes(role) ||
     (permissions && permissions.includes('walkin'))
 
-  if (!canSeeWalkIn) return null
+  if (!canSeeWalkIn || pathname.startsWith('/walkin')) return null
 
   return (
     <Link
       href="/walkin"
-      className="fixed bottom-6 right-6 z-50 flex items-center gap-2 bg-primary text-white px-5 py-3 rounded-full shadow-xl shadow-primary/30 hover:bg-primary/90 hover:scale-105 active:scale-95 transition-all font-semibold text-sm"
-      title="New Walk-In"
+      className="fixed right-4 bottom-5 z-40 flex items-center gap-2 rounded-full bg-[#b4246e] px-4 py-3 text-sm font-semibold text-white shadow-[0_10px_30px_-8px_rgb(180_36_110/0.6)] transition hover:bg-[#9e1f60] active:scale-95 lg:hidden"
+      title="New checkout"
     >
-      <Zap className="w-4 h-4" />
-      <span className="hidden sm:inline">Walk-In</span>
+      <Zap className="size-4" />
+      <span className="hidden sm:inline">Checkout</span>
     </Link>
   )
 }

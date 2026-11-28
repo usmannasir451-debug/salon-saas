@@ -8,41 +8,14 @@ import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import type { UserRole } from '@/lib/types'
-import { ROLE_LABELS, ROLE_COLORS, ROLE_NAV } from '@/lib/roles'
+import { ROLE_LABELS, ROLE_NAV } from '@/lib/roles'
 import {
-  LayoutDashboard,
-  CalendarDays,
-  CalendarRange,
-  Scissors,
-  Users,
-  LogOut,
-  Menu,
-  X,
-  ChevronRight,
-  UserSearch,
-  Building2,
-  UserCog,
-  Settings,
-  Zap,
-  DollarSign,
-  Package,
-  Wallet,
-  BarChart2,
-  TrendingUp,
-  Star,
-  Download,
-  Sun,
-  Moon,
-  ClipboardList,
-  Crown,
-  CreditCard,
-  LifeBuoy,
-  Globe,
+  LayoutDashboard, CalendarDays, CalendarRange, Scissors, Users, LogOut, Menu, X, UserSearch, Building2,
+  UserCog, Settings, Zap, DollarSign, Package, Wallet, BarChart2, TrendingUp, Star, Download, Sun, Moon,
+  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown,
 } from 'lucide-react'
-import { Button } from '@/components/ui/button'
-import { Separator } from '@/components/ui/separator'
-import { Badge } from '@/components/ui/badge'
 import NotificationBell from '@/components/NotificationBell'
+import Topbar from '@/components/Topbar'
 
 const PERM_TO_HREF: Record<string, string> = {
   dashboard: '/dashboard',
@@ -89,26 +62,28 @@ const MODULE_HREFS: Record<string, string[]> = {
   memberships: ['/memberships'],
 }
 
-const allNavItems = [
-  { href: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { href: '/appointments', label: 'Appointments', icon: CalendarDays },
-  { href: '/calendar', label: 'Calendar', icon: CalendarRange },
-  { href: '/walkin', label: 'Walk-In', icon: Zap },
-  { href: '/services', label: 'Services', icon: Scissors },
-  { href: '/memberships', label: 'Memberships', icon: Crown },
-  { href: '/staff', label: 'Staff', icon: Users },
-  { href: '/staff/performance', label: 'Performance', icon: TrendingUp },
-  { href: '/reviews', label: 'Reviews', icon: Star },
-  { href: '/clients', label: 'Clients', icon: UserSearch },
-  { href: '/branches', label: 'Branches', icon: Building2 },
-  { href: '/team', label: 'Team', icon: UserCog },
-  { href: '/expenses', label: 'Expenses', icon: DollarSign },
-  { href: '/inventory', label: 'Inventory', icon: Package },
-  { href: '/payroll', label: 'Payroll', icon: Wallet },
-  { href: '/attendance', label: 'Attendance', icon: ClipboardList },
-  { href: '/reports/pnl', label: 'P&L Report', icon: BarChart2 },
-  { href: '/reports', label: 'Reports', icon: Download },
-  { href: '/settings', label: 'Settings', icon: Settings },
+export type NavItem = { href: string; label: string; icon: React.ElementType; group: string }
+
+export const allNavItems: NavItem[] = [
+  { href: '/dashboard', label: 'Home', icon: LayoutDashboard, group: 'Front desk' },
+  { href: '/calendar', label: 'Calendar', icon: CalendarRange, group: 'Front desk' },
+  { href: '/appointments', label: 'Appointments', icon: CalendarDays, group: 'Front desk' },
+  { href: '/walkin', label: 'Checkout', icon: Zap, group: 'Front desk' },
+  { href: '/clients', label: 'Clients', icon: UserSearch, group: 'Clients' },
+  { href: '/memberships', label: 'Memberships', icon: Crown, group: 'Clients' },
+  { href: '/reviews', label: 'Reviews', icon: Star, group: 'Clients' },
+  { href: '/services', label: 'Services', icon: Scissors, group: 'Catalog' },
+  { href: '/inventory', label: 'Inventory', icon: Package, group: 'Catalog' },
+  { href: '/staff', label: 'Staff', icon: Users, group: 'Team' },
+  { href: '/staff/performance', label: 'Performance', icon: TrendingUp, group: 'Team' },
+  { href: '/attendance', label: 'Attendance', icon: ClipboardList, group: 'Team' },
+  { href: '/payroll', label: 'Payroll', icon: Wallet, group: 'Team' },
+  { href: '/team', label: 'Logins & roles', icon: UserCog, group: 'Team' },
+  { href: '/reports/pnl', label: 'Profit & loss', icon: BarChart2, group: 'Business' },
+  { href: '/reports', label: 'Reports', icon: Download, group: 'Business' },
+  { href: '/expenses', label: 'Expenses', icon: DollarSign, group: 'Business' },
+  { href: '/branches', label: 'Locations', icon: Building2, group: 'Business' },
+  { href: '/settings', label: 'Settings', icon: Settings, group: 'Business' },
 ]
 
 function getEnabledHrefs(enabledModules: string[] | null | undefined): Set<string> | null {
@@ -121,6 +96,32 @@ function getEnabledHrefs(enabledModules: string[] | null | undefined): Set<strin
   // Export is always available if any module is enabled
   hrefs.add('/reports')
   return hrefs
+}
+
+/** Same visibility rules as before: role/permissions, then salon-level modules. */
+export function visibleNavItems(role: UserRole, permissions: string[] | null | undefined, enabledModules: string[] | null | undefined) {
+  let allowedPaths: string[]
+  if (role === 'owner') {
+    allowedPaths = ROLE_NAV['owner']
+  } else if (permissions && permissions.length > 0) {
+    const permSet = new Set(permissions)
+    allowedPaths = Object.entries(PERM_TO_HREF).filter(([key]) => permSet.has(key)).map(([, href]) => href)
+  } else {
+    allowedPaths = ROLE_NAV[role]
+  }
+  const enabledHrefs = getEnabledHrefs(enabledModules)
+  if (enabledHrefs) {
+    allowedPaths = allowedPaths.filter((p) => enabledHrefs.has(p) || p.startsWith('/reports') || p.startsWith('/export') || p.startsWith('/onboarding'))
+  }
+  return allNavItems.filter((item) => allowedPaths.includes(item.href))
+}
+
+export function isActivePath(pathname: string, href: string) {
+  if (href === '/dashboard') return pathname === '/dashboard'
+  if (href === '/reports') return pathname === '/reports'
+  if (href === '/staff') return pathname === '/staff'
+  if (href === '/settings') return pathname === '/settings' || pathname.startsWith('/settings/audit')
+  return pathname === href || pathname.startsWith(href + '/')
 }
 
 interface SidebarProps {
@@ -149,13 +150,17 @@ export default function Sidebar({
   const [mobileOpen, setMobileOpen] = useState(false)
   const [loggingOut, setLoggingOut] = useState(false)
   const [isDark, setIsDark] = useState(false)
+  const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => {
     const saved = localStorage.getItem('theme')
-    const prefersDark = saved === 'dark' || (!saved && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    const prefersDark = saved === 'dark'
     setIsDark(prefersDark)
     document.documentElement.classList.toggle('dark', prefersDark)
   }, [])
+
+  // close the mobile drawer on navigation
+  useEffect(() => { setMobileOpen(false); setMenuOpen(false) }, [pathname])
 
   function toggleDarkMode() {
     const next = !isDark
@@ -164,29 +169,9 @@ export default function Sidebar({
     localStorage.setItem('theme', next ? 'dark' : 'light')
   }
 
-  // Step 1: role/permission-based allowed paths
-  let allowedPaths: string[]
-  if (role === 'owner') {
-    allowedPaths = ROLE_NAV['owner']
-  } else if (permissions && permissions.length > 0) {
-    const permSet = new Set(permissions)
-    allowedPaths = Object.entries(PERM_TO_HREF)
-      .filter(([key]) => permSet.has(key))
-      .map(([, href]) => href)
-  } else {
-    allowedPaths = ROLE_NAV[role]
-  }
-
-  // Step 2: intersect with salon-level enabled modules
-  const enabledHrefs = getEnabledHrefs(enabledModules)
-  if (enabledHrefs) {
-    allowedPaths = allowedPaths.filter((p) => {
-      // Check if this path is covered by an enabled module
-      return enabledHrefs.has(p) || p.startsWith('/reports') || p.startsWith('/export') || p.startsWith('/onboarding')
-    })
-  }
-
-  const navItems = allNavItems.filter((item) => allowedPaths.includes(item.href))
+  const navItems = visibleNavItems(role, permissions, enabledModules)
+  const groups = Array.from(new Set(navItems.map((i) => i.group)))
+  const home = navItems[0]?.href ?? '/appointments'
 
   async function handleLogout() {
     setLoggingOut(true)
@@ -197,131 +182,98 @@ export default function Sidebar({
     router.refresh()
   }
 
-  const initials = salonName ? salonName[0].toUpperCase() : userEmail?.[0]?.toUpperCase() ?? 'S'
+  const salonInitials = (salonName || 'My Salon').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')
+  const personLabel = displayName || (userEmail?.split('@')[0] ?? 'Account')
+  const personInitial = (personLabel[0] ?? 'S').toUpperCase()
+
+  const linkCls = (active: boolean) => cn(
+    'group relative flex items-center gap-3 rounded-[10px] px-3 py-[7px] text-[13.5px] font-medium transition-colors',
+    active ? 'bg-white/[0.12] text-white shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]' : 'text-white/65 hover:bg-white/[0.06] hover:text-white',
+  )
 
   const renderSidebarContent = () => (
-    <div className="flex flex-col h-full">
-      {/* Brand */}
-      <div className="px-4 py-4 border-b border-gray-100">
-        <div className="flex items-center justify-between">
-          <Link
-            href={navItems[0]?.href ?? '/appointments'}
-            className="flex items-center gap-2.5 group min-w-0 flex-1"
-            onClick={() => setMobileOpen(false)}
-          >
-            <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center shadow-sm shadow-primary/30 flex-shrink-0 overflow-hidden">
-              {salonLogoUrl ? (
-                <Image src={salonLogoUrl} alt="Salon logo" width={32} height={32} className="object-cover w-full h-full" unoptimized />
-              ) : (
-                <Scissors className="w-4 h-4 text-white" />
-              )}
-            </div>
-            <div className="overflow-hidden min-w-0">
-              <p
-                className="font-bold text-sm text-gray-900 leading-tight truncate"
-                title={salonName || 'My Salon'}
-              >
-                {salonName || 'My Salon'}
-              </p>
-              <p className="text-[10px] text-gray-400 font-medium leading-tight">SnipForce</p>
-            </div>
-          </Link>
-          <div className="flex items-center gap-1">
-            <button
-              onClick={toggleDarkMode}
-              className="p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-              title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            >
-              {isDark
-                ? <Sun className="w-4 h-4 text-yellow-400" />
-                : <Moon className="w-4 h-4 text-gray-500" />
-              }
-            </button>
-            {ownerId && <NotificationBell ownerId={ownerId} side="left" />}
+    <div className="relative flex h-full flex-col overflow-hidden">
+      {/* soft glow */}
+      <div aria-hidden className="pointer-events-none absolute -top-24 -left-16 size-64 rounded-full bg-[#b4246e]/25 blur-3xl" />
+      <div aria-hidden className="pointer-events-none absolute top-1/3 -right-24 size-64 rounded-full bg-[#6a5fc9]/25 blur-3xl" />
+
+      {/* Business */}
+      <div className="relative px-3 pt-4 pb-3">
+        <Link href={home} className="flex items-center gap-3 rounded-xl p-2 transition-colors hover:bg-white/[0.06]">
+          <div className="flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-[10px] bg-gradient-to-br from-[#f7cfe0] via-[#dcd6f7] to-[#a9c4f5] text-[13px] font-bold text-[#1f1d4f] shadow-[0_4px_14px_-4px_rgb(0_0_0/0.5)]">
+            {salonLogoUrl
+              ? <Image src={salonLogoUrl} alt="" width={36} height={36} className="size-full object-cover" unoptimized />
+              : salonInitials}
           </div>
-        </div>
-      </div>
-
-      {/* Navigation */}
-      <nav className="flex-1 px-3 py-4 space-y-0.5 overflow-y-auto">
-        {navItems.map((item) => {
-          const active = pathname === item.href || (item.href !== '/dashboard' && pathname.startsWith(item.href))
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              onClick={() => setMobileOpen(false)}
-              className={cn(
-                'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium transition-all group',
-                active
-                  ? 'bg-primary text-white shadow-sm shadow-primary/25'
-                  : 'text-gray-600 hover:bg-gray-100 hover:text-gray-900'
-              )}
-            >
-              <item.icon className={cn('w-4 h-4 flex-shrink-0', active ? 'text-white' : 'text-gray-400 group-hover:text-gray-600')} />
-              <span className="flex-1">{item.label}</span>
-              {active && <ChevronRight className="w-3 h-3 text-white/70" />}
-            </Link>
-          )
-        })}
-      </nav>
-
-      <div className="px-3 pb-2 space-y-0.5">
-        {role === 'owner' && (
-          <Link href="/settings/booking" onClick={() => setMobileOpen(false)} className={cn('flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium', pathname.startsWith('/settings/booking') ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900')}>
-            <Globe className="w-4 h-4 text-gray-400" /> Online booking
-          </Link>
-        )}
-        {role === 'owner' && (
-          <Link href="/billing" onClick={() => setMobileOpen(false)} className={cn('flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium', pathname.startsWith('/billing') ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900')}>
-            <CreditCard className="w-4 h-4 text-gray-400" /> Plan & billing
-          </Link>
-        )}
-        <Link href="/support" onClick={() => setMobileOpen(false)} className={cn('flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium', pathname.startsWith('/support') ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900')}>
-          <LifeBuoy className="w-4 h-4 text-gray-400" /> Help & support
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-[14px] font-semibold leading-tight text-white" title={salonName || 'My Salon'}>{salonName || 'My Salon'}</p>
+            <p className="mt-0.5 text-[11px] font-medium leading-tight text-white/45">{role === 'owner' ? 'Owner' : ROLE_LABELS[role]}</p>
+          </div>
         </Link>
       </div>
 
-      <Separator />
-
-      {/* User section */}
-      <div className="px-4 py-4 space-y-3">
-        <div className="flex items-center gap-3 px-1">
-          <div className="w-8 h-8 bg-primary/20 flex items-center justify-center rounded-full flex-shrink-0 overflow-hidden">
-            {salonLogoUrl ? (
-              <Image src={salonLogoUrl} alt="Logo" width={32} height={32} className="object-cover w-full h-full" unoptimized />
-            ) : (
-              <span className="text-primary text-xs font-bold">{initials}</span>
-            )}
-          </div>
-          <div className="overflow-hidden flex-1">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <p className="text-xs font-semibold text-gray-800 truncate">
-                {role !== 'owner' && displayName ? displayName : (salonName ?? 'My Salon')}
-              </p>
-              {role !== 'owner' && (
-                <Badge className={cn('text-[10px] px-1.5 py-0', ROLE_COLORS[role])}>
-                  {ROLE_LABELS[role]}
-                </Badge>
-              )}
+      {/* Navigation */}
+      <nav className="relative flex-1 space-y-5 overflow-y-auto px-3 pb-4 [scrollbar-color:rgb(255_255_255/0.15)_transparent]">
+        {groups.map((g) => (
+          <div key={g}>
+            <p className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-white/35">{g}</p>
+            <div className="space-y-0.5">
+              {navItems.filter((i) => i.group === g).map((item) => {
+                const active = isActivePath(pathname, item.href)
+                return (
+                  <Link key={item.href} href={item.href} className={linkCls(active)} aria-current={active ? 'page' : undefined}>
+                    {active && <span className="absolute top-1/2 -left-3 h-5 w-[3px] -translate-y-1/2 rounded-r-full bg-[#ee97bf]" />}
+                    <item.icon className={cn('size-[17px] shrink-0', active ? 'text-white' : 'text-white/50 group-hover:text-white/80')} strokeWidth={1.9} />
+                    <span className="flex-1 truncate">{item.label}</span>
+                  </Link>
+                )
+              })}
             </div>
-            <p className="text-[10px] text-gray-400 truncate">{userEmail}</p>
+          </div>
+        ))}
+
+        <div>
+          <p className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-white/35">Account</p>
+          <div className="space-y-0.5">
+            {role === 'owner' && (
+              <Link href="/settings/booking" className={linkCls(pathname.startsWith('/settings/booking'))}>
+                <Globe className="size-[17px] shrink-0 text-white/50 group-hover:text-white/80" strokeWidth={1.9} /> Online booking
+              </Link>
+            )}
+            {role === 'owner' && (
+              <Link href="/billing" className={linkCls(pathname.startsWith('/billing'))}>
+                <CreditCard className="size-[17px] shrink-0 text-white/50 group-hover:text-white/80" strokeWidth={1.9} /> Plan & billing
+              </Link>
+            )}
+            <Link href="/support" className={linkCls(pathname.startsWith('/support'))}>
+              <LifeBuoy className="size-[17px] shrink-0 text-white/50 group-hover:text-white/80" strokeWidth={1.9} /> Help & support
+            </Link>
           </div>
         </div>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="w-full justify-start text-gray-500 hover:text-red-600 hover:bg-red-50 gap-2"
-          onClick={handleLogout}
-          disabled={loggingOut}
-        >
-          <LogOut className="w-4 h-4" />
-          {loggingOut ? 'Logging out...' : 'Log Out'}
-        </Button>
-      </div>
+      </nav>
 
-      <div className="px-4 pb-3 text-center">
-        <p className="text-[10px] text-gray-300">Powered by SnipForce</p>
+      {/* Person */}
+      <div className="relative border-t border-white/[0.07] p-3">
+        {menuOpen && (
+          <div className="absolute inset-x-3 bottom-[calc(100%-4px)] z-10 rounded-xl bg-white p-1.5 text-sm text-[#17163a] shadow-sf-pop ring-1 ring-black/5 dark:bg-[#1f1e40] dark:text-white">
+            <p className="truncate px-2.5 pt-1.5 pb-2 text-xs text-[#6c6b86]">{userEmail}</p>
+            <button type="button" onClick={toggleDarkMode} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-[#f2f1fc] dark:hover:bg-white/5">
+              {isDark ? <Sun className="size-4" /> : <Moon className="size-4" />} {isDark ? 'Light mode' : 'Dark mode'}
+            </button>
+            <button type="button" onClick={handleLogout} disabled={loggingOut} className="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-[#b42318] hover:bg-red-50 dark:hover:bg-white/5">
+              <LogOut className="size-4" /> {loggingOut ? 'Logging out…' : 'Log out'}
+            </button>
+          </div>
+        )}
+        <button type="button" onClick={() => setMenuOpen((o) => !o)} aria-expanded={menuOpen}
+          className="flex w-full items-center gap-3 rounded-xl p-2 text-left transition-colors hover:bg-white/[0.06]">
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-full bg-white/10 text-xs font-semibold text-white ring-1 ring-white/15">{personInitial}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[13px] font-medium text-white">{personLabel}</span>
+            <span className="block truncate text-[11px] text-white/45">{userEmail}</span>
+          </span>
+          <ChevronsUpDown className="size-4 shrink-0 text-white/40" />
+        </button>
       </div>
     </div>
   )
@@ -329,68 +281,42 @@ export default function Sidebar({
   return (
     <>
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex w-60 flex-col h-screen border-r border-gray-100 bg-white fixed top-0 left-0 z-40">
+      <aside className="fixed top-0 left-0 z-40 hidden h-screen w-[248px] flex-col bg-gradient-to-b from-[#221f57] to-[#1a1845] lg:flex dark:from-[#100f28] dark:to-[#0b0a1e]">
         {renderSidebarContent()}
       </aside>
 
+      {/* Desktop top bar */}
+      <Topbar navItems={navItems} ownerId={ownerId} role={role} isDark={isDark} onToggleDark={toggleDarkMode} />
+
       {/* Mobile Header */}
-      <header className="lg:hidden fixed top-0 left-0 right-0 z-40 bg-white dark:bg-gray-900 border-b border-gray-100 dark:border-gray-800 px-4 py-3 flex items-center gap-2 shadow-sm">
-        <Link href={navItems[0]?.href ?? '/appointments'} className="flex items-center gap-2 min-w-0 flex-1">
-          <div className="w-7 h-7 bg-primary rounded-lg flex items-center justify-center overflow-hidden flex-shrink-0">
-            {salonLogoUrl ? (
-              <Image src={salonLogoUrl} alt="Logo" width={28} height={28} className="object-cover w-full h-full" unoptimized />
-            ) : (
-              <Scissors className="w-3.5 h-3.5 text-white" />
-            )}
-          </div>
-          <span
-            className="font-bold text-sm text-gray-900 dark:text-gray-100 truncate"
-            title={salonName || 'Snipforce'}
-          >
-            {salonName || 'Snipforce'}
+      <header className="fixed top-0 right-0 left-0 z-40 flex h-14 items-center gap-2 bg-[#1f1d4f] px-3 text-white shadow-[0_6px_20px_-12px_rgb(0_0_0/0.6)] lg:hidden">
+        <button className="rounded-lg p-2 hover:bg-white/10" onClick={() => setMobileOpen(true)} aria-label="Open menu">
+          <Menu className="size-5" />
+        </button>
+        <Link href={home} className="flex min-w-0 flex-1 items-center gap-2">
+          <span className="flex size-7 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-gradient-to-br from-[#f7cfe0] via-[#dcd6f7] to-[#a9c4f5] text-[11px] font-bold text-[#1f1d4f]">
+            {salonLogoUrl ? <Image src={salonLogoUrl} alt="" width={28} height={28} className="size-full object-cover" unoptimized /> : salonInitials}
           </span>
+          <span className="truncate text-sm font-semibold" title={salonName || 'SnipForce'}>{salonName || 'SnipForce'}</span>
         </Link>
-        <div className="flex items-center gap-1 flex-shrink-0">
-          <button
-            onClick={toggleDarkMode}
-            className="p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
-            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-          >
-            {isDark
-              ? <Sun className="w-4 h-4 text-yellow-400" />
-              : <Moon className="w-4 h-4 text-gray-500" />
-            }
-          </button>
-          {ownerId && <NotificationBell ownerId={ownerId} />}
-          <button
-            className="p-2 rounded-lg hover:bg-gray-100 transition-colors"
-            onClick={() => setMobileOpen(true)}
-          >
-            <Menu className="w-5 h-5 text-gray-600" />
-          </button>
-        </div>
+        {ownerId && <div className="[&_button]:text-white [&_button:hover]:bg-white/10 [&_svg]:text-white"><NotificationBell ownerId={ownerId} /></div>}
       </header>
 
       {/* Mobile Overlay */}
       {mobileOpen && (
-        <div
-          className="lg:hidden fixed inset-0 z-50 bg-black/50 backdrop-blur-sm"
-          onClick={() => setMobileOpen(false)}
-        />
+        <div className="fixed inset-0 z-50 bg-[#17163a]/50 backdrop-blur-sm lg:hidden" onClick={() => setMobileOpen(false)} />
       )}
 
       {/* Mobile Drawer */}
       <aside
         className={cn(
-          'lg:hidden fixed top-0 left-0 z-50 h-full w-72 bg-white shadow-2xl transform transition-transform duration-300',
-          mobileOpen ? 'translate-x-0' : '-translate-x-full'
+          'fixed top-0 left-0 z-50 h-full w-[280px] bg-gradient-to-b from-[#221f57] to-[#1a1845] shadow-2xl transition-transform duration-300 lg:hidden',
+          mobileOpen ? 'translate-x-0' : '-translate-x-full',
         )}
+        aria-hidden={!mobileOpen}
       >
-        <button
-          className="absolute top-4 right-4 p-1.5 rounded-lg hover:bg-gray-100"
-          onClick={() => setMobileOpen(false)}
-        >
-          <X className="w-4 h-4 text-gray-600" />
+        <button className="absolute top-5 right-3 z-10 rounded-lg p-1.5 text-white/70 hover:bg-white/10" onClick={() => setMobileOpen(false)} aria-label="Close menu">
+          <X className="size-4" />
         </button>
         {renderSidebarContent()}
       </aside>

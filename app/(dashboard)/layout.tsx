@@ -2,7 +2,6 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import Sidebar from '@/components/Sidebar'
 import FloatingWalkIn from '@/components/FloatingWalkIn'
-import BrandColorApplier from '@/components/BrandColorApplier'
 import { RoleProvider, type UserCtx } from '@/components/RoleContext'
 import { PermissionGuard } from '@/components/PermissionGuard'
 import type { UserRole } from '@/lib/types'
@@ -39,7 +38,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   const { data: profile } = await supabase
     .from('profiles')
-    .select('salon_name, salon_logo_url, salon_primary_color, enabled_modules')
+    .select('salon_name, salon_logo_url, enabled_modules, full_name')
     .eq('id', ownerId)
     .single()
 
@@ -55,8 +54,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const ctx: UserCtx = { role, ownerId, staffId, permissions, enabledModules, isOwner, displayName }
 
   return (
-    <div className="min-h-screen bg-gray-50 dark:bg-gray-900">
-      <BrandColorApplier primaryColor={profile?.salon_primary_color} />
+    <div className="sf-app min-h-screen">
       <RoleProvider value={ctx}>
         <Sidebar
           salonName={profile?.salon_name ?? undefined}
@@ -66,15 +64,15 @@ export default async function DashboardLayout({ children }: { children: React.Re
           ownerId={ownerId}
           permissions={permissions}
           enabledModules={enabledModules}
-          displayName={displayName}
+          displayName={displayName ?? (isOwner ? profile?.full_name ?? null : null)}
         />
-        <div className="lg:pl-60">
-          <main className="pt-16 lg:pt-0 min-h-screen">
+        <div className="lg:pl-[248px]">
+          <main className="sf-main min-h-screen pt-14">
             <AccountBanner state={state} isOwner={isOwner} />
             <PermissionGuard>{children}</PermissionGuard>
           </main>
-          <footer className="lg:block text-center py-3 text-xs text-gray-300">
-            Powered by SnipForce
+          <footer className="py-4 text-center text-[11px] text-[#a3a2b8]">
+            SnipForce · a Mettle Technologies product
           </footer>
         </div>
         <FloatingWalkIn />

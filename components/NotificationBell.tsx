@@ -98,12 +98,12 @@ export default function NotificationBell({ ownerId, side = 'right' }: Notificati
     <div className="relative" ref={ref}>
       <button
         onClick={() => { setOpen((o) => !o); if (!open) loadNotifications() }}
-        className="relative p-2 rounded-lg hover:bg-gray-100 transition-colors"
+        className="relative rounded-[9px] p-2 text-[#6f6e87] transition hover:bg-[#efeefb] hover:text-[#3c3591] dark:hover:bg-white/5"
         aria-label="Notifications"
       >
-        <Bell className="w-5 h-5 text-gray-600" />
+        <Bell className="size-[18px]" />
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] bg-primary text-white text-[10px] font-bold rounded-full flex items-center justify-center px-1">
+          <span className="absolute top-0.5 right-0.5 min-w-[17px] h-[17px] bg-[#b4246e] ring-2 ring-white dark:ring-[#1b1a3a] text-white text-[10px] font-bold rounded-full flex items-center justify-center px-1">
             {unreadCount > 99 ? '99+' : unreadCount}
           </span>
         )}
@@ -111,7 +111,7 @@ export default function NotificationBell({ ownerId, side = 'right' }: Notificati
 
       {open && (
         <div className={cn(
-          'absolute top-full mt-2 w-80 max-w-[min(320px,calc(100vw-1rem))] bg-white rounded-xl shadow-xl border border-gray-100 z-50 overflow-hidden',
+          'absolute top-full mt-2 w-[340px] max-w-[min(340px,calc(100vw-1rem))] bg-popover text-popover-foreground rounded-2xl shadow-sf-pop ring-1 ring-[#e6e5ef] dark:ring-white/10 z-50 overflow-hidden',
           side === 'right' ? 'right-0' : 'left-0'
         )}>
           {/* Header */}

@@ -25,20 +25,20 @@ import {
 // ─── Preset categories ────────────────────────────────────────────────────────
 
 const PRESET_CATEGORIES: { value: string; label: string; color: string }[] = [
-  { value: 'staff_refreshments', label: 'Staff Refreshments', color: '#f43f5e' },
-  { value: 'salon_materials',    label: 'Salon Materials',    color: '#ec4899' },
-  { value: 'inventory',          label: 'Inventory',          color: '#a855f7' },
-  { value: 'utilities',          label: 'Utilities',          color: '#3b82f6' },
-  { value: 'rent',               label: 'Rent',               color: '#f97316' },
-  { value: 'marketing',          label: 'Marketing',          color: '#10b981' },
-  { value: 'miscellaneous',      label: 'Miscellaneous',      color: '#6b7280' },
+  { value: 'staff_refreshments', label: 'Staff Refreshments', color: '#5b50c4' },
+  { value: 'salon_materials',    label: 'Salon Materials',    color: '#cc4486' },
+  { value: 'inventory',          label: 'Inventory',          color: '#9a83e0' },
+  { value: 'utilities',          label: 'Utilities',          color: '#5f9bdc' },
+  { value: 'rent',               label: 'Rent',               color: '#f0a35e' },
+  { value: 'marketing',          label: 'Marketing',          color: '#3fb187' },
+  { value: 'miscellaneous',      label: 'Miscellaneous',      color: '#6f6e87' },
 ]
 
 function getCategoryMeta(cat: string, customCategories: string[]) {
   const preset = PRESET_CATEGORIES.find(c => c.value === cat)
   if (preset) return preset
-  if (customCategories.includes(cat)) return { value: cat, label: cat, color: '#8b5cf6' }
-  return { value: cat, label: cat, color: '#6b7280' }
+  if (customCategories.includes(cat)) return { value: cat, label: cat, color: '#8a80d9' }
+  return { value: cat, label: cat, color: '#6f6e87' }
 }
 
 function formatCurrency(n: number, currency = 'USD') {
@@ -291,7 +291,7 @@ export default function ExpensesPage() {
 
   const allCategoryOptions = [
     ...PRESET_CATEGORIES,
-    ...customCategories.map(c => ({ value: c, label: c, color: '#8b5cf6' })),
+    ...customCategories.map(c => ({ value: c, label: c, color: '#8a80d9' })),
   ]
 
   // ─── Render ───────────────────────────────────────────────────────────────────
@@ -450,12 +450,12 @@ export default function ExpensesPage() {
           <CardContent className="pt-4">
             <ResponsiveContainer width="100%" height={Math.max(120, categoryData.length * 44)}>
               <BarChart data={categoryData} layout="vertical" margin={{ top: 0, right: 16, left: 8, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" horizontal={false} />
-                <XAxis type="number" tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false}
+                <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" horizontal={false} />
+                <XAxis type="number" tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false}
                   tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} />
-                <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#6b7280' }} axisLine={false} tickLine={false} width={120} />
+                <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#6f6e87' }} axisLine={false} tickLine={false} width={120} />
                 <Tooltip formatter={(v) => [formatCurrency(Number(v ?? 0), currency), 'Amount']} />
-                <Bar dataKey="total" fill="#f43f5e" radius={[0, 4, 4, 0]} maxBarSize={32} />
+                <Bar dataKey="total" fill="#5b50c4" radius={[0, 4, 4, 0]} maxBarSize={32} />
               </BarChart>
             </ResponsiveContainer>
           </CardContent>

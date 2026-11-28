@@ -11,14 +11,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
-  Ban, CalendarClock, Check, Clock, Globe, Loader2, MapPin, MessageCircle, Pencil, Phone, Receipt, Trash2, User, UserX, XCircle,
+  Ban, CalendarClock, Check, Globe, Loader2, MapPin, MessageCircle, Pencil, Phone, Receipt, Trash2, User, UserX, XCircle,
 } from 'lucide-react'
 import {
-  STATUS_STYLE, WEEKDAYS, serviceNames,
+  STATUS_STYLE, WEEKDAYS,
   type BizHours, type BlockedTime, type CalAppt, type CalBranch, type CalStaff, type StaffHours,
 } from './types'
 
-const selectCls = 'h-9 w-full rounded-lg border border-input bg-background px-2.5 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
+const selectCls = 'h-9 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm shadow-[0_1px_2px_rgb(23_22_58/0.04)] outline-none hover:border-[#c9c7da] focus-visible:ring-4 focus-visible:ring-[#6a5fc9]/15'
 
 // ─── Appointment details ─────────────────────────────────────────────────────
 
@@ -28,6 +28,7 @@ export function ApptDetailDialog(props: {
   branchName?: string
   timeFormat: '12h' | '24h'
   dateLabel: (iso: string) => string
+  money?: (n: number) => string
   canEdit: boolean
   canDelete: boolean
   busy: boolean
@@ -43,110 +44,143 @@ export function ApptDetailDialog(props: {
   const style = STATUS_STYLE[a.status] ?? STATUS_STYLE.pending
   const wa = whatsappLink(a.client_phone)
   const closed = a.status === 'completed' || a.status === 'cancelled' || a.status === 'no_show'
-  const services = serviceNames(a)
+  const svcList = (a.appointment_services ?? []).map((x) => x.services).filter(Boolean) as { id: string; name: string; price: number; duration: number }[]
+  const lines = svcList.length ? svcList : a.services ? [a.services] : []
+  const total = lines.reduce((t, x) => t + (Number(x.price) || 0), 0)
+  const money = props.money ?? ((n: number) => n.toFixed(2))
+  const initials = a.client_name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?'
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) props.onClose() }}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2 pr-6">
-            <span className="truncate">{a.client_name}</span>
-            {a.source === 'online' && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 px-2 py-0.5 text-[11px] font-medium text-primary">
-                <Globe className="size-3" /> Online
-              </span>
-            )}
-          </DialogTitle>
+      <DialogContent
+        className="!top-0 !right-0 !left-auto flex h-dvh max-h-dvh w-full !translate-x-0 !translate-y-0 flex-col gap-0 overflow-hidden rounded-none p-0 sm:max-w-[420px] sm:rounded-l-2xl data-open:!zoom-in-100 data-open:slide-in-from-right-8 data-closed:!zoom-out-100 data-closed:slide-out-to-right-8"
+      >
+        <DialogHeader className="flex-row items-center gap-2 border-b border-[#efeef5] px-5 py-4 dark:border-white/8">
+          <DialogTitle className="text-[15px]">Appointment</DialogTitle>
+          {a.source === 'online' && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-[#efeefb] px-2 py-0.5 text-[11px] font-medium text-[#3c3591] dark:bg-white/10 dark:text-white">
+              <Globe className="size-3" /> Booked online
+            </span>
+          )}
         </DialogHeader>
 
-        <div className="space-y-3 text-sm">
-          <div className="flex items-center gap-2">
-            <span className={`size-2 rounded-full ${style.dot}`} />
-            <span className="font-medium">{style.label}</span>
-            {a.payment_status === 'paid' && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-800">Paid</span>}
-          </div>
-          <div className="flex items-start gap-2 text-muted-foreground">
-            <CalendarClock className="mt-0.5 size-4 shrink-0" />
-            <span className="text-foreground">
-              {props.dateLabel(a.appointment_date)}<br />
-              {formatTime(toTime(start), props.timeFormat)} – {formatTime(toTime(start + dur), props.timeFormat)}
-              <span className="text-muted-foreground"> · {dur} min{a.duration_override ? ' (custom length)' : ''}</span>
+        <div className="flex-1 overflow-y-auto">
+          {/* status + primary action */}
+          <div className="flex items-center justify-between gap-3 border-b border-[#efeef5] px-5 py-3.5 dark:border-white/8">
+            <span className="flex items-center gap-2 text-sm font-medium">
+              <span className={`size-2.5 rounded-full ${style.dot}`} /> {style.label}
+              {a.payment_status === 'paid' && <span className="rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-800">Paid</span>}
             </span>
+            {props.canEdit && !closed && (
+              a.status === 'pending'
+                ? <Button size="sm" variant="outline" onClick={() => props.onStatus('confirmed')} disabled={props.busy} className="gap-1.5 rounded-full px-4"><Check className="size-3.5" /> Confirm</Button>
+                : <Button size="sm" variant="outline" onClick={props.onCheckIn} disabled={props.busy} className="gap-1.5 rounded-full px-4 uppercase tracking-[0.06em] text-[11.5px]"><Receipt className="size-3.5" /> Checkout</Button>
+            )}
           </div>
-          {services.length > 0 && (
-            <div className="flex items-start gap-2 text-muted-foreground">
-              <Clock className="mt-0.5 size-4 shrink-0" />
-              <span className="text-foreground">{services.join(', ')}</span>
+
+          {/* when */}
+          <div className="grid grid-cols-2 border-b border-[#efeef5] text-sm dark:border-white/8">
+            <div className="border-r border-[#efeef5] px-5 py-3 dark:border-white/8">
+              <p className="text-[11.5px] text-muted-foreground">On</p>
+              <p className="mt-0.5 font-medium">{props.dateLabel(a.appointment_date)}</p>
             </div>
-          )}
-          <div className="flex items-center gap-2 text-muted-foreground">
-            <User className="size-4 shrink-0" />
-            <span className="text-foreground">{props.staffName ?? 'No staff assigned'}</span>
+            <div className="px-5 py-3">
+              <p className="text-[11.5px] text-muted-foreground">At</p>
+              <p className="mt-0.5 font-medium">{formatTime(toTime(start), props.timeFormat)} <span className="font-normal text-muted-foreground">· {dur} min</span></p>
+            </div>
           </div>
-          {props.branchName && (
-            <div className="flex items-center gap-2 text-muted-foreground">
-              <MapPin className="size-4 shrink-0" />
-              <span className="text-foreground">{props.branchName}</span>
-            </div>
-          )}
-          {a.client_phone && (
-            <div className="flex flex-wrap items-center gap-2">
-              <Phone className="size-4 shrink-0 text-muted-foreground" />
-              <a href={`tel:${a.client_phone.replace(/[^\d+]/g, '')}`} className="text-foreground underline-offset-4 hover:underline">{a.client_phone}</a>
+
+          {/* client */}
+          <div className="border-b border-[#efeef5] px-5 py-4 dark:border-white/8">
+            <div className="flex items-center gap-3">
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e06a9f] to-[#b4246e] text-sm font-semibold text-white">{initials}</span>
+              <div className="min-w-0 flex-1">
+                <Link href={`/clients/${encodeURIComponent(a.client_name)}`} className="block truncate text-[15px] font-semibold hover:underline">{a.client_name}</Link>
+                {a.client_phone && <a href={`tel:${a.client_phone.replace(/[^\d+]/g, '')}`} className="text-[13px] text-muted-foreground hover:text-foreground">{a.client_phone}</a>}
+              </div>
               {wa && (
-                <a href={wa} target="_blank" rel="noopener noreferrer"
-                   className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs text-emerald-700 hover:bg-emerald-50">
-                  <MessageCircle className="size-3" /> WhatsApp
+                <a href={wa} target="_blank" rel="noopener noreferrer" title="WhatsApp"
+                  className="flex size-9 items-center justify-center rounded-[10px] border border-[#e6e5ef] text-emerald-700 transition hover:bg-emerald-50 dark:border-white/10">
+                  <MessageCircle className="size-4" />
+                </a>
+              )}
+              {a.client_phone && (
+                <a href={`tel:${a.client_phone.replace(/[^\d+]/g, '')}`} title="Call"
+                  className="flex size-9 items-center justify-center rounded-[10px] border border-[#e6e5ef] text-[#3c3591] transition hover:bg-[#f2f1fc] dark:border-white/10 dark:text-white">
+                  <Phone className="size-4" />
                 </a>
               )}
             </div>
+          </div>
+
+          {/* services */}
+          <div className="border-b border-[#efeef5] px-5 py-4 dark:border-white/8">
+            {lines.length === 0 && <p className="text-sm text-muted-foreground">No service selected</p>}
+            <div className="space-y-3">
+              {lines.map((x, i) => (
+                <div key={x.id + i} className="flex items-start gap-3">
+                  <span className="mt-1 h-9 w-1 shrink-0 rounded-full bg-[#8a80d9]" />
+                  <div className="min-w-0 flex-1">
+                    <p className="font-semibold">{x.name}</p>
+                    <p className="text-[12.5px] text-muted-foreground">
+                      <User className="mr-1 inline size-3 -translate-y-px" />{props.staffName ?? 'No staff assigned'} · {x.duration} min
+                    </p>
+                  </div>
+                  <span className="font-semibold tabular-nums">{money(Number(x.price) || 0)}</span>
+                </div>
+              ))}
+            </div>
+            {lines.length > 1 && (
+              <div className="mt-3 flex justify-between border-t border-dashed border-[#e6e5ef] pt-3 text-sm dark:border-white/10">
+                <span className="text-muted-foreground">Total</span><span className="font-semibold tabular-nums">{money(total)}</span>
+              </div>
+            )}
+            {a.duration_override && <p className="mt-2 text-[12px] text-muted-foreground">Custom length: {dur} min</p>}
+          </div>
+
+          {(props.branchName || a.notes) && (
+            <div className="space-y-3 px-5 py-4 text-sm">
+              {props.branchName && <p className="flex items-center gap-2 text-muted-foreground"><MapPin className="size-4" /><span className="text-foreground">{props.branchName}</span></p>}
+              {a.notes && (
+                <div>
+                  <p className="mb-1 text-[11.5px] font-medium text-muted-foreground">Notes</p>
+                  <p className="rounded-xl bg-[#faf6e8] p-3 text-[13px] whitespace-pre-wrap text-[#4a3d10] dark:bg-white/5 dark:text-white/80">{a.notes}</p>
+                </div>
+              )}
+            </div>
           )}
-          {a.notes && <p className="rounded-lg bg-muted/60 p-2.5 text-[13px] whitespace-pre-wrap">{a.notes}</p>}
+
+          {props.canEdit && (
+            <div className="grid grid-cols-2 gap-2 px-5 pb-5">
+              {!closed && a.status === 'pending' && (
+                <Button size="sm" variant="outline" onClick={props.onCheckIn} disabled={props.busy} className="gap-1.5"><Receipt className="size-4" /> Checkout</Button>
+              )}
+              {!closed && (
+                <Button size="sm" variant="outline" onClick={() => props.onStatus('no_show')} disabled={props.busy} className="gap-1.5"><UserX className="size-4" /> No-show</Button>
+              )}
+              {!closed && (
+                <Button size="sm" variant="outline" onClick={() => props.onStatus('cancelled')} disabled={props.busy} className="gap-1.5"><XCircle className="size-4" /> Cancel</Button>
+              )}
+              {(a.status === 'cancelled' || a.status === 'no_show') && (
+                <Button size="sm" variant="outline" onClick={() => props.onStatus('pending')} disabled={props.busy} className="gap-1.5"><CalendarClock className="size-4" /> Restore</Button>
+              )}
+            </div>
+          )}
         </div>
 
-        {props.canEdit && (
-          <div className="grid grid-cols-2 gap-2 pt-1">
-            {a.status === 'pending' && (
-              <Button size="sm" onClick={() => props.onStatus('confirmed')} disabled={props.busy} className="gap-1.5">
-                <Check className="size-4" /> Confirm
-              </Button>
-            )}
-            {!closed && (
-              <Button size="sm" variant={a.status === 'pending' ? 'outline' : 'default'} onClick={props.onCheckIn} disabled={props.busy} className="gap-1.5">
-                <Receipt className="size-4" /> Check in &amp; bill
-              </Button>
-            )}
-            {!closed && (
-              <Button size="sm" variant="outline" onClick={() => props.onStatus('no_show')} disabled={props.busy} className="gap-1.5">
-                <UserX className="size-4" /> No-show
-              </Button>
-            )}
-            {!closed && (
-              <Button size="sm" variant="outline" onClick={() => props.onStatus('cancelled')} disabled={props.busy} className="gap-1.5">
-                <XCircle className="size-4" /> Cancel
-              </Button>
-            )}
-            {(a.status === 'cancelled' || a.status === 'no_show') && (
-              <Button size="sm" variant="outline" onClick={() => props.onStatus('pending')} disabled={props.busy} className="gap-1.5">
-                <CalendarClock className="size-4" /> Restore
-              </Button>
-            )}
-          </div>
-        )}
-
-        <DialogFooter className="flex-row justify-between gap-2 sm:justify-between">
+        <div className="flex items-center justify-between gap-2 border-t border-[#efeef5] bg-[#faf9fd] px-5 py-3 dark:border-white/8 dark:bg-white/3">
           {props.canDelete ? (
-            <Button size="sm" variant="destructive" onClick={props.onDelete} disabled={props.busy} className="gap-1.5">
+            <Button size="sm" variant="ghost" onClick={props.onDelete} disabled={props.busy} className="gap-1.5 text-red-600 hover:bg-red-50 hover:text-red-700">
               {props.busy ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />} Delete
             </Button>
           ) : <span />}
           {props.canEdit && (
             <Link href={`/appointments?edit=${a.id}`}
-                  className="inline-flex h-7 items-center gap-1.5 rounded-lg border px-2.5 text-[0.8rem] font-medium hover:bg-muted">
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[9px] bg-[#1f1d4f] px-3 text-[13px] font-medium text-white hover:bg-[#2b2867]">
               <Pencil className="size-3.5" /> Edit details
             </Link>
           )}
-        </DialogFooter>
+        </div>
       </DialogContent>
     </Dialog>
   )

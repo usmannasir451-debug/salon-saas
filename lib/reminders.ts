@@ -38,8 +38,8 @@ function body(d: AppointmentEmailData, intro: string) {
       ['Where', [d.branch_name, where].filter(Boolean).join(' · ') || null],
       ['Phone', d.salon_phone],
     ])}
-    <p style="font-size:13px;color:#64748b;margin-top:18px">Need to change or cancel? Reply to this email${d.salon_phone ? ` or call ${escapeHtml(d.salon_phone)}` : ''}.</p>
-    ${d.booking_slug ? `<p style="font-size:13px;margin-top:6px"><a href="${siteUrl()}/book/${encodeURIComponent(d.booking_slug)}" style="color:#0b5cd6">Book your next visit with ${escapeHtml(salon)} →</a></p>` : ''}`
+    <p style="font-size:13px;color:#6c6b86;margin-top:18px">Need to change or cancel? Reply to this email${d.salon_phone ? ` or call ${escapeHtml(d.salon_phone)}` : ''}.</p>
+    ${d.booking_slug ? `<p style="font-size:13px;margin-top:6px"><a href="${siteUrl()}/book/${encodeURIComponent(d.booking_slug)}" style="color:#3c3591">Book your next visit with ${escapeHtml(salon)} →</a></p>` : ''}`
 }
 
 /** Day-before style reminder. */

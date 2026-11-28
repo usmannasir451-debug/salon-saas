@@ -52,3 +52,26 @@ export function serviceNames(a: CalAppt): string[] {
   if (list.length) return list
   return a.services?.name ? [a.services.name] : []
 }
+
+/** Soft pastel per service (stable for a given service id), Mangomint-style calendar blocks. */
+export const SERVICE_PALETTE = [
+  { bg: '#f7d6e4', text: '#5e1838', sub: '#8f3a63' },   // blush
+  { bg: '#e0daf8', text: '#2c2771', sub: '#5a52a8' },   // lavender
+  { bg: '#c6ebe9', text: '#0f4f4c', sub: '#2f7672' },   // aqua
+  { bg: '#fce1cf', text: '#6b3410', sub: '#9a5a2c' },   // peach
+  { bg: '#d6e5f9', text: '#1f3d6b', sub: '#466a9c' },   // sky
+  { bg: '#d3eedb', text: '#14532f', sub: '#3c7a52' },   // mint
+  { bg: '#f5ebbd', text: '#5c4500', sub: '#86701c' },   // butter
+  { bg: '#e5e4ec', text: '#2b2a3e', sub: '#5f5e74' },   // stone
+]
+
+export function serviceColor(serviceId: string | null | undefined) {
+  if (!serviceId) return SERVICE_PALETTE[7]
+  let h = 0
+  for (let i = 0; i < serviceId.length; i++) h = (h * 31 + serviceId.charCodeAt(i)) >>> 0
+  return SERVICE_PALETTE[h % 7]
+}
+
+export function primaryServiceId(a: CalAppt): string | null {
+  return a.appointment_services?.[0]?.services?.id ?? a.services?.id ?? a.service_id
+}

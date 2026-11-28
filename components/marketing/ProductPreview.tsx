@@ -9,7 +9,7 @@ export type PreviewKind = 'calendar' | 'pos' | 'appointments' | 'clients' | 'sta
 
 function Frame({ title, children, className }: { title: string; children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn('overflow-hidden rounded-xl border border-sf-line bg-white shadow-[0_1px_2px_rgba(16,24,40,.05),0_24px_48px_-24px_rgba(16,24,40,.25)]', className)} role="img" aria-label={`${title} — SnipForce interface preview`}>
+    <div className={cn('overflow-hidden rounded-2xl border border-white/70 bg-white shadow-[0_1px_2px_rgba(23,22,58,.05),0_30px_60px_-28px_rgba(31,29,79,.45)] ring-1 ring-sf-line/70', className)} role="img" aria-label={`${title} — SnipForce interface preview`}>
       <div className="flex items-center gap-3 border-b border-sf-line bg-sf-soft px-4 py-2.5">
         <div className="flex gap-1.5" aria-hidden><span className="h-2.5 w-2.5 rounded-full bg-slate-300" /><span className="h-2.5 w-2.5 rounded-full bg-slate-300" /><span className="h-2.5 w-2.5 rounded-full bg-slate-300" /></div>
         <span className="text-xs font-medium text-sf-muted">{title}</span>
@@ -21,23 +21,23 @@ function Frame({ title, children, className }: { title: string; children: React.
 
 const STAFF = ['Amira', 'Jordan', 'Sofia', 'Leo']
 const BLOCKS: { col: number; start: number; len: number; client: string; service: string; tone: string }[] = [
-  { col: 0, start: 0, len: 3, client: 'Hannah K.', service: 'Root colour', tone: 'bg-sf-blue-tint border-sf-blue/30 text-sf-blue-dark' },
-  { col: 0, start: 4, len: 2, client: 'Maya R.', service: 'Cut & style', tone: 'bg-sf-blue-tint border-sf-blue/30 text-sf-blue-dark' },
-  { col: 1, start: 1, len: 1, client: 'Omar S.', service: 'Skin fade', tone: 'bg-sf-green-tint border-sf-green/30 text-emerald-800' },
-  { col: 1, start: 2, len: 1, client: 'Walk-in', service: 'Beard trim', tone: 'bg-amber-50 border-amber-300/60 text-amber-900' },
-  { col: 1, start: 4, len: 2, client: 'Chris D.', service: 'Haircut & beard', tone: 'bg-sf-green-tint border-sf-green/30 text-emerald-800' },
-  { col: 2, start: 0, len: 2, client: 'Priya N.', service: 'Gel manicure', tone: 'bg-violet-50 border-violet-300/60 text-violet-900' },
-  { col: 2, start: 3, len: 3, client: 'Elena V.', service: 'Full highlights', tone: 'bg-sf-blue-tint border-sf-blue/30 text-sf-blue-dark' },
-  { col: 3, start: 1, len: 2, client: 'Grace L.', service: 'Signature facial', tone: 'bg-rose-50 border-rose-300/60 text-rose-900' },
-  { col: 3, start: 4, len: 1, client: 'Ben T.', service: 'Brow shape', tone: 'bg-rose-50 border-rose-300/60 text-rose-900' },
+  { col: 0, start: 0, len: 3, client: 'Hannah K.', service: 'Root colour', tone: 'bg-[#e0daf8] text-[#2c2771]' },
+  { col: 0, start: 4, len: 2, client: 'Maya R.', service: 'Cut & style', tone: 'bg-[#f7d6e4] text-[#5e1838]' },
+  { col: 1, start: 1, len: 1, client: 'Omar S.', service: 'Skin fade', tone: 'bg-[#c6ebe9] text-[#0f4f4c]' },
+  { col: 1, start: 2, len: 1, client: 'Walk-in', service: 'Beard trim', tone: 'bg-[#fce1cf] text-[#6b3410]' },
+  { col: 1, start: 4, len: 2, client: 'Chris D.', service: 'Haircut & beard', tone: 'bg-[#c6ebe9] text-[#0f4f4c]' },
+  { col: 2, start: 0, len: 2, client: 'Priya N.', service: 'Gel manicure', tone: 'bg-[#d3eedb] text-[#14532f]' },
+  { col: 2, start: 3, len: 3, client: 'Elena V.', service: 'Full highlights', tone: 'bg-[#e0daf8] text-[#2c2771]' },
+  { col: 3, start: 1, len: 2, client: 'Grace L.', service: 'Signature facial', tone: 'bg-[#f5ebbd] text-[#5c4500]' },
+  { col: 3, start: 4, len: 1, client: 'Ben T.', service: 'Brow shape', tone: 'bg-[#f7d6e4] text-[#5e1838]' },
 ]
 
 function CalendarPreview() {
   const hours = ['9:00', '10:00', '11:00', '12:00', '1:00', '2:00']
   return (
-    <Frame title="Calendar · Staff view">
+    <Frame title="Calendar · Day view">
       <div className="flex items-center justify-between border-b border-sf-line px-4 py-2.5 text-xs">
-        <div className="flex gap-1">{['Day', 'Week', 'Staff'].map((v) => <span key={v} className={cn('rounded-md px-2 py-1 font-medium', v === 'Staff' ? 'bg-sf-ink text-white' : 'text-sf-muted')}>{v}</span>)}</div>
+        <div className="flex gap-1">{['Day', 'Week', 'Month'].map((v) => <span key={v} className={cn('rounded-md px-2 py-1 font-medium', v === 'Day' ? 'bg-sf-navy text-white' : 'text-sf-muted')}>{v}</span>)}</div>
         <span className="font-semibold text-sf-ink">Thursday, 12 March</span>
       </div>
       <div className="grid grid-cols-[44px_repeat(4,1fr)] text-[11px]">
@@ -48,8 +48,8 @@ function CalendarPreview() {
           <div key={s} className="relative border-l border-sf-line">
             {hours.map((h) => <div key={h} className="h-11 border-b border-dashed border-sf-line/70" />)}
             {BLOCKS.filter((b) => b.col === i).map((b, j) => (
-              <div key={j} className={cn('absolute inset-x-1 rounded-md border px-1.5 py-1 leading-tight', b.tone)} style={{ top: b.start * 44 + 2, height: b.len * 44 - 4 }}>
-                <p className="truncate font-semibold">{b.client}</p><p className="truncate opacity-80">{b.service}</p>
+              <div key={j} className={cn('absolute inset-x-1 rounded-md px-1.5 py-1 leading-tight', b.tone)} style={{ top: b.start * 44 + 2, height: b.len * 44 - 4 }}>
+                <p className="truncate text-[8.5px] font-semibold uppercase tracking-wider opacity-70">{b.service}</p><p className="truncate font-semibold">{b.client}</p>
               </div>
             ))}
           </div>
