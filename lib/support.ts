@@ -147,7 +147,9 @@ export async function ingestInboundEmail(msg: { from: string; fromName?: string 
   const fromLc = msg.from.toLowerCase()
 
   // loop protection: ignore mail we sent ourselves
-  const ours = [SUPPORT_EMAIL, process.env.EMAIL_FROM ?? '', process.env.SUPPORT_NOTIFY_EMAIL ?? '']
+  // (alert addresses like SUPPORT_NOTIFY_EMAIL are deliberately not here: alerts never go to the
+  // support inbox, so they can't loop, and the owner must be able to email support from them)
+  const ours = [SUPPORT_EMAIL, process.env.EMAIL_FROM ?? '']
     .map((s) => (s.match(/<([^>]+)>/)?.[1] ?? s).trim().toLowerCase()).filter(Boolean)
   if (ours.includes(fromLc) || /mailer-daemon|postmaster|no-?reply/i.test(fromLc)) return { skipped: 'own-or-system' as const }
 
