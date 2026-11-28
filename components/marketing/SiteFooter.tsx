@@ -13,7 +13,7 @@ export function SiteFooter() {
             A product by{' '}
             <a href="https://mettletechnologies.com" target="_blank" rel="noreferrer" className="font-semibold text-sf-ink hover:text-sf-blue">Mettle Technologies</a>
           </p>
-          <a href="mailto:hello@mettletechnologies.com" className="mt-1 block text-sm text-sf-muted hover:text-sf-ink">hello@mettletechnologies.com</a>
+          <a href="mailto:hello@snip-force.com" className="mt-1 block text-sm text-sf-muted hover:text-sf-ink">hello@snip-force.com</a>
         </div>
         <div>
           <p className="text-sm font-semibold text-sf-ink">Product</p>

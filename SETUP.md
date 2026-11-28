@@ -32,8 +32,8 @@ Do these in order. Nothing here needs code changes.
 | `STRIPE_SECRET_KEY` | for payments | Stripe → Developers → API keys → Secret key (`sk_live_…` or `sk_test_…`) |
 | `STRIPE_WEBHOOK_SECRET` | for payments | From the webhook endpoint you create in step 3 (`whsec_…`) |
 | `RESEND_API_KEY` | for email | Resend → API Keys |
-| `EMAIL_FROM` | optional | Default `SnipForce <hello@mettletechnologies.com>` — the domain must be verified in Resend |
-| `SUPPORT_EMAIL` | optional | Default `hello@mettletechnologies.com` — reply-to address on support emails |
+| `EMAIL_FROM` | optional | Default `SnipForce <hello@snip-force.com>` — the domain must be verified in Resend |
+| `SUPPORT_EMAIL` | optional | Default `hello@snip-force.com` — reply-to address on support emails |
 | `SALES_NOTIFY_EMAIL` | optional | Where demo requests / signups are sent (default: `SUPPORT_EMAIL`) |
 | `SUPPORT_NOTIFY_EMAIL` | optional | Where new-ticket alerts are sent (default: `SUPPORT_EMAIL`) |
 | `RESEND_WEBHOOK_SECRET` | for inbound tickets | From the Resend webhook in step 4 (`whsec_…`) |
@@ -68,7 +68,7 @@ How access works:
 
 **Receiving support email as tickets** — keep your existing `hello@` mailbox exactly as it is and add a forward:
 1. Resend → Receiving → note your inbound address (`anything@<id>.resend.app`) — or verify a subdomain such as `inbound.snip-force.com` for receiving.
-2. In the mailbox that receives `hello@mettletechnologies.com` (Google Workspace / Outlook / registrar email), add an auto-forward of all mail to that Resend inbound address.
+2. In the mailbox that receives `hello@snip-force.com` (Google Workspace / Outlook / registrar email), add an auto-forward of all mail to that Resend inbound address.
 3. Resend → Webhooks → Add webhook → URL `https://snip-force.com/api/support/inbound`, event `email.received`. Copy the signing secret into `RESEND_WEBHOOK_SECRET`.
 
 Behaviour: every email becomes a ticket (`[SF-1001]` numbers). Replies containing the tag thread onto the same ticket; our own notification emails, bounces and auto-replies are ignored. Reply from **/admin → Support** — the customer gets an email and can reply by email or in-app.

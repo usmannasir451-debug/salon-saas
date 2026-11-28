@@ -66,7 +66,7 @@ export default function SupportPage() {
           </div>
           <div><label htmlFor="m" className="mb-1.5 block text-sm font-medium text-gray-700">Details</label><textarea id="m" required rows={6} className={cn(inp, 'py-2.5')} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })} placeholder="What were you trying to do, and what happened instead?" /></div>
           <div className="flex items-center justify-between gap-3">
-            <p className="flex items-center gap-1.5 text-xs text-gray-500"><Mail className="h-3.5 w-3.5" /> You can also email <a className="underline" href="mailto:hello@mettletechnologies.com">hello@mettletechnologies.com</a></p>
+            <p className="flex items-center gap-1.5 text-xs text-gray-500"><Mail className="h-3.5 w-3.5" /> You can also email <a className="underline" href="mailto:hello@snip-force.com">hello@snip-force.com</a></p>
             <div className="flex gap-2">
               {tickets && tickets.length > 0 && <button type="button" onClick={() => setShowForm(false)} className="h-10 rounded-lg px-4 text-sm text-gray-600 hover:bg-gray-100">Cancel</button>}
               <button disabled={sending} className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-60">{sending && <Loader2 className="h-4 w-4 animate-spin" />} Send request</button>

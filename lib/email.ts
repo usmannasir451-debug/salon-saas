@@ -3,7 +3,7 @@ import 'server-only'
 /**
  * Transactional email via Resend's REST API (no SDK needed).
  * Requires RESEND_API_KEY and a verified sending domain.
- * EMAIL_FROM defaults to "SnipForce <hello@mettletechnologies.com>".
+ * EMAIL_FROM defaults to "SnipForce <hello@snip-force.com>".
  */
 export type SendEmailInput = {
   to: string | string[]
@@ -18,7 +18,7 @@ export function emailConfigured(): boolean {
   return !!process.env.RESEND_API_KEY
 }
 
-export const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'hello@mettletechnologies.com'
+export const SUPPORT_EMAIL = process.env.SUPPORT_EMAIL || 'hello@snip-force.com'
 
 export async function sendEmail(input: SendEmailInput): Promise<{ id?: string; error?: string }> {
   const key = process.env.RESEND_API_KEY

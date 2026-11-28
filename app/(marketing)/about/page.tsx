@@ -46,7 +46,7 @@ export default function AboutPage() {
         <h2 className="font-display text-3xl font-bold tracking-tight text-sf-ink">A product by Mettle Technologies</h2>
         <div className="space-y-5 text-lg leading-8 text-sf-muted">
           <p>SnipForce is designed, built and supported by <a href="https://mettletechnologies.com" target="_blank" rel="noreferrer" className="font-semibold text-sf-ink hover:text-sf-blue">Mettle Technologies</a>, a technology company focused on intelligent software for businesses.</p>
-          <p>Questions, feedback or partnership ideas? Write to <a href="mailto:hello@mettletechnologies.com" className="font-semibold text-sf-blue hover:underline">hello@mettletechnologies.com</a>.</p>
+          <p>Questions, feedback or partnership ideas? Write to <a href="mailto:hello@snip-force.com" className="font-semibold text-sf-blue hover:underline">hello@snip-force.com</a>.</p>
         </div>
       </section>
       <CtaBand />

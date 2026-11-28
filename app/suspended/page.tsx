@@ -22,7 +22,7 @@ export default async function SuspendedPage() {
           <p className="mt-3 text-sf-muted">Access to this SnipForce account has been paused. Your data is safe. Contact us and we’ll help you restore access.</p>
           <div className="mt-7 grid gap-2.5">
             <Link href="/support" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg bg-sf-blue font-semibold text-white hover:bg-sf-blue-dark"><LifeBuoy className="h-4 w-4" /> Open a support request</Link>
-            <a href="mailto:hello@mettletechnologies.com" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-sf-line font-semibold text-sf-ink hover:bg-sf-soft"><Mail className="h-4 w-4" /> hello@mettletechnologies.com</a>
+            <a href="mailto:hello@snip-force.com" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-sf-line font-semibold text-sf-ink hover:bg-sf-soft"><Mail className="h-4 w-4" /> hello@snip-force.com</a>
             {whatsapp && <a href={`https://wa.me/${whatsapp}`} target="_blank" rel="noopener noreferrer" className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-sf-line font-semibold text-sf-ink hover:bg-sf-soft"><MessageCircle className="h-4 w-4 text-emerald-600" /> WhatsApp</a>}
           </div>
         </div>

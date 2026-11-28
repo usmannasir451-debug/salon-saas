@@ -65,7 +65,7 @@ export async function POST(request: Request) {
 
   // Mail forwarded from the support mailbox normally keeps the original From.
   // If a provider rewrote it to our own address, fall back to X-Original-From / Reply-To.
-  const support = (process.env.SUPPORT_EMAIL || 'hello@mettletechnologies.com').toLowerCase()
+  const support = (process.env.SUPPORT_EMAIL || 'hello@snip-force.com').toLowerCase()
   let parsed = parseAddress(email.from)
   if (parsed.email.toLowerCase() === support) {
     const alt = hdrs['x-original-from'] || hdrs['reply-to']
