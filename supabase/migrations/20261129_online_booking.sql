@@ -333,7 +333,9 @@ begin
   -- add to the client list if new
   if not exists (select 1 from public.clients c where c.user_id = v_owner
                    and regexp_replace(coalesce(c.phone, ''), '\D', '', 'g') = regexp_replace(v_phone, '\D', '', 'g')) then
-    insert into public.clients (user_id, name, phone, email) values (v_owner, v_name, v_phone, v_email);
+    -- some databases enforce unique client names per business; never let that block a booking
+    insert into public.clients (user_id, name, phone, email) values (v_owner, v_name, v_phone, v_email)
+    on conflict do nothing;
   end if;
 
   select st.name into v_staff_name from public.staff st where st.id = v_staff;
