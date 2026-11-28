@@ -81,10 +81,13 @@ export async function createTicket(input: {
         <p>Reply to this email to add more details.</p>
         <blockquote style="margin:16px 0;padding:12px 16px;border-left:3px solid #e5e7eb;color:#475569">${textToHtml(input.body.slice(0, 2000))}</blockquote>`),
     })
-    // internal notification (skipped for email-originated tickets: the email already landed in the inbox)
-    if (input.channel !== 'email') {
+    // internal alert. For email-originated tickets it's only sent when a separate
+    // SUPPORT_NOTIFY_EMAIL is set (e.g. when the support address has no mailbox of its own).
+    const notifyTo = process.env.SUPPORT_NOTIFY_EMAIL
+    const alertForEmail = !!notifyTo && notifyTo.toLowerCase() !== SUPPORT_EMAIL.toLowerCase()
+    if (input.channel !== 'email' || alertForEmail) {
       await sendEmail({
-        to: process.env.SUPPORT_NOTIFY_EMAIL || SUPPORT_EMAIL,
+        to: notifyTo || SUPPORT_EMAIL,
         subject: `New support ticket ${tag}: ${ticket.subject}`,
         replyTo: input.email,
         html: emailLayout(`New ticket ${tag}`, `<p><strong>${escapeHtml(input.name ?? input.email)}</strong> (${escapeHtml(input.email)}) · ${escapeHtml(category!)} · ${escapeHtml(priority!)}</p>

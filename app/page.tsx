@@ -168,7 +168,7 @@ export default function HomePage() {
       {/* FAQ */}
       <section className="border-t border-sf-line bg-sf-soft">
         <div className="sf-container grid gap-10 py-20 lg:grid-cols-[1fr_1.6fr]">
-          <SectionHeading eyebrow="FAQ" title="Questions, answered" intro="Can’t find what you’re looking for? Email hello@mettletechnologies.com." />
+          <SectionHeading eyebrow="FAQ" title="Questions, answered" intro="Can’t find what you’re looking for? Email hello@snip-force.com." />
           <dl className="divide-y divide-sf-line rounded-xl border border-sf-line bg-white">
             {FAQ.map((f) => (
               <details key={f.q} className="group px-6 py-4">

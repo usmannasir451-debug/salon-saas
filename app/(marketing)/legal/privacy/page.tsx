@@ -28,9 +28,9 @@ export default function PrivacyPage() {
       <h2>Security and isolation</h2>
       <p>Each business’s data is separated at the database level, connections are encrypted, and access within a business is controlled by roles you assign.</p>
       <h2>Retention and your choices</h2>
-      <p>You can export your business data at any time. If you close your account, we delete or anonymise your data within a reasonable period unless we must keep it to meet legal obligations. You can ask us to access, correct or delete your account data by emailing <a href="mailto:hello@mettletechnologies.com">hello@mettletechnologies.com</a>.</p>
+      <p>You can export your business data at any time. If you close your account, we delete or anonymise your data within a reasonable period unless we must keep it to meet legal obligations. You can ask us to access, correct or delete your account data by emailing <a href="mailto:hello@snip-force.com">hello@snip-force.com</a>.</p>
       <h2>Contact</h2>
-      <p>Mettle Technologies LLC, 971 US Highway 202N, Ste N, Branchburg, NJ 08876, United States — <a href="mailto:hello@mettletechnologies.com">hello@mettletechnologies.com</a>.</p>
+      <p>Mettle Technologies LLC, 971 US Highway 202N, Ste N, Branchburg, NJ 08876, United States — <a href="mailto:hello@snip-force.com">hello@snip-force.com</a>.</p>
     </LegalPage>
   )
 }

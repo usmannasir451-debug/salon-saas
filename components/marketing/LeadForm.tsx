@@ -23,7 +23,7 @@ export function LeadForm({ kind }: { kind: 'demo' | 'contact' }) {
       if (!res.ok) { setErrors(json.errors ?? {}); setMessage(json.error ?? ''); setStatus('error'); return }
       setStatus('done')
     } catch {
-      setMessage('Network error — please try again, or email hello@mettletechnologies.com'); setStatus('error')
+      setMessage('Network error — please try again, or email hello@snip-force.com'); setStatus('error')
     }
   }
 

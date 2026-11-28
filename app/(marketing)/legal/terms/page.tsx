@@ -30,7 +30,7 @@ export default function TermsPage() {
       <h2>Liability</h2>
       <p>To the extent permitted by law, our total liability for any claim relating to the service is limited to the amount you paid us in the 12 months before the claim. We are not liable for indirect or consequential losses.</p>
       <h2>Changes and contact</h2>
-      <p>We may update these terms and will notify you of material changes. Questions: <a href="mailto:hello@mettletechnologies.com">hello@mettletechnologies.com</a>.</p>
+      <p>We may update these terms and will notify you of material changes. Questions: <a href="mailto:hello@snip-force.com">hello@snip-force.com</a>.</p>
     </LegalPage>
   )
 }
