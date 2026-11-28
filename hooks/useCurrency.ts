@@ -4,56 +4,42 @@ import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
 
-const CURRENCY_SYMBOLS: Record<string, string> = {
-  PKR: '₨',
-  USD: '$',
-  AED: 'د.إ',
-  SAR: '﷼',
-  GBP: '£',
-  EUR: '€',
-  CAD: 'CA$',
-  AUD: 'A$',
-  INR: '₹',
-  SGD: 'S$',
+// One fetch per owner per page load, shared by every component that formats money
+const cache = new Map<string, Promise<string | null>>()
+
+function loadCurrency(ownerId: string): Promise<string | null> {
+  if (!cache.has(ownerId)) {
+    cache.set(
+      ownerId,
+      Promise.resolve(
+        createClient().from('profiles').select('salon_currency').eq('id', ownerId).single(),
+      ).then(({ data }) => (data?.salon_currency as string | null) ?? null, () => null),
+    )
+  }
+  return cache.get(ownerId)!
 }
 
-const CURRENCY_DECIMALS: Record<string, number> = {
-  PKR: 0,
-  INR: 0,
-  SAR: 0,
-  AED: 0,
-  USD: 2,
-  GBP: 2,
-  EUR: 2,
-  CAD: 2,
-  AUD: 2,
-  SGD: 2,
-}
-
+/**
+ * Formats amounts in the salon's currency using the browser's locale rules
+ * (correct symbol, grouping and decimals for any ISO currency).
+ */
 export function useCurrency() {
   const { ownerId } = useUserContext()
-  const [currency, setCurrency] = useState('PKR')
+  const [currency, setCurrency] = useState('USD')
 
   useEffect(() => {
-    const supabase = createClient()
-    supabase
-      .from('profiles')
-      .select('salon_currency')
-      .eq('id', ownerId)
-      .single()
-      .then(({ data }) => {
-        if (data?.salon_currency) setCurrency(data.salon_currency)
-      })
+    let alive = true
+    loadCurrency(ownerId).then((c) => { if (alive && c) setCurrency(c) })
+    return () => { alive = false }
   }, [ownerId])
 
   function formatAmount(n: number): string {
-    const symbol = CURRENCY_SYMBOLS[currency] ?? currency
-    const decimals = CURRENCY_DECIMALS[currency] ?? 0
-    const value = decimals === 0 ? Math.round(n) : n
-    return `${symbol} ${value.toLocaleString(undefined, {
-      minimumFractionDigits: decimals,
-      maximumFractionDigits: decimals,
-    })}`
+    const value = Number.isFinite(n) ? n : 0
+    try {
+      return new Intl.NumberFormat(undefined, { style: 'currency', currency, currencyDisplay: 'narrowSymbol' }).format(value)
+    } catch {
+      return `${currency} ${value.toLocaleString()}`
+    }
   }
 
   return { currency, formatAmount }

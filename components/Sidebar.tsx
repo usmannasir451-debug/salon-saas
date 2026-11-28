@@ -35,6 +35,8 @@ import {
   Moon,
   ClipboardList,
   Crown,
+  CreditCard,
+  LifeBuoy,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
@@ -220,7 +222,7 @@ export default function Sidebar({
               >
                 {salonName || 'My Salon'}
               </p>
-              <p className="text-[10px] text-primary font-medium leading-tight">Snipforce</p>
+              <p className="text-[10px] text-gray-400 font-medium leading-tight">SnipForce</p>
             </div>
           </Link>
           <div className="flex items-center gap-1">
@@ -263,6 +265,17 @@ export default function Sidebar({
         })}
       </nav>
 
+      <div className="px-3 pb-2 space-y-0.5">
+        {role === 'owner' && (
+          <Link href="/billing" onClick={() => setMobileOpen(false)} className={cn('flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium', pathname.startsWith('/billing') ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900')}>
+            <CreditCard className="w-4 h-4 text-gray-400" /> Plan & billing
+          </Link>
+        )}
+        <Link href="/support" onClick={() => setMobileOpen(false)} className={cn('flex items-center gap-3 px-3 py-2 rounded-lg text-sm font-medium', pathname.startsWith('/support') ? 'bg-gray-100 text-gray-900' : 'text-gray-500 hover:bg-gray-100 hover:text-gray-900')}>
+          <LifeBuoy className="w-4 h-4 text-gray-400" /> Help & support
+        </Link>
+      </div>
+
       <Separator />
 
       {/* User section */}
@@ -302,7 +315,7 @@ export default function Sidebar({
       </div>
 
       <div className="px-4 pb-3 text-center">
-        <p className="text-[10px] text-gray-300">Powered by Snipforce</p>
+        <p className="text-[10px] text-gray-300">Powered by SnipForce</p>
       </div>
     </div>
   )

@@ -529,12 +529,15 @@ export default function WalkInPage() {
     return Math.min(requested, bm.balance, totalBeforeBalance)
   }, [activeMemberships, balanceUse, totalBeforeBalance])
 
-  const total = Math.max(totalBeforeBalance - balanceUseAmount, 0)
+  const preTaxTotal = Math.max(totalBeforeBalance - balanceUseAmount, 0)
+  // Tax is added at checkout so the amount collected, the stored sale and the receipt all match
+  const taxAmount = taxPercentage > 0 ? Math.round(preTaxTotal * taxPercentage) / 100 : 0
+  const total = preTaxTotal + taxAmount
 
   const loyaltyEarned = useMemo(() => {
     if (!loyaltyEnabled) return 0
-    return Math.round((total * loyaltyEarnPct) / 100)
-  }, [loyaltyEnabled, total, loyaltyEarnPct])
+    return Math.round((preTaxTotal * loyaltyEarnPct) / 100)
+  }, [loyaltyEnabled, preTaxTotal, loyaltyEarnPct])
 
   const orderItemCount = Object.keys(serviceQuantities).length + (selectedDealId ? 1 : 0)
 
@@ -604,6 +607,7 @@ export default function WalkInPage() {
         discount_reason: discountReason || null,
         loyalty_redeemed: loyaltyRedeemAmount,
         deal_id: selectedDealId || null,
+        tax_amount: taxAmount,
         total,
         payment_status: 'paid',
         notes: notes.trim() || null,
@@ -1036,6 +1040,13 @@ export default function WalkInPage() {
             </div>
           )
         })()}
+
+        {taxAmount > 0 && (
+          <div className="flex justify-between text-sm text-gray-500">
+            <span>Tax ({taxPercentage}%)</span>
+            <span>{formatCurrency(taxAmount, currency)}</span>
+          </div>
+        )}
 
         {/* Total */}
         <div className="flex justify-between items-center py-2 border-t border-gray-100">
@@ -1630,6 +1641,7 @@ export default function WalkInPage() {
                     subtotal: completedWalkIn.subtotal,
                     discountAmount: completedWalkIn.discount_amount,
                     taxPercentage,
+                    taxAmount: (completedWalkIn as { tax_amount?: number }).tax_amount ?? undefined,
                     total: completedWalkIn.total,
                     paymentMethod: completedWalkIn.payment_method,
                     currency,

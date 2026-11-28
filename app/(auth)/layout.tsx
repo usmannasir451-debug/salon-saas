@@ -1,25 +1,18 @@
 import Link from 'next/link'
-import { Scissors } from 'lucide-react'
+import { Logo } from '@/components/brand/Logo'
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-screen bg-gradient-to-br from-pink-50 via-white to-rose-50 flex flex-col">
-      <header className="px-4 py-4">
-        <Link href="/" className="inline-flex items-center gap-2 group">
-          <div className="w-8 h-8 bg-primary rounded-lg flex items-center justify-center">
-            <Scissors className="w-4 h-4 text-white" />
-          </div>
-          <span className="font-bold text-gray-900 group-hover:text-primary transition-colors">
-            Snipforce
-          </span>
-        </Link>
+    <div className="min-h-screen bg-sf-soft flex flex-col">
+      <header className="sf-container flex h-16 items-center justify-between">
+        <Logo />
+        <Link href="/contact" className="text-sm text-sf-muted hover:text-sf-ink">Need help?</Link>
       </header>
-      <main className="flex-1 flex items-center justify-center px-4 py-8">
-        {children}
-      </main>
-      <footer className="text-center text-xs text-gray-400 py-4 space-y-1">
-        <p>© 2026 Snipforce. All rights reserved.</p>
-        <p className="text-gray-300">Powered by Snipforce</p>
+      <main className="flex-1 flex items-start sm:items-center justify-center px-4 py-8">{children}</main>
+      <footer className="text-center text-xs text-sf-muted py-6">
+        © {new Date().getFullYear()} SnipForce · A product by Mettle Technologies ·{' '}
+        <Link href="/legal/privacy" className="hover:text-sf-ink">Privacy</Link> ·{' '}
+        <Link href="/legal/terms" className="hover:text-sf-ink">Terms</Link>
       </footer>
     </div>
   )

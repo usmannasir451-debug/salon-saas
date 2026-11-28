@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict'
+import crypto from 'node:crypto'
+import { accessState } from '../lib/billing/access'
+import { savingsPct, priceFor, monthlyEquivalent, type Plan } from '../lib/billing/plans'
+import { stripQuotedReply, htmlToText } from '../lib/support'
+import { syncSubscription } from '../lib/billing/stripe'
+import { templatesFor } from '../lib/onboarding-templates'
+import { regionFor } from '../lib/region'
+
+let passed = 0
+async function t(name: string, fn: () => void | Promise<void>) {
+  try { await fn(); passed++; console.log('  ✓', name) } catch (e) { console.log('  ✗', name); throw e }
+}
+
+const now = new Date('2026-12-01T12:00:00Z')
+const day = 86_400_000
+
+async function main() {
+  console.log('access rules')
+  await t('manual active account is ok', () => assert.deepEqual(accessState({ subscription_status: 'active', billing_mode: 'manual', trial_ends_at: null }, now), { kind: 'ok' }))
+  await t('manual suspended is blocked', () => assert.equal(accessState({ subscription_status: 'suspended', billing_mode: 'manual', trial_ends_at: null }, now).kind, 'blocked'))
+  await t('trial with 3 days left', () => assert.deepEqual(accessState({ subscription_status: 'trialing', billing_mode: 'stripe', trial_ends_at: new Date(now.getTime() + 2.5 * day).toISOString() }, now), { kind: 'trial', daysLeft: 3 }))
+  await t('expired trial is blocked → billing', () => assert.deepEqual(accessState({ subscription_status: 'trialing', billing_mode: 'stripe', trial_ends_at: new Date(now.getTime() - 1000).toISOString() }, now), { kind: 'blocked', reason: 'trial_expired' }))
+  await t('past_due keeps access with banner', () => assert.equal(accessState({ subscription_status: 'past_due', billing_mode: 'stripe', trial_ends_at: null }, now).kind, 'past_due'))
+  await t('canceled is blocked', () => assert.deepEqual(accessState({ subscription_status: 'canceled', billing_mode: 'stripe', trial_ends_at: null }, now), { kind: 'blocked', reason: 'canceled' }))
+
+  console.log('pricing math')
+  const plan = { id: 'studio', plan_prices: [
+    { kind: 'base', currency: 'usd', interval_months: 1, amount_cents: 6900, is_active: true },
+    { kind: 'base', currency: 'usd', interval_months: 6, amount_cents: 37260, is_active: true },
+    { kind: 'base', currency: 'usd', interval_months: 12, amount_cents: 66240, is_active: true },
+  ] } as unknown as Plan
+  await t('6-month saves 10%', () => assert.equal(savingsPct(plan, 6), 10))
+  await t('annual saves 20%', () => assert.equal(savingsPct(plan, 12), 20))
+  await t('annual monthly equivalent $55.20', () => assert.equal(monthlyEquivalent(priceFor(plan, 12)!), 5520))
+
+  console.log('stripe subscription sync (fake database)')
+  const calls: { table: string; op: string; payload: unknown }[] = []
+  const fakeAdmin = {
+    from(table: string) {
+      const q = {
+        _payload: null as unknown,
+        select() { return q }, eq() { return q },
+        maybeSingle: async () => table === 'plans' ? { data: { id: 'studio', max_branches: 1, max_staff: 12, modules: ['calendar', 'memberships'] } } : { data: null },
+        upsert(p: unknown) { calls.push({ table, op: 'upsert', payload: p }); return Promise.resolve({ error: null }) },
+        update(p: unknown) { calls.push({ table, op: 'update', payload: p }); return { eq: async () => ({ error: null }) } },
+      }
+      return q
+    },
+  }
+  const sub = {
+    id: 'sub_1', customer: 'cus_1', status: 'active', metadata: { owner_id: 'owner-1' }, trial_end: null, cancel_at_period_end: false, canceled_at: null,
+    items: { data: [
+      { quantity: 1, current_period_end: 1800000000, price: { unit_amount: 66240, currency: 'usd', recurring: { interval: 'month', interval_count: 12 }, metadata: { plan_id: 'studio', kind: 'base' } } },
+      { quantity: 2, current_period_end: 1800000000, price: { unit_amount: 37440, currency: 'usd', recurring: { interval: 'month', interval_count: 12 }, metadata: { plan_id: 'studio', kind: 'extra_branch' } } },
+    ] },
+  }
+  const r = await syncSubscription(sub as never, fakeAdmin as never)
+  const subRow = calls.find((c) => c.table === 'subscriptions')!.payload as Record<string, unknown>
+  const prof = calls.find((c) => c.table === 'profiles')!.payload as Record<string, unknown>
+  await t('owner + status resolved', () => assert.deepEqual(r, { ownerId: 'owner-1', status: 'active', planId: 'studio' }))
+  await t('MRR normalised to monthly (5520 + 2×3120)', () => assert.equal(subRow.mrr_cents, 5520 + 6240))
+  await t('extra locations counted', () => assert.equal(subRow.extra_branches, 2))
+  await t('entitlements: 1 + 2 extra locations', () => assert.equal(prof.max_branches, 3))
+  await t('entitlements: staff + modules from plan', () => { assert.equal(prof.max_staff, 12); assert.deepEqual(prof.enabled_modules, ['calendar', 'memberships']) })
+  await t('switches account to stripe billing', () => { assert.equal(prof.billing_mode, 'stripe'); assert.equal(prof.subscription_status, 'active') })
+  calls.length = 0
+  await syncSubscription({ ...sub, status: 'unpaid' } as never, fakeAdmin as never)
+  await t('unpaid → suspended, MRR 0', () => {
+    assert.equal((calls.find((c) => c.table === 'profiles')!.payload as Record<string, unknown>).subscription_status, 'suspended')
+    assert.equal((calls.find((c) => c.table === 'subscriptions')!.payload as Record<string, unknown>).mrr_cents, 0)
+  })
+
+  console.log('support email parsing')
+  await t('strips Gmail quoted history', () => assert.equal(stripQuotedReply('Thanks, that fixed it!\n\nOn Tue, 3 Dec 2026 at 10:00, SnipForce <hello@x.com> wrote:\n> old text'), 'Thanks, that fixed it!'))
+  await t('strips > quoted tail', () => assert.equal(stripQuotedReply('New info here\n> previous\n> more'), 'New info here'))
+  await t('keeps message without quotes', () => assert.equal(stripQuotedReply('Calendar is blank today'), 'Calendar is blank today'))
+  await t('html to text', () => assert.equal(htmlToText('<p>Hello</p><p>World &amp; more</p>'), 'Hello\nWorld & more'))
+
+  console.log('regional defaults')
+  await t('Pakistan → PKR, Asia/Karachi', () => { const r = regionFor('PK'); assert.equal(r.currency, 'PKR'); assert.equal(r.timezone, 'Asia/Karachi') })
+  await t('unknown country falls back safely', () => assert.equal(regionFor('ZZ').currency, 'USD'))
+  await t('starter prices scale to PKR', () => assert.equal(templatesFor('barbershop', 'PKR')[0].price, 1200))
+  await t('starter prices in USD unchanged', () => assert.equal(templatesFor('barbershop', 'USD')[0].price, 30))
+
+  console.log('webhook signature checks (route handlers)')
+  process.env.STRIPE_SECRET_KEY = 'sk_test_dummy'
+  process.env.STRIPE_WEBHOOK_SECRET = 'whsec_test123'
+  process.env.NEXT_PUBLIC_SUPABASE_URL = 'http://127.0.0.1:9'
+  process.env.SUPABASE_SERVICE_ROLE_KEY = 'x'
+  const { POST: stripePost } = await import('../app/api/stripe/webhook/route')
+  const bad = await stripePost(new Request('http://x/api/stripe/webhook', { method: 'POST', body: '{}', headers: { 'stripe-signature': 't=1,v1=bad' } }))
+  await t('stripe: forged signature rejected (400)', () => assert.equal(bad.status, 400))
+  const Stripe = (await import('stripe')).default
+  const payload = JSON.stringify({ id: 'evt_1', type: 'ping.test', data: { object: {} } })
+  const header = new Stripe('sk_test_dummy').webhooks.generateTestHeaderString({ payload, secret: 'whsec_test123' })
+  const good = await stripePost(new Request('http://x/api/stripe/webhook', { method: 'POST', body: payload, headers: { 'stripe-signature': header } }))
+  await t('stripe: valid signature accepted (passes to DB step)', () => assert.notEqual(good.status, 400))
+
+  process.env.RESEND_WEBHOOK_SECRET = 'whsec_' + Buffer.from('supersecretkey123').toString('base64')
+  process.env.RESEND_API_KEY = 're_dummy'
+  const { POST: inboundPost } = await import('../app/api/support/inbound/route')
+  const body = JSON.stringify({ type: 'email.received', data: { email_id: 'abc', from: 'a@b.com' } })
+  const id = 'msg_1', ts = String(Math.floor(Date.now() / 1000))
+  const sig = crypto.createHmac('sha256', Buffer.from('supersecretkey123')).update(`${id}.${ts}.${body}`).digest('base64')
+  const forged = await inboundPost(new Request('http://x', { method: 'POST', body, headers: { 'svix-id': id, 'svix-timestamp': ts, 'svix-signature': 'v1,AAAA' } }))
+  await t('inbound email: forged signature rejected (401)', () => assert.equal(forged.status, 401))
+  const old = await inboundPost(new Request('http://x', { method: 'POST', body, headers: { 'svix-id': id, 'svix-timestamp': String(Number(ts) - 3600), 'svix-signature': `v1,${sig}` } }))
+  await t('inbound email: replayed old timestamp rejected (401)', () => assert.equal(old.status, 401))
+  const valid = await inboundPost(new Request('http://x', { method: 'POST', body, headers: { 'svix-id': id, 'svix-timestamp': ts, 'svix-signature': `v1,${sig}` } }))
+  await t('inbound email: valid signature accepted (passes to fetch step)', () => assert.notEqual(valid.status, 401))
+
+  console.log(`\n${passed} passed`)
+}
+main().catch((e) => { console.error(e); process.exit(1) })

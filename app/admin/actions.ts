@@ -1,9 +1,13 @@
 'use server'
 
 import { createAdminClient } from '@/lib/supabase/admin'
+import { getAdminUser } from '@/lib/auth/admin'
 import { revalidatePath } from 'next/cache'
 
+const DENIED = { error: 'Not authorized' } as const
+
 export async function toggleSalonStatus(userId: string, newStatus: 'active' | 'suspended') {
+  if (!(await getAdminUser())) return DENIED
   const supabase = createAdminClient()
   const { error } = await supabase
     .from('profiles')
@@ -32,6 +36,7 @@ export async function createSalonAccount(
   maxStaff = 10,
   enabledModules: string[] = ALL_MODULES,
 ) {
+  if (!(await getAdminUser())) return DENIED
   const supabase = createAdminClient()
 
   const { data: authData, error: authError } = await supabase.auth.admin.createUser({
@@ -51,7 +56,8 @@ export async function createSalonAccount(
     email,
     salon_name: salonName,
     subscription_status: 'active',
-    last_set_password: password,
+    billing_mode: 'manual',
+    trial_ends_at: null,
     max_branches: maxBranches,
     max_staff: maxStaff,
     enabled_modules: enabledModules,
@@ -67,6 +73,7 @@ export async function createSalonAccount(
 }
 
 export async function updateSalonLimits(userId: string, maxBranches: number, maxStaff: number) {
+  if (!(await getAdminUser())) return DENIED
   const supabase = createAdminClient()
   const { error } = await supabase
     .from('profiles')
@@ -82,6 +89,7 @@ export async function updateSalonLimits(userId: string, maxBranches: number, max
 }
 
 export async function resetSalonPassword(userId: string, newPassword: string) {
+  if (!(await getAdminUser())) return DENIED
   const supabase = createAdminClient()
 
   const { error: authError } = await supabase.auth.admin.updateUserById(userId, {
@@ -93,21 +101,12 @@ export async function resetSalonPassword(userId: string, newPassword: string) {
     return { error: authError.message }
   }
 
-  const { error: profileError } = await supabase
-    .from('profiles')
-    .update({ last_set_password: newPassword })
-    .eq('id', userId)
-
-  if (profileError) {
-    console.error('[resetSalonPassword] profile error:', profileError)
-    return { error: profileError.message }
-  }
-
   revalidatePath('/admin')
   return { success: true }
 }
 
 export async function deleteSalonAccount(userId: string) {
+  if (!(await getAdminUser())) return DENIED
   const supabase = createAdminClient()
 
   // Deleting the auth user cascades to profiles and all related data
@@ -123,6 +122,7 @@ export async function deleteSalonAccount(userId: string) {
 }
 
 export async function changeSalonEmail(userId: string, newEmail: string) {
+  if (!(await getAdminUser())) return DENIED
   const supabase = createAdminClient()
 
   const { error: authError } = await supabase.auth.admin.updateUserById(userId, {
@@ -149,12 +149,13 @@ export async function changeSalonEmail(userId: string, newEmail: string) {
 }
 
 export async function getSalonDetails(userId: string) {
+  if (!(await getAdminUser())) return DENIED
   const supabase = createAdminClient()
 
   const [membersRes, apptRes, walkinRes] = await Promise.all([
     supabase
       .from('salon_members')
-      .select('id, email, role, display_name, status, joined_at, last_set_password, permissions')
+      .select('id, email, role, display_name, status, joined_at, permissions, last_active_at')
       .eq('owner_id', userId),
     supabase
       .from('appointments')
@@ -182,6 +183,7 @@ export async function getSalonDetails(userId: string) {
 }
 
 export async function getLeads() {
+  if (!(await getAdminUser())) return DENIED
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('leads')
@@ -196,6 +198,7 @@ export async function getLeads() {
 }
 
 export async function updateSalonModules(userId: string, modules: string[]) {
+  if (!(await getAdminUser())) return DENIED
   const supabase = createAdminClient()
   const { error } = await supabase
     .from('profiles')
@@ -211,6 +214,7 @@ export async function updateSalonModules(userId: string, modules: string[]) {
 }
 
 export async function updateLead(id: string, updates: { status?: string; notes?: string }) {
+  if (!(await getAdminUser())) return DENIED
   const supabase = createAdminClient()
   const { error } = await supabase.from('leads').update(updates).eq('id', id)
 

@@ -243,12 +243,14 @@ NEXT_PUBLIC_ADMIN_EMAIL           # Email address that can access /admin page
 - Per-salon module access control: admin can enable/disable individual modules per salon
 - Module checklist shown in Create Account and Edit Modules dialogs
 
-### Auth & Onboarding
-- Email/password login (no social auth)
-- No self-signup — admin creates accounts only
-- Password reset flow
-- Onboarding flow for first-time setup
-- Subscription suspended page with contact prompt
+### Auth & Onboarding (self-serve since Nov 2026)
+- Email/password login (no social auth); `/login?next=` honoured (relative paths only)
+- **Self-signup** at `/signup` → `POST /api/signup` → Supabase confirmation email → `/auth/callback?next=/onboarding`
+- New accounts: 14-day trial, Solo limits, regional defaults from chosen country (`lib/region.ts`)
+- Admin can still create manual accounts in /admin (billing_mode = 'manual')
+- Password reset → `/update-password` (page now exists)
+- 4-step onboarding wizard (`/onboarding`): business + region, locations, starter services (`lib/onboarding-templates.ts`), team. Sets `profiles.onboarding_completed_at`; middleware sends owners there until done
+- `/suspended` page (admin-paused accounts); `/billing` for trial-expired / cancelled
 
 ## 6. DATABASE TABLES
 
@@ -284,7 +286,7 @@ NEXT_PUBLIC_ADMIN_EMAIL           # Email address that can access /admin page
 
 ## 7. KEY ARCHITECTURE DECISIONS
 
-- **No self-signup**: Only the admin (super-admin) can create owner accounts; only owners can invite team members.
+- **Self-serve + manual accounts**: owners sign up themselves (Stripe billing) or are created by the admin (`billing_mode = 'manual'`); only owners can add team members.
 - **White-label**: Each salon owner has isolated data. Branding (logo, color, name) is stored in `profiles` and applied globally per session.
 - **Sub-user model**: Team members (`salon_members`) are linked to an owner via `owner_id`. All their queries resolve through `get_effective_owner_id()` so they see the owner's data.
 - **Historical pricing**: `total_amount` is stored at the moment of booking/walk-in — prices never retroactively change completed transactions.
@@ -366,9 +368,9 @@ salon-saas/
 │   ├── InvoiceModal.tsx            # PDF receipt/invoice generation
 │   ├── FloatingWalkIn.tsx          # Floating walk-in shortcut button
 │   ├── NotificationBell.tsx        # Notification indicator
-│   ├── StaffBulkModal.tsx          # Bulk staff CSV import/export
-│   ├── ServicesBulkModal.tsx       # Bulk services CSV import/export
-│   └── DealsBulkModal.tsx          # Bulk deals CSV import/export
+│   ├── AccountBanner.tsx           # Trial countdown / payment-failed banner
+│   ├── brand/                      # SnipForce Logo, AuthCard
+│   └── marketing/                  # Website header, footer, ProductPreview mockups, LeadForm
 │
 ├── hooks/
 │   └── useCurrency.ts              # Format amounts with salon currency symbol
@@ -444,3 +446,51 @@ git push origin main
 - **Role permission changes**: If adding a new page/feature, update `lib/roles.ts` to include the route in the appropriate role's nav array.
 - **next-themes dark mode**: Components must use `dark:` Tailwind classes for dark mode support — do not use inline style toggles.
 - **Recharts Tooltip formatter type**: Do not annotate the `formatter` callback param as `(v: number)` — Recharts types it as `ValueType` (string | number). Use `(v) => formatAmount(Number(v))` instead. Same applies to `Pie label` prop: cast to `(props: any)` when accessing custom data fields not in `PieLabelRenderProps`.
+
+
+---
+
+## 12. NOVEMBER 2026 RELEASE — SaaS LAUNCH (read this first)
+
+Full setup steps: `SETUP.md`. Audit + roadmap: `docs/AUDIT_AND_ROADMAP.md`.
+
+### Migration
+`supabase/migrations/20261128_saas_foundation.sql` (idempotent). Adds: plans, plan_prices, subscriptions, billing_invoices, billing_events, support_tickets, support_messages; profile columns (billing_mode, plan_id, trial_ends_at, onboarding_completed_at, business_type, country, locale, date_format, time_format, week_starts_on, tax_inclusive, tax_label, last_active_at, signup_source); walk_ins.tax_amount; leads columns (email, kind, business_type, country, staff_count, preferred_time).
+Functions: `is_service_role()`, `get_account_access()`, `touch_last_active()`, `find_auth_user_id_by_email()` (service role only), `admin_business_usage()` (service role only), `appointment_conflicts()`.
+
+### Security model (DO NOT REGRESS)
+- **Protected profile columns**: trigger `protect_profile_columns` silently reverts client edits to subscription_status, billing_mode, plan_id, trial_ends_at, max_branches, max_staff, enabled_modules, email. Only the service role (server code, Stripe webhook, admin) may change them.
+- **salon_members**: trigger stops clients setting/changing `member_user_id`, `owner_id`, `email`. Linking a login is server-only (`createTeamMember` uses the admin client after checking the email isn't another business's account).
+- **Limits** enforced in DB: `enforce_branch_limit`, `enforce_staff_limit` (active staff only).
+- **No plaintext passwords** anywhere. `last_set_password` columns are always NULL.
+- **Every admin server action** starts with `getAdminUser()` (`lib/auth/admin.ts`, env `ADMIN_EMAILS`). Never add an admin action without it.
+- `resetTeamMemberPassword` resolves the login from the owner's own salon_members row — never trust ids from the browser.
+- Role/module gating for team members is still client-side (PermissionGuard); RLS isolates businesses but not roles within a business. See roadmap.
+
+### Billing (`lib/billing/*`)
+- Plans/prices are DB rows, edited in /admin → Plans & pricing. `ensureStripePrice()` lazily creates Stripe products/prices and stores `stripe_price_id`; changing an amount clears it so a new Stripe price is made (existing subscribers keep theirs).
+- `/api/billing/checkout` (owner only; carries remaining trial to Stripe), `/api/billing/portal`, `/api/stripe/webhook` (idempotent via billing_events).
+- `syncSubscription()` is the single place Stripe state → subscriptions row + profile entitlements.
+- Access rules: `lib/billing/access.ts` `accessState()`; middleware uses `get_account_access()` so team members inherit the owner's state. manual accounts → old active/suspended behaviour.
+
+### Support & leads
+- `lib/support.ts`: createTicket, replyToTicket, ingestInboundEmail ([SF-n] subject tags thread replies; own mail/bounces ignored).
+- `/api/support/inbound` = Resend `email.received` webhook (Svix-verified, body fetched from Resend API).
+- `/api/support/tickets` (+ `/[id]/messages`) for in-app requests; customer UI at `/support`.
+- `/api/leads` handles demo + contact forms (server insert, emails sales + requester). Anonymous inserts into `leads` are no longer allowed.
+- Email: `lib/email.ts` (Resend REST, `RESEND_API_KEY`).
+
+### Admin (`/admin`)
+`AdminShell.tsx`: Overview (MRR/ARR/churn/revenue, businesses, usage, adoption, needs-attention), Businesses (usage table + embedded legacy `AdminDashboard` for create/modules/limits/reset/delete), Revenue (subscriptions, payments), Leads & demos, Support (thread, reply, internal notes, status/priority, response-time stats), Plans & pricing. Actions in `actions.ts` + `control-actions.ts`.
+
+### Website (`app/(marketing)/`)
+Home, /product, /features/[slug] (10 pages), /industries + 7 pages, /pricing (DB-driven, `revalidate = 300`), /about, /contact, /demo, /legal/privacy, /legal/terms. Copy lives in `lib/marketing/content.ts` — **only describe features that exist**. Brand tokens `--color-sf-*` in globals.css (marketing/auth/admin); the app keeps `--primary` for salon white-labelling. Fonts self-hosted via @fontsource (Inter + Manrope).
+
+### Product fixes in this release
+- Double-booking warning (appointments + calendar) via `appointment_conflicts()` / `lib/appointments.ts`.
+- POS adds tax at checkout; `walk_ins.total` = amount collected, `tax_amount` stored; receipts no longer add tax twice and show correct decimals.
+- `useCurrency` uses Intl (any ISO currency, cached fetch). Settings lists every IANA time zone / ISO currency.
+- Canonical URL bug fixed (every page previously pointed at the homepage).
+
+### Tests
+`npm test` → `tests/logic.test.ts` (29 tests). DB policy tests were run against a local Postgres replica (see docs/AUDIT_AND_ROADMAP.md).

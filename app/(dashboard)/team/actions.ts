@@ -48,35 +48,43 @@ export async function createTeamMember(
   if (existing) return { error: 'This email already exists in your team' }
 
   const admin = createAdminClient()
+  const normalized = email.trim().toLowerCase()
 
-  // Check if auth user already exists
-  const { data: usersPage } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 })
-  const existingAuth = usersPage?.users?.find((u) => u.email?.toLowerCase() === email.toLowerCase())
+  // Is there already a login with this email?
+  const { data: existingId } = await admin.rpc('find_auth_user_id_by_email', { p_email: normalized })
+  const existingAuthId = (existingId as string | null) ?? null
 
   let memberUserId: string
-  let storedPassword: string | null = null
-
-  if (existingAuth) {
-    memberUserId = existingAuth.id
+  if (existingAuthId) {
+    // Never attach a login that already belongs to another business
+    const [{ data: ownsSalon }, { data: otherMembership }] = await Promise.all([
+      admin.from('profiles').select('id, salon_name, onboarding_completed_at, billing_mode').eq('id', existingAuthId).maybeSingle(),
+      admin.from('salon_members').select('id').eq('member_user_id', existingAuthId).neq('owner_id', user.id).limit(1).maybeSingle(),
+    ])
+    const isOtherOwner = !!ownsSalon && (!!ownsSalon.salon_name || !!ownsSalon.onboarding_completed_at || ownsSalon.billing_mode === 'manual')
+    if (existingAuthId === user.id || isOtherOwner || otherMembership) {
+      return { error: 'This email is already used by another SnipForce account. Please use a different email.' }
+    }
+    memberUserId = existingAuthId
   } else {
     const { data: authData, error: authError } = await admin.auth.admin.createUser({
-      email: email.toLowerCase(),
+      email: normalized,
       password,
       email_confirm: true,
+      user_metadata: { invited_by: user.id },
     })
     if (authError) return { error: authError.message }
     memberUserId = authData.user.id
-    storedPassword = password
   }
 
-  const { error: insertError } = await supabase.from('salon_members').insert({
+  // Server-side insert: linking a login is a privileged operation (see DB trigger)
+  const { error: insertError } = await admin.from('salon_members').insert({
     owner_id: user.id,
     member_user_id: memberUserId,
-    email: email.toLowerCase(),
+    email: normalized,
     role: 'staff',
     display_name: displayName.trim(),
     permissions,
-    last_set_password: storedPassword,
     status: 'active',
     joined_at: new Date().toISOString(),
     branch_id: branchId || null,
@@ -85,7 +93,7 @@ export async function createTeamMember(
   if (insertError) return { error: insertError.message }
 
   revalidatePath('/team')
-  return { success: true, email: email.toLowerCase(), password: storedPassword ?? password }
+  return { success: true, email: normalized, password: existingAuthId ? null : password }
 }
 
 export async function updateTeamMember(
@@ -112,28 +120,32 @@ export async function updateTeamMember(
 
 export async function resetTeamMemberPassword(
   memberId: string,
-  memberUserId: string,
+  _memberUserId: string,
   newPassword: string
 ) {
   const user = await getOwnerUser()
   if (!user) return { error: 'Only salon owners can reset passwords' }
+  if (!newPassword || newPassword.length < 8) return { error: 'Password must be at least 8 characters' }
 
   if (!process.env.SUPABASE_SERVICE_ROLE_KEY) {
     return { error: 'SUPABASE_SERVICE_ROLE_KEY is required' }
   }
 
+  // Never trust the user id from the browser — look it up from the owner's own team
+  const supabase = await createClient()
+  const { data: member } = await supabase
+    .from('salon_members')
+    .select('member_user_id')
+    .eq('id', memberId)
+    .eq('owner_id', user.id)
+    .maybeSingle()
+  if (!member?.member_user_id) return { error: 'Team member not found' }
+
   const admin = createAdminClient()
-  const { error: authError } = await admin.auth.admin.updateUserById(memberUserId, {
+  const { error: authError } = await admin.auth.admin.updateUserById(member.member_user_id, {
     password: newPassword,
   })
   if (authError) return { error: authError.message }
-
-  const supabase = await createClient()
-  await supabase
-    .from('salon_members')
-    .update({ last_set_password: newPassword })
-    .eq('id', memberId)
-    .eq('owner_id', user.id)
 
   return { success: true }
 }

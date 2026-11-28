@@ -3,91 +3,56 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { toast } from 'sonner'
+import { Loader2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { Loader2, LogIn } from 'lucide-react'
+import { AuthCard, Field, inputCls, primaryBtnCls } from '@/components/brand/AuthCard'
 
-export default function LoginForm({ initialEmail }: { initialEmail: string }) {
+const ERRORS: Record<string, string> = {
+  expired: 'That link has expired or was already used. Please sign in or request a new link.',
+  link: 'That link is invalid. Please sign in or request a new link.',
+}
+
+export default function LoginForm({ initialEmail, next, error }: { initialEmail: string; next?: string; error?: string }) {
   const router = useRouter()
   const [email, setEmail] = useState(initialEmail)
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
+  const [message, setMessage] = useState<string | null>(error ? ERRORS[error] ?? null : null)
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault()
     setLoading(true)
-
+    setMessage(null)
     const supabase = createClient()
-    const { error } = await supabase.auth.signInWithPassword({ email, password })
-
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password })
     if (error) {
-      toast.error(error.message)
+      setMessage(
+        error.message.toLowerCase().includes('email not confirmed')
+          ? 'Please confirm your email first — check your inbox for the link we sent.'
+          : 'Incorrect email or password.',
+      )
       setLoading(false)
       return
     }
-
-    toast.success('Welcome back!')
-    router.push('/dashboard')
+    const safeNext = next && next.startsWith('/') && !next.startsWith('//') ? next : '/dashboard'
+    router.push(safeNext)
     router.refresh()
   }
 
   return (
-    <Card className="w-full max-w-md shadow-xl shadow-gray-200/50">
-      <CardHeader className="text-center pb-2">
-        <CardTitle className="text-2xl">Welcome Back</CardTitle>
-        <CardDescription>Sign in to your Snipforce account</CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form onSubmit={handleLogin} className="space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="email">Email Address</Label>
-            <Input
-              id="email"
-              type="email"
-              placeholder="you@example.com"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              required
-              autoComplete="email"
-              className="h-10"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="password">Password</Label>
-              <Link href="/reset-password" className="text-xs text-primary hover:underline">
-                Forgot password?
-              </Link>
-            </div>
-            <Input
-              id="password"
-              type="password"
-              placeholder="••••••••"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              autoComplete="current-password"
-              className="h-10"
-            />
-          </div>
-          <Button
-            type="submit"
-            className="w-full bg-primary hover:bg-primary/90 h-10"
-            disabled={loading}
-          >
-            {loading ? (
-              <Loader2 className="w-4 h-4 animate-spin mr-2" />
-            ) : (
-              <LogIn className="w-4 h-4 mr-2" />
-            )}
-            {loading ? 'Signing in...' : 'Sign In'}
-          </Button>
-        </form>
-      </CardContent>
-    </Card>
+    <AuthCard title="Sign in to SnipForce" subtitle={<>New here? <Link href="/signup" className="font-medium text-sf-blue hover:underline">Start a free trial</Link></>}>
+      <form onSubmit={handleLogin} className="space-y-4" noValidate>
+        {message && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">{message}</div>}
+        <Field label="Email" htmlFor="email">
+          <input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} className={inputCls} placeholder="you@business.com" />
+        </Field>
+        <Field label="Password" htmlFor="password" aside={<Link href="/reset-password" className="text-xs font-medium text-sf-blue hover:underline">Forgot password?</Link>}>
+          <input id="password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} className={inputCls} />
+        </Field>
+        <button type="submit" className={primaryBtnCls} disabled={loading || !email || !password}>
+          {loading && <Loader2 className="h-4 w-4 animate-spin" />} {loading ? 'Signing in…' : 'Sign in'}
+        </button>
+      </form>
+    </AuthCard>
   )
 }

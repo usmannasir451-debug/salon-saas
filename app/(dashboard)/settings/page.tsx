@@ -1,5 +1,6 @@
 'use client'
 
+import { supportedCurrencies, supportedTimeZones } from '@/lib/region'
 import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -38,25 +39,12 @@ const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig[] = [
   { value: 'card', label: 'Card', enabled: true },
 ]
 
-const TIMEZONES = [
-  'UTC', 'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
-  'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Europe/Istanbul',
-  'Asia/Karachi', 'Asia/Dubai', 'Asia/Kolkata', 'Asia/Bangkok', 'Asia/Singapore',
-  'Asia/Tokyo', 'Australia/Sydney', 'Pacific/Auckland',
-]
-
-const CURRENCIES = [
-  { code: 'USD', label: 'USD — US Dollar' },
-  { code: 'GBP', label: 'GBP — British Pound' },
-  { code: 'EUR', label: 'EUR — Euro' },
-  { code: 'PKR', label: 'PKR — Pakistani Rupee' },
-  { code: 'INR', label: 'INR — Indian Rupee' },
-  { code: 'AED', label: 'AED — UAE Dirham' },
-  { code: 'SAR', label: 'SAR — Saudi Riyal' },
-  { code: 'CAD', label: 'CAD — Canadian Dollar' },
-  { code: 'AUD', label: 'AUD — Australian Dollar' },
-  { code: 'SGD', label: 'SGD — Singapore Dollar' },
-]
+// Every IANA time zone and ISO currency the browser knows — no market needs a code change
+const TIMEZONES = supportedTimeZones()
+const currencyName = (code: string) => {
+  try { return new Intl.DisplayNames(['en'], { type: 'currency' }).of(code) ?? code } catch { return code }
+}
+const CURRENCIES = supportedCurrencies().map((code) => ({ code, label: `${code} — ${currencyName(code)}` }))
 
 const PRESET_COLORS = [
   { hex: '#e11d48', label: 'Rose' },
@@ -462,7 +450,7 @@ export default function SettingsPage() {
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   {TIMEZONES.map((tz) => (
-                    <option key={tz} value={tz}>{tz}</option>
+                    <option key={tz} value={tz}>{tz.replace(/_/g, ' ')}</option>
                   ))}
                 </select>
               </div>
