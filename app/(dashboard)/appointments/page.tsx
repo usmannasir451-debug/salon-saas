@@ -265,10 +265,44 @@ export default function AppointmentsPage() {
     }))
   }
 
-  function openCreate() {
+  // Deep links from the calendar: /appointments?new=1&date=&time=&staff=&branch=  or  ?edit=<id>
+  const deepLinkHandled = useRef(false)
+  useEffect(() => {
+    if (loading || deepLinkHandled.current) return
+    deepLinkHandled.current = true
+    const q = new URLSearchParams(window.location.search)
+    const date = q.get('date')
+    const validDate = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : null
+    if (q.get('edit')) {
+      const appt = appointments.find((a) => a.id === q.get('edit'))
+      if (appt) {
+        setFilterAll(false)
+        setFilterDate(appt.appointment_date)
+        openEdit(appt)
+      } else {
+        toast.error('That appointment could not be found')
+      }
+    } else if (q.get('new') && canCreate(role)) {
+      const time = q.get('time')
+      const staffParam = q.get('staff')
+      const branchParam = q.get('branch')
+      if (validDate) setFilterDate(validDate)
+      openCreate({
+        appointment_date: validDate ?? undefined,
+        appointment_time: time && /^\d{2}:\d{2}$/.test(time) ? time : undefined,
+        staff_id: staffParam && staff.some((s) => s.id === staffParam) ? staffParam : undefined,
+        branch_id: branchParam && branches.some((b) => b.id === branchParam) ? branchParam : undefined,
+      })
+    } else return
+    router.replace(window.location.pathname, { scroll: false })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading])
+
+  function openCreate(prefill: Partial<typeof emptyForm> = {}) {
     setEditingId(null)
     const autoBranch = branches.length === 1 ? branches[0].id : ''
-    setForm({ ...emptyForm, appointment_date: filterDate, branch_id: autoBranch })
+    const clean = Object.fromEntries(Object.entries(prefill).filter(([, v]) => v !== undefined))
+    setForm({ ...emptyForm, appointment_date: filterDate, branch_id: autoBranch, ...clean })
     setPhoneClientInfo(null)
     setDialogOpen(true)
   }
@@ -319,9 +353,21 @@ export default function AppointmentsPage() {
       ? [...dealServiceIds, ...form.service_ids.filter(id => !dealServiceIds.includes(id))]
       : form.service_ids
 
+    // A length set by resizing on the calendar is kept unless the services change
+    const editingRow = editingId ? appointments.find((a) => a.id === editingId) : undefined
+    const prevSvcIds = editingRow
+      ? (editingRow.appointment_services?.length
+          ? editingRow.appointment_services.map((x) => x.services?.id).filter(Boolean) as string[]
+          : editingRow.service_id ? [editingRow.service_id] : [])
+      : []
+    const servicesChanged = [...prevSvcIds].sort().join(',') !== [...allServiceIds].sort().join(',')
+    const keptOverride = editingRow && !servicesChanged
+      ? (editingRow as unknown as { duration_override?: number | null }).duration_override ?? null
+      : null
+
     // Double-booking guard: warn if this staff member already has an overlapping booking
     if (!['cancelled', 'no_show'].includes(form.status)) {
-      const durationMin = allServiceIds.reduce((sum, sid) => sum + (services.find((s) => s.id === sid)?.duration ?? 0), 0) || 30
+      const durationMin = keptOverride || allServiceIds.reduce((sum, sid) => sum + (services.find((s) => s.id === sid)?.duration ?? 0), 0) || 30
       const conflicts = await findConflicts(supabase, {
         staffId: form.staff_id, date: form.appointment_date, time: form.appointment_time, durationMin, excludeId: editingId,
       })
@@ -346,7 +392,9 @@ export default function AppointmentsPage() {
     }
 
     if (editingId) {
-      const { error } = await supabase.from('appointments').update(basePayload).eq('id', editingId)
+      const { error } = await supabase.from('appointments')
+        .update(servicesChanged ? { ...basePayload, duration_override: null } : basePayload)
+        .eq('id', editingId)
       if (error) { toast.error(error.message); setSaving(false); return }
 
       // Refresh junction table
@@ -488,7 +536,7 @@ export default function AppointmentsPage() {
           </p>
         </div>
         {canCreate(role) && (
-          <Button onClick={openCreate} className="bg-primary hover:bg-primary/90 gap-2">
+          <Button onClick={() => openCreate()} className="bg-primary hover:bg-primary/90 gap-2">
             <Plus className="w-4 h-4" />
             <span className="hidden sm:inline">New Appointment</span>
             <span className="sm:hidden">New</span>
@@ -559,7 +607,7 @@ export default function AppointmentsPage() {
             {isStaffRole ? 'No appointments assigned to you today' : filterAll ? 'Book your first appointment to get started' : `No appointments for ${format(new Date(filterDate + 'T00:00:00'), 'MMMM d')}`}
           </p>
           {canCreate(role) && (
-            <Button onClick={openCreate} className="bg-primary hover:bg-primary/90 gap-2">
+            <Button onClick={() => openCreate()} className="bg-primary hover:bg-primary/90 gap-2">
               <Plus className="w-4 h-4" /> Book Appointment
             </Button>
           )}

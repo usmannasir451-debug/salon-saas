@@ -1,0 +1,165 @@
+// Pure helpers for the calendar (no React, no Supabase) — unit-tested in tests/logic.test.ts
+
+export const SNAP_MIN = 15
+export const DAY_MIN = 24 * 60
+
+/** "HH:MM" or "HH:MM:SS" → minutes after midnight */
+export function toMin(t: string | null | undefined): number {
+  if (!t) return 0
+  const [h, m] = t.split(':').map(Number)
+  return (h || 0) * 60 + (m || 0)
+}
+
+/** minutes after midnight → "HH:MM" (clamped to the day) */
+export function toTime(min: number): string {
+  const m = Math.max(0, Math.min(DAY_MIN - 1, Math.round(min)))
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`
+}
+
+export function snap(min: number, step = SNAP_MIN): number {
+  return Math.round(min / step) * step
+}
+
+export function overlaps(aStart: number, aEnd: number, bStart: number, bEnd: number): boolean {
+  return aStart < bEnd && aEnd > bStart
+}
+
+type DurationSource = {
+  duration_override?: number | null
+  appointment_services?: { services: { duration?: number | null } | null }[] | null
+  services?: { duration?: number | null } | null
+}
+
+/** Same rule as public.appointment_duration_min: override → sum of services → main service → 30 */
+export function apptDuration(a: DurationSource): number {
+  if (a.duration_override && a.duration_override > 0) return a.duration_override
+  const sum = (a.appointment_services ?? []).reduce((s, x) => s + (x.services?.duration ?? 0), 0)
+  if (sum > 0) return Math.max(5, sum)
+  return Math.max(5, a.services?.duration || 30)
+}
+
+export type Span = { id: string; start: number; end: number }
+export type Lane = { lane: number; lanes: number }
+
+/**
+ * Side-by-side layout for overlapping items in one column.
+ * Items that overlap (directly or through a chain) form a cluster; each item gets
+ * the first free lane, and every item in a cluster shares the cluster's lane count.
+ */
+export function layoutLanes(items: Span[]): Map<string, Lane> {
+  const out = new Map<string, Lane>()
+  const sorted = [...items].sort((a, b) => a.start - b.start || b.end - a.end || a.id.localeCompare(b.id))
+  let cluster: { id: string; lane: number }[] = []
+  let laneEnds: number[] = []
+  let clusterEnd = -1
+
+  const flush = () => {
+    const lanes = Math.max(1, laneEnds.length)
+    for (const c of cluster) out.set(c.id, { lane: c.lane, lanes })
+    cluster = []
+    laneEnds = []
+  }
+
+  for (const it of sorted) {
+    const end = Math.max(it.end, it.start + 1)
+    if (cluster.length && it.start >= clusterEnd) flush()
+    let lane = laneEnds.findIndex((e) => e <= it.start)
+    if (lane === -1) { lane = laneEnds.length; laneEnds.push(end) } else laneEnds[lane] = end
+    cluster.push({ id: it.id, lane })
+    clusterEnd = Math.max(clusterEnd, end)
+  }
+  if (cluster.length) flush()
+  return out
+}
+
+/** Ids of items that overlap another item (used for the red "double-booked" outline). */
+export function overlappingIds(items: Span[], blocks: { start: number; end: number }[] = []): Set<string> {
+  const ids = new Set<string>()
+  const sorted = [...items].sort((a, b) => a.start - b.start)
+  for (let i = 0; i < sorted.length; i++) {
+    for (let j = i + 1; j < sorted.length && sorted[j].start < sorted[i].end; j++) {
+      ids.add(sorted[i].id)
+      ids.add(sorted[j].id)
+    }
+    if (blocks.some((b) => overlaps(sorted[i].start, sorted[i].end, b.start, b.end))) ids.add(sorted[i].id)
+  }
+  return ids
+}
+
+/**
+ * Visible hour range for the grid: covers opening hours and every appointment,
+ * rounded out to whole hours. Falls back to 9:00–18:00 when nothing is known.
+ */
+export function gridRange(windows: { start: number; end: number }[]): { start: number; end: number } {
+  const valid = windows.filter((w) => w.end > w.start)
+  if (!valid.length) return { start: 9 * 60, end: 18 * 60 }
+  const start = Math.max(0, Math.floor(Math.min(...valid.map((w) => w.start)) / 60) * 60)
+  let end = Math.min(DAY_MIN, Math.ceil(Math.max(...valid.map((w) => w.end)) / 60) * 60)
+  if (end - start < 4 * 60) end = Math.min(DAY_MIN, start + 4 * 60)
+  return { start, end }
+}
+
+/** Parts of [start, end) that fall outside the given working windows (for grey shading). */
+export function outsideWindows(range: { start: number; end: number }, windows: { start: number; end: number }[]) {
+  const ws = windows.filter((w) => w.end > w.start).sort((a, b) => a.start - b.start)
+  const out: { start: number; end: number }[] = []
+  let cursor = range.start
+  for (const w of ws) {
+    if (w.start > cursor) out.push({ start: cursor, end: Math.min(w.start, range.end) })
+    cursor = Math.max(cursor, w.end)
+    if (cursor >= range.end) break
+  }
+  if (cursor < range.end) out.push({ start: cursor, end: range.end })
+  return out.filter((o) => o.end > o.start)
+}
+
+/** ISO date helpers that never touch the browser's time zone */
+export function isoAddDays(iso: string, n: number): string {
+  const [y, m, d] = iso.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d + n))
+  return dt.toISOString().slice(0, 10)
+}
+
+export function isoWeekday(iso: string): number {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+}
+
+export function weekStart(iso: string, weekStartsOn: number): string {
+  const diff = (isoWeekday(iso) - weekStartsOn + 7) % 7
+  return isoAddDays(iso, -diff)
+}
+
+/** Days shown in a month view: whole weeks covering the month. */
+export function monthDays(iso: string, weekStartsOn: number): string[] {
+  const first = `${iso.slice(0, 7)}-01`
+  const [y, m] = iso.split('-').map(Number)
+  const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10)
+  const start = weekStart(first, weekStartsOn)
+  const days: string[] = []
+  for (let d = start; d <= last || days.length % 7 !== 0; d = isoAddDays(d, 1)) days.push(d)
+  return days
+}
+
+/** Today's date and minutes-after-midnight in the salon's time zone. */
+export function nowInZone(timeZone: string, at: Date = new Date()): { date: string; minutes: number } {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+    }).formatToParts(at)
+    const get = (t: string) => parts.find((p) => p.type === t)?.value ?? '00'
+    return { date: `${get('year')}-${get('month')}-${get('day')}`, minutes: Number(get('hour')) * 60 + Number(get('minute')) }
+  } catch {
+    return { date: at.toISOString().slice(0, 10), minutes: at.getUTCHours() * 60 + at.getUTCMinutes() }
+  }
+}
+
+/** wa.me needs an international number; only offer WhatsApp when the number looks international. */
+export function whatsappLink(phone: string | null | undefined): string | null {
+  if (!phone) return null
+  const trimmed = phone.trim()
+  const digits = trimmed.replace(/\D/g, '')
+  const international = trimmed.startsWith('+') || trimmed.startsWith('00') || (digits.length >= 11 && !digits.startsWith('0'))
+  if (!international || digits.length < 8) return null
+  return `https://wa.me/${digits.replace(/^00/, '')}`
+}

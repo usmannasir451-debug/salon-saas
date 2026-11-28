@@ -4,7 +4,7 @@
 
 Next.js 16 / React 19 / Tailwind 4 app on Vercel with Supabase (Postgres + Auth + Storage). Multi-tenant via `get_effective_owner_id()` in RLS: each salon owner's data is isolated; team members resolve to their owner. About 22,000 lines across ~45 screens.
 
-**Working and valuable:** appointments with phone lookup and check-in → POS; walk-in POS with quantities, discounts, loyalty, memberships/packages; calendar (day/week/staff); client profiles; loyalty; memberships & packages; staff, attendance, payroll with commission; branches; 6-role team access; expenses, inventory; dashboard with period comparisons; P&L; CSV export; white-label branding.
+**Working and valuable:** appointments with phone lookup and check-in → POS; walk-in POS with quantities, discounts, loyalty, memberships/packages; calendar (day/week/month, drag-and-drop, working hours, blocked time); client profiles; loyalty; memberships & packages; staff, attendance, payroll with commission; branches; 6-role team access; expenses, inventory; dashboard with period comparisons; P&L; CSV export; white-label branding.
 
 ## 2. Critical issues found (all fixed in this release)
 
@@ -49,7 +49,7 @@ Next.js 16 / React 19 / Tailwind 4 app on Vercel with Supabase (Postgres + Auth 
 ### Next — product depth (highest customer value)
 1. ~~**Online booking page**~~ — **shipped 29 Nov 2026** (`/book/[slug]`, Settings → Online booking). Next for it: deposits / card-on-file, client self-reschedule and cancel links.
 2. ~~**Automated reminders**~~ — **email reminders + confirmation emails shipped 29 Nov 2026**. Next: SMS/WhatsApp (needs a provider such as Twilio or the WhatsApp Business API) and no-show follow-ups.
-3. **Calendar v2**: drag-and-drop to move/resize, month view, staff working hours & time off, blocked time, conflict indicators drawn on the grid, branch filter.
+3. ~~**Calendar v2**~~ — **shipped 29 Nov 2026**: day (staff columns) / week / month views, drag to move and resize, staff working hours, blocked time / time off, conflict outlines, location & staff filters, click-to-book. Next for it: recurring blocks, touch drag on tablets, resource/room columns.
 4. **Atomic checkout**: move POS completion into one Postgres function (sale + services + loyalty + membership redemption in a single transaction).
 5. **Role-level RLS**: enforce receptionist/cashier/staff permissions in the database, not only in the UI.
 6. **Retail products in POS** (inventory items sold at checkout), gift cards, tips.

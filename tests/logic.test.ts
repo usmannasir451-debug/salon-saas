@@ -6,6 +6,7 @@ import { stripQuotedReply, htmlToText } from '../lib/support'
 import { syncSubscription } from '../lib/billing/stripe'
 import { templatesFor } from '../lib/onboarding-templates'
 import { regionFor } from '../lib/region'
+import * as cal from '../lib/calendar'
 import { slugify, isValidSlug, addDays, weekdayOf, hoursFor, formatTime, buildIcs, bookingErrorMessage } from '../lib/booking'
 
 let passed = 0
@@ -136,6 +137,54 @@ async function main() {
   delete process.env.RESEND_API_KEY
   const ok = await cronGet(new Request('http://x/api/cron/reminders', { headers: { authorization: 'Bearer cron-secret-123' } }))
   await t('right secret passes auth (then reports email not configured, 503)', () => assert.equal(ok.status, 503))
+
+  console.log('calendar')
+  await t('toMin / toTime round-trip', () => { assert.equal(cal.toMin('09:45:00'), 585); assert.equal(cal.toTime(585), '09:45'); assert.equal(cal.toTime(2000), '23:59') })
+  await t('snap to 15 minutes', () => { assert.equal(cal.snap(607), 600); assert.equal(cal.snap(608), 615) })
+  await t('duration: override → services sum → main service → 30', () => {
+    assert.equal(cal.apptDuration({ duration_override: 75, services: { duration: 30 } }), 75)
+    assert.equal(cal.apptDuration({ appointment_services: [{ services: { duration: 60 } }, { services: { duration: 45 } }], services: { duration: 60 } }), 105)
+    assert.equal(cal.apptDuration({ appointment_services: [], services: { duration: 40 } }), 40)
+    assert.equal(cal.apptDuration({}), 30)
+  })
+  await t('lanes: non-overlapping share one lane', () => {
+    const l = cal.layoutLanes([{ id: 'a', start: 600, end: 660 }, { id: 'b', start: 660, end: 720 }])
+    assert.deepEqual(l.get('a'), { lane: 0, lanes: 1 }); assert.deepEqual(l.get('b'), { lane: 0, lanes: 1 })
+  })
+  await t('lanes: overlaps go side by side, chain shares width, lane reused', () => {
+    const l = cal.layoutLanes([{ id: 'a', start: 600, end: 720 }, { id: 'b', start: 630, end: 660 }, { id: 'c', start: 670, end: 700 }, { id: 'd', start: 800, end: 830 }])
+    assert.equal(l.get('a')!.lanes, 2); assert.equal(l.get('b')!.lane, 1); assert.equal(l.get('c')!.lane, 1); assert.deepEqual(l.get('d'), { lane: 0, lanes: 1 })
+  })
+  await t('overlappingIds flags double-bookings and time off', () => {
+    const ids = cal.overlappingIds([{ id: 'a', start: 600, end: 660 }, { id: 'b', start: 630, end: 690 }, { id: 'c', start: 700, end: 730 }, { id: 'e', start: 900, end: 930 }], [{ start: 720, end: 780 }])
+    assert.deepEqual([...ids].sort(), ['a', 'b', 'c'])
+  })
+  await t('gridRange rounds out to hours, default 9–18', () => {
+    assert.deepEqual(cal.gridRange([]), { start: 540, end: 1080 })
+    assert.deepEqual(cal.gridRange([{ start: 610, end: 1140 }, { start: 1150, end: 1200 }]), { start: 600, end: 1200 })
+  })
+  await t('outsideWindows shades before, between and after', () => {
+    assert.deepEqual(cal.outsideWindows({ start: 480, end: 1200 }, [{ start: 600, end: 780 }, { start: 840, end: 1140 }]),
+      [{ start: 480, end: 600 }, { start: 780, end: 840 }, { start: 1140, end: 1200 }])
+    assert.deepEqual(cal.outsideWindows({ start: 480, end: 600 }, []), [{ start: 480, end: 600 }])
+  })
+  await t('week start respects setting (Mon / Sun)', () => {
+    assert.equal(cal.weekStart('2026-12-03', 1), '2026-11-30'); assert.equal(cal.weekStart('2026-12-03', 0), '2026-11-29')
+    assert.equal(cal.isoAddDays('2026-12-31', 1), '2027-01-01')
+  })
+  await t('month view covers whole weeks', () => {
+    const d = cal.monthDays('2026-02-10', 1)
+    assert.equal(d[0], '2026-01-26'); assert.equal(d.length % 7, 0); assert.ok(d.includes('2026-02-28'))
+  })
+  await t('now in salon time zone', () => {
+    assert.deepEqual(cal.nowInZone('Asia/Karachi', new Date('2026-11-29T20:30:00Z')), { date: '2026-11-30', minutes: 90 })
+    assert.equal(cal.nowInZone('Not/AZone', new Date('2026-11-29T20:30:00Z')).date, '2026-11-29')
+  })
+  await t('WhatsApp only for international numbers', () => {
+    assert.equal(cal.whatsappLink('+92 300 1234567'), 'https://wa.me/923001234567')
+    assert.equal(cal.whatsappLink('0300 1234567'), null)
+    assert.equal(cal.whatsappLink(''), null)
+  })
 
   console.log(`\n${passed} passed`)
 }

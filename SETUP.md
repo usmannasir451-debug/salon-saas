@@ -135,3 +135,10 @@ select cron.schedule(
 Check it runs: `select * from cron.job_run_details order by start_time desc limit 5;` and see responses in `select * from net._http_response order by created desc limit 5;` (status 200 with `{"claimed":…,"sent":…}`).
 
 Salons control reminders in **Settings → Online booking & reminders** (on by default, 1 day before). Reminders go to any appointment whose client email is known — from the booking or the client’s profile — and never twice.
+
+## 8. Calendar upgrade (29 Nov 2026)
+
+1. **Database:** run `supabase/migrations/20261129c_calendar.sql` in the SQL Editor (copy all, Run). Until you do, the calendar shows a yellow notice.
+2. **Deploy:** push to GitHub as usual — nothing to add in Vercel.
+3. **Set up:** open **Calendar → Working hours** to give part-time team members their own schedule (everyone else follows your opening hours), and use **Block time** for lunch breaks, days off and holidays. Online booking will not offer those times.
+

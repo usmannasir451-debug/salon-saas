@@ -3,7 +3,7 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 export type Conflict = { id: string; client_name: string; appointment_time: string; duration_min: number }
 
 /**
- * Ask the database whether a staff member is already booked during a slot.
+ * Ask the database whether a staff member is already booked (or has blocked time / time off) during a slot.
  * Returns [] when free (or when the check can't run, so booking is never blocked by an outage).
  */
 export async function findConflicts(
@@ -31,5 +31,5 @@ export function conflictMessage(staffName: string | undefined, conflicts: Confli
     .slice(0, 3)
     .map((c) => `• ${c.client_name} at ${c.appointment_time.slice(0, 5)} (${c.duration_min} min)`)
     .join('\n')
-  return `${staffName ?? 'This staff member'} is already booked at this time:\n${list}\n\nBook anyway (double-book)?`
+  return `${staffName ?? 'This staff member'} already has something at this time:\n${list}\n\nBook anyway?`
 }

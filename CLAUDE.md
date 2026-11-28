@@ -522,3 +522,15 @@ Migration `20261129b_reminders.sql`: `profiles.reminders_enabled` (default true)
 - `/api/appointments/confirmed` emails the client when a pending appointment is confirmed (called from the appointments page Confirm action; RLS-scoped).
 - `sendEmail({ fromName })` sends as `"Salon Name" <EMAIL_FROM address>` with reply-to the salon's email.
 - Tests: 4 cron-auth unit tests in tests/logic.test.ts; DB suite (due/late/not-yet/too-soon/cancelled/profile-email/no-email/disabled/idempotent/concurrent) and an end-to-end run with simulated Resend incl. retry.
+
+## 15. CALENDAR v2 (29 Nov 2026)
+
+Migration `20261129c_calendar.sql`:
+- `appointments.duration_override` (5–720 min) — set by resizing on the calendar; cleared by the appointments page when services change. `appointment_duration_min()` = override → sum of appointment_services → main service → 30. `lib/calendar.ts#apptDuration` mirrors it.
+- `staff_hours(owner_id, staff_id, weekday, starts, ends)` unique (staff_id, weekday). A staff member with NO rows follows business_hours; with rows, a weekday without a row is a day off. Team reads; only the owner writes.
+- `blocked_times(owner_id, staff_id null=everyone, branch_id null=all locations, block_date, starts, ends, reason)`; all-day = 00:00–23:59. Any team member can manage (RLS checks staff/branch belong to the owner).
+- `appointment_conflicts()` now uses the duration function and returns time off as rows named "Time off: <reason>". `booking_slots()` (and therefore `booking_create`) respects staff hours and blocked times.
+- DB tests: /home/claude/dbtest/test_calendar.sql style (C1–C20: hours, day off, blocks, all-day, override, RLS cross-tenant).
+
+UI: `app/(dashboard)/calendar/page.tsx` + `components/calendar/` (types, dialogs). Day view = one column per staff (+ Unassigned), week = days with side-by-side lanes (`layoutLanes`), month = chips. Mouse/pen drag moves (day view can change staff; week view changes day) and bottom-edge drag resizes, snapped to 15 min, with conflict confirm, optimistic update, revert on error and an Undo toast. Touch = tap only. Completed/paid bookings can't be dragged. Empty-slot click → `/appointments?new=1&date=&time=&staff=&branch=`; "Edit details" → `/appointments?edit=<id>` (appointments page handles both, then clears the URL). Times/dates use the salon time zone (`nowInZone`) and ISO strings — never the browser's local date. Preferences (view, hide cancelled) in localStorage.
+

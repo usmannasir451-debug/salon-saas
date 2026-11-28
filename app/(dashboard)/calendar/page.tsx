@@ -1,294 +1,703 @@
 'use client'
 
-import { useEffect, useState, useMemo, useCallback } from 'react'
-import { format, addDays, subDays, startOfWeek, isSameDay } from 'date-fns'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { findConflicts, conflictMessage } from '@/lib/appointments'
 import { useUserContext } from '@/components/RoleContext'
-import { toast } from 'sonner'
-import { canEdit, canDelete } from '@/lib/roles'
-import type { AppointmentStatus, Service, StaffMember } from '@/lib/types'
+import { canCreate, canDelete, canEdit } from '@/lib/roles'
+import { formatTime } from '@/lib/booking'
 import {
-  ChevronLeft,
-  ChevronRight,
-  CalendarDays,
-  Loader2,
-  X,
-  Save,
-  Trash2,
-  Users,
-} from 'lucide-react'
+  DAY_MIN, SNAP_MIN, apptDuration, gridRange, isoAddDays, isoWeekday, layoutLanes, monthDays, nowInZone,
+  outsideWindows, overlappingIds, snap, toMin, toTime, weekStart,
+} from '@/lib/calendar'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Card } from '@/components/ui/card'
-import { Label } from '@/components/ui/label'
-import { Input } from '@/components/ui/input'
+import { ApptDetailDialog, BlockDetailDialog, BlockTimeDialog, WorkingHoursDialog } from '@/components/calendar/CalendarDialogs'
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  HATCH, STATUS_STYLE, serviceNames,
+  type BizHours, type BlockedTime, type CalAppt, type CalBranch, type CalStaff, type StaffHours,
+} from '@/components/calendar/types'
+import { Ban, ChevronLeft, ChevronRight, Clock3, Globe, Loader2, Plus, RefreshCw } from 'lucide-react'
 
-// ─── Constants ─────────────────────────────────────────────────────────────────
+// ─── Layout constants ────────────────────────────────────────────────────────
+const PX_PER_MIN = 1.6        // 96px per hour, 24px per 15 min
+const MIN_BLOCK_PX = 22
+const DRAG_THRESHOLD = 4
+type View = 'day' | 'week' | 'month'
 
-const GRID_START = 8   // 8am
-const GRID_END = 22    // 10pm
-const GRID_HOURS = GRID_END - GRID_START
-const PX_PER_MIN = 1.5 // pixels per minute
-
-const STATUS_COLORS: Record<string, { bg: string; border: string; text: string; badge: string }> = {
-  confirmed:  { bg: 'bg-green-50',  border: 'border-green-400',  text: 'text-green-800',  badge: 'bg-green-100 text-green-700 border-green-300' },
-  pending:    { bg: 'bg-yellow-50', border: 'border-yellow-400', text: 'text-yellow-800', badge: 'bg-yellow-100 text-yellow-700 border-yellow-300' },
-  completed:  { bg: 'bg-blue-50',   border: 'border-blue-400',   text: 'text-blue-800',   badge: 'bg-blue-100 text-blue-700 border-blue-300' },
-  cancelled:  { bg: 'bg-red-50',    border: 'border-red-400',    text: 'text-red-800',    badge: 'bg-red-100 text-red-700 border-red-300' },
-  no_show:    { bg: 'bg-gray-50',   border: 'border-gray-400',   text: 'text-gray-700',   badge: 'bg-gray-100 text-gray-600 border-gray-300' },
+type Column = {
+  key: string
+  title: string
+  subtitle?: string
+  date: string
+  staffId: string | null
+  droppable: boolean
+  windows: { start: number; end: number }[]
+  blocks: BlockedTime[]
+  appts: CalAppt[]
+  isToday: boolean
 }
 
-// ─── Types ─────────────────────────────────────────────────────────────────────
+type DragState = { id: string; mode: 'move' | 'resize'; col: string; start: number; dur: number }
 
-type ApptRow = {
-  id: string
-  client_name: string
-  client_phone?: string
-  appointment_date: string
-  appointment_time: string
-  status: AppointmentStatus
-  payment_status: 'unpaid' | 'paid'
-  discount_amount: number
-  notes?: string
-  services: Pick<Service, 'id' | 'name' | 'price' | 'duration'> | null
-  staff: Pick<StaffMember, 'id' | 'name'> | null
+const APPT_SELECT =
+  'id, client_name, client_phone, client_email, appointment_date, appointment_time, status, payment_status, notes, source, staff_id, branch_id, service_id, duration_override, services(id, name, price, duration), appointment_services(services(id, name, price, duration))'
+
+const selectCls = 'h-8 rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50'
+
+function readPref<T extends string>(key: string, allowed: readonly T[]): T | null {
+  try { const v = localStorage.getItem(key) as T | null; return v && allowed.includes(v) ? v : null } catch { return null }
 }
-
-// ─── Main Component ────────────────────────────────────────────────────────────
+function writePref(key: string, v: string) { try { localStorage.setItem(key, v) } catch { /* private mode */ } }
 
 export default function CalendarPage() {
-  const { role, ownerId, staffId } = useUserContext()
+  const router = useRouter()
+  const { role, ownerId, staffId: myStaffId, isOwner } = useUserContext()
+  const staffRole = role === 'staff' && !!myStaffId
+  const mayEdit = canEdit(role)
+  const mayCreate = canCreate(role)
+  const mayDelete = canDelete(role)
 
-  const [view, setView] = useState<'day' | 'week' | 'staff'>('week')
-  const [currentDate, setCurrentDate] = useState(new Date())
-  const [appointments, setAppointments] = useState<ApptRow[]>([])
-  const [staffList, setStaffList] = useState<Pick<StaffMember, 'id' | 'name'>[]>([])
-  const [services, setServices] = useState<Pick<Service, 'id' | 'name' | 'price' | 'duration'>[]>([])
-  const [staffFilter, setStaffFilter] = useState('all')
+  // settings
+  const [tz, setTz] = useState('UTC')
+  const [timeFormat, setTimeFormat] = useState<'12h' | '24h'>('12h')
+  const [weekStartsOn, setWeekStartsOn] = useState(1)
+  const [locale, setLocale] = useState('en-US')
+
+  // view state
+  const [view, setView] = useState<View>('week')
+  const [date, setDate] = useState(() => nowInZone('UTC').date)
+  const [branchFilter, setBranchFilter] = useState('')
+  const [staffFilter, setStaffFilter] = useState('')
+  const [hideCancelled, setHideCancelled] = useState(true)
+
+  // data
+  const [appts, setAppts] = useState<CalAppt[]>([])
+  const [staff, setStaff] = useState<CalStaff[]>([])
+  const [branches, setBranches] = useState<CalBranch[]>([])
+  const [bizHours, setBizHours] = useState<BizHours[]>([])
+  const [staffHours, setStaffHours] = useState<StaffHours[]>([])
+  const [blocks, setBlocks] = useState<BlockedTime[]>([])
   const [loading, setLoading] = useState(true)
-  const [selected, setSelected] = useState<ApptRow | null>(null)
-  const [saving, setSaving] = useState(false)
-  const [deleting, setDeleting] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
 
-  // Edit form state
-  const [editForm, setEditForm] = useState({
-    client_name: '',
-    client_phone: '',
-    appointment_date: '',
-    appointment_time: '',
-    status: 'pending' as AppointmentStatus,
-    service_id: '',
-    staff_id: '',
-    notes: '',
-  })
+  // dialogs
+  const [selected, setSelected] = useState<CalAppt | null>(null)
+  const [selectedBlock, setSelectedBlock] = useState<BlockedTime | null>(null)
+  const [blockDialog, setBlockDialog] = useState<{ date: string; staffId: string | null; start?: string; branchId?: string | null } | null>(null)
+  const [hoursOpen, setHoursOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
 
-  // Visible days for day/week view; staff view always uses currentDate
-  const days = useMemo(() => {
-    if (view === 'day' || view === 'staff') return [currentDate]
-    const weekStart = startOfWeek(currentDate, { weekStartsOn: 1 })
-    return Array.from({ length: 7 }, (_, i) => addDays(weekStart, i))
-  }, [view, currentDate])
+  // pointer interaction
+  const [drag, setDrag] = useState<DragState | null>(null)
+  const dragRef = useRef<(DragState & { startX: number; startY: number; origStart: number; origDur: number; origCol: string; moved: boolean }) | null>(null)
+  const suppressClick = useRef(false)
+  const [hover, setHover] = useState<{ col: string; min: number } | null>(null)
+  const scrollRef = useRef<HTMLDivElement>(null)
+  const [nowTick, setNowTick] = useState(0)
 
-  // Date range for query
-  const dateRange = useMemo(() => {
-    const first = days[0]
-    const last = days[days.length - 1]
-    return { from: format(first, 'yyyy-MM-dd'), to: format(last, 'yyyy-MM-dd') }
-  }, [days])
-
-  const loadData = useCallback(async () => {
-    setLoading(true)
+  // ── settings (once) ──
+  useEffect(() => {
+    if (!ownerId) return
     const supabase = createClient()
-    const [apptRes, staffRes, svcRes] = await Promise.all([
-      supabase
-        .from('appointments')
-        .select('id, client_name, client_phone, appointment_date, appointment_time, status, payment_status, discount_amount, notes, services(id, name, price, duration), staff(id, name)')
-        .eq('user_id', ownerId)
-        .gte('appointment_date', dateRange.from)
-        .lte('appointment_date', dateRange.to)
-        .order('appointment_time'),
-      supabase.from('staff').select('id, name').eq('user_id', ownerId).order('name'),
-      supabase.from('services').select('id, name, price, duration').eq('user_id', ownerId).order('name'),
-    ])
-    setAppointments((apptRes.data as unknown as ApptRow[]) ?? [])
-    setStaffList((staffRes.data ?? []) as Pick<StaffMember, 'id' | 'name'>[])
-    setServices((svcRes.data ?? []) as Pick<Service, 'id' | 'name' | 'price' | 'duration'>[])
-    setLoading(false)
-  }, [ownerId, dateRange])
+    supabase.from('profiles').select('salon_timezone, time_format, week_starts_on, locale').eq('id', ownerId).single()
+      .then(({ data }) => {
+        const zone = data?.salon_timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+        setTz(zone)
+        setTimeFormat(data?.time_format === '24h' ? '24h' : '12h')
+        setWeekStartsOn(typeof data?.week_starts_on === 'number' ? data.week_starts_on : 1)
+        setLocale(data?.locale || 'en-US')
+        setDate(nowInZone(zone).date)
+        const saved = readPref('sf.calendar.view', ['day', 'week', 'month'] as const)
+        setView(saved ?? (window.innerWidth < 768 ? 'day' : 'week'))
+        const hide = readPref('sf.calendar.hideCancelled', ['0', '1'] as const)
+        if (hide) setHideCancelled(hide === '1')
+        setSettingsLoaded(true)
+      })
+  }, [ownerId])
 
-  useEffect(() => { loadData() }, [loadData])
-
-  // Staff-filtered appointments (day/week views)
-  const filteredAppts = useMemo(() => {
-    let list = appointments
-    if (role === 'staff' && staffId) {
-      list = list.filter((a) => a.staff?.id === staffId)
-    } else if (staffFilter !== 'all') {
-      list = list.filter((a) => a.staff?.id === staffFilter)
+  // ── visible range ──
+  const range = useMemo(() => {
+    if (view === 'day') return { from: date, to: date, days: [date] }
+    if (view === 'week') {
+      const s = weekStart(date, weekStartsOn)
+      const days = Array.from({ length: 7 }, (_, i) => isoAddDays(s, i))
+      return { from: days[0], to: days[6], days }
     }
-    return list
-  }, [appointments, staffFilter, role, staffId])
+    const days = monthDays(date, weekStartsOn)
+    return { from: days[0], to: days[days.length - 1], days }
+  }, [view, date, weekStartsOn])
 
-  function getApptsByDay(day: Date) {
-    const dateStr = format(day, 'yyyy-MM-dd')
-    return filteredAppts.filter((a) => a.appointment_date === dateStr)
+  const loadData = useCallback(async (quiet = false) => {
+    if (!ownerId || !settingsLoaded) return
+    if (!quiet) setLoading(true)
+    const supabase = createClient()
+    let apptQ = supabase.from('appointments').select(APPT_SELECT)
+      .eq('user_id', ownerId).gte('appointment_date', range.from).lte('appointment_date', range.to)
+      .order('appointment_time')
+    if (staffRole) apptQ = apptQ.eq('staff_id', myStaffId!)
+    const [a, s, b, h, sh, bt] = await Promise.all([
+      apptQ,
+      supabase.from('staff').select('id, name, is_active').eq('user_id', ownerId).order('name'),
+      supabase.from('branches').select('id, name').eq('user_id', ownerId).order('name'),
+      supabase.from('business_hours').select('weekday, opens, closes, branch_id').eq('owner_id', ownerId),
+      supabase.from('staff_hours').select('staff_id, weekday, starts, ends').eq('owner_id', ownerId),
+      supabase.from('blocked_times').select('id, staff_id, branch_id, block_date, starts, ends, reason')
+        .eq('owner_id', ownerId).gte('block_date', range.from).lte('block_date', range.to),
+    ])
+    const err = a.error ?? bt.error ?? sh.error
+    if (err) {
+      setLoadError(/duration_override|blocked_times|staff_hours/.test(err.message)
+        ? 'The calendar update has not been installed in the database yet (run 20261129c_calendar.sql in Supabase).'
+        : err.message)
+    } else setLoadError(null)
+    setAppts((a.data as unknown as CalAppt[]) ?? [])
+    setStaff((s.data as CalStaff[]) ?? [])
+    setBranches((b.data as CalBranch[]) ?? [])
+    setBizHours((h.data as BizHours[]) ?? [])
+    setStaffHours((sh.data as StaffHours[]) ?? [])
+    setBlocks((bt.data as BlockedTime[]) ?? [])
+    setLoading(false)
+  }, [ownerId, settingsLoaded, range.from, range.to, staffRole, myStaffId])
+
+  useEffect(() => { void loadData() }, [loadData])
+
+  // refresh when the tab comes back into focus (e.g. new online bookings) and tick the "now" line
+  useEffect(() => {
+    const onVis = () => { if (document.visibilityState === 'visible' && !dragRef.current) void loadData(true) }
+    document.addEventListener('visibilitychange', onVis)
+    const t = setInterval(() => setNowTick((n) => n + 1), 60_000)
+    return () => { document.removeEventListener('visibilitychange', onVis); clearInterval(t) }
+  }, [loadData])
+
+  // ── derived ──
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const now = useMemo(() => nowInZone(tz), [tz, nowTick])
+  const staffName = useCallback((id: string | null) => staff.find((s) => s.id === id)?.name, [staff])
+  const branchName = useCallback((id: string | null) => (branches.length > 1 ? branches.find((b) => b.id === id)?.name : undefined), [branches])
+
+  const visibleAppts = useMemo(() => appts.filter((a) =>
+    (!hideCancelled || (a.status !== 'cancelled' && a.status !== 'no_show')) &&
+    (!branchFilter || !a.branch_id || a.branch_id === branchFilter) &&
+    (!staffFilter || view === 'day' || a.staff_id === staffFilter),
+  ), [appts, hideCancelled, branchFilter, staffFilter, view])
+
+  const visibleBlocks = useMemo(() => blocks.filter((b) => !branchFilter || !b.branch_id || b.branch_id === branchFilter), [blocks, branchFilter])
+
+  const businessWindows = useCallback((iso: string) => {
+    const wd = isoWeekday(iso)
+    const useBranch = !!branchFilter && bizHours.some((h) => h.branch_id === branchFilter)
+    return bizHours
+      .filter((h) => h.weekday === wd && (useBranch ? h.branch_id === branchFilter : h.branch_id === null))
+      .map((h) => ({ start: toMin(h.opens), end: toMin(h.closes) }))
+  }, [bizHours, branchFilter])
+
+  const staffWindows = useCallback((sid: string, iso: string) => {
+    const own = staffHours.filter((h) => h.staff_id === sid)
+    if (!own.length) return businessWindows(iso)
+    const wd = isoWeekday(iso)
+    return own.filter((h) => h.weekday === wd).map((h) => ({ start: toMin(h.starts), end: toMin(h.ends) }))
+  }, [staffHours, businessWindows])
+
+  const columns: Column[] = useMemo(() => {
+    if (view === 'month') return []
+    if (view === 'week') {
+      const sid = staffRole ? myStaffId! : staffFilter || null
+      return range.days.map((d) => ({
+        key: d,
+        title: new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(new Date(`${d}T00:00:00Z`)),
+        subtitle: String(Number(d.slice(8))),
+        date: d,
+        staffId: sid,
+        droppable: true,
+        windows: sid ? staffWindows(sid, d) : businessWindows(d),
+        blocks: visibleBlocks.filter((b) => b.block_date === d && (b.staff_id === null || (sid && b.staff_id === sid))),
+        appts: visibleAppts.filter((a) => a.appointment_date === d),
+        isToday: d === now.date,
+      }))
+    }
+    // day view: one column per team member
+    const dayAppts = visibleAppts.filter((a) => a.appointment_date === date)
+    const withAppts = new Set(dayAppts.map((a) => a.staff_id).filter(Boolean) as string[])
+    let people = staff.filter((s) => s.is_active !== false || withAppts.has(s.id))
+    if (staffRole) people = people.filter((s) => s.id === myStaffId)
+    else if (staffFilter) people = people.filter((s) => s.id === staffFilter)
+    const cols: Column[] = people.map((s) => ({
+      key: s.id,
+      title: s.name,
+      subtitle: s.is_active === false ? 'Inactive' : undefined,
+      date,
+      staffId: s.id,
+      droppable: s.is_active !== false,
+      windows: staffWindows(s.id, date),
+      blocks: visibleBlocks.filter((b) => b.block_date === date && (b.staff_id === null || b.staff_id === s.id)),
+      appts: dayAppts.filter((a) => a.staff_id === s.id),
+      isToday: date === now.date,
+    }))
+    const known = new Set(people.map((p) => p.id))
+    const orphans = dayAppts.filter((a) => !a.staff_id || (!known.has(a.staff_id) && !staffFilter && !staffRole))
+    if (orphans.length || !cols.length) {
+      cols.push({
+        key: 'unassigned', title: cols.length ? 'Unassigned' : 'Appointments', date, staffId: null, droppable: false,
+        windows: businessWindows(date), blocks: visibleBlocks.filter((b) => b.block_date === date && b.staff_id === null),
+        appts: cols.length ? orphans : dayAppts, isToday: date === now.date,
+      })
+    }
+    return cols
+  }, [view, range.days, staffRole, myStaffId, staffFilter, staffWindows, businessWindows, visibleBlocks, visibleAppts, now.date, date, staff, locale])
+
+  const grid = useMemo(() => {
+    const spans: { start: number; end: number }[] = []
+    for (const c of columns) {
+      spans.push(...c.windows)
+      for (const a of c.appts) { const s = toMin(a.appointment_time); spans.push({ start: s, end: s + apptDuration(a) }) }
+      for (const b of c.blocks) { const s = toMin(b.starts), e = toMin(b.ends); if (e - s < 20 * 60) spans.push({ start: s, end: e }) }
+    }
+    if (columns.some((c) => c.isToday)) spans.push({ start: now.minutes, end: now.minutes + 30 })
+    return gridRange(spans)
+  }, [columns, now.minutes])
+
+  // scroll to "now" (or opening time) when the view changes
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || loading) return
+    const target = columns.some((c) => c.isToday) ? now.minutes - 60 : grid.start
+    el.scrollTop = Math.max(0, (target - grid.start) * PX_PER_MIN)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, date, loading])
+
+  // ── navigation ──
+  function shift(dir: -1 | 1) {
+    if (view === 'day') setDate((d) => isoAddDays(d, dir))
+    else if (view === 'week') setDate((d) => isoAddDays(d, 7 * dir))
+    else setDate((d) => {
+      const [y, m] = d.split('-').map(Number)
+      const dt = new Date(Date.UTC(y, m - 1 + dir, 1))
+      return dt.toISOString().slice(0, 10)
+    })
+  }
+  function changeView(v: View) { setView(v); writePref('sf.calendar.view', v) }
+  const fmtDate = useCallback((iso: string, opts: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`)), [locale])
+  const dateLabel = useCallback((iso: string) => fmtDate(iso, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), [fmtDate])
+
+  const heading = view === 'day'
+    ? fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })
+    : view === 'week'
+      ? `${fmtDate(range.from, { day: 'numeric', month: 'short' })} – ${fmtDate(range.to, { day: 'numeric', month: 'short', year: 'numeric' })}`
+      : fmtDate(date, { month: 'long', year: 'numeric' })
+
+  // ── pointer: drag to move / resize ──
+  const colFor = (key: string) => columns.find((c) => c.key === key)
+
+  function minuteAt(e: { clientY: number }, el: HTMLElement) {
+    const rect = el.getBoundingClientRect()
+    return grid.start + (e.clientY - rect.top) / PX_PER_MIN
   }
 
-  function getApptsByStaff(sId: string) {
-    const dateStr = format(currentDate, 'yyyy-MM-dd')
-    return appointments.filter((a) => a.appointment_date === dateStr && a.staff?.id === sId)
+  function onApptPointerDown(e: React.PointerEvent, a: CalAppt, col: Column, mode: 'move' | 'resize') {
+    if (e.button !== 0 || e.pointerType === 'touch' || !mayEdit) return
+    if (a.status === 'completed' || a.payment_status === 'paid') return
+    if (mode === 'move' && !col.droppable) return
+    e.stopPropagation()
+    const start = toMin(a.appointment_time)
+    const dur = apptDuration(a)
+    dragRef.current = { id: a.id, mode, col: col.key, start, dur, startX: e.clientX, startY: e.clientY, origStart: start, origDur: dur, origCol: col.key, moved: false }
+    window.addEventListener('pointermove', onWindowMove)
+    window.addEventListener('pointerup', onWindowUp, { once: true })
+    window.addEventListener('pointercancel', onWindowCancel, { once: true })
   }
 
-  function getUnassignedAppts() {
-    const dateStr = format(currentDate, 'yyyy-MM-dd')
-    return appointments.filter((a) => a.appointment_date === dateStr && !a.staff)
+  function onWindowMove(ev: PointerEvent) {
+    const d = dragRef.current
+    if (!d) return
+    const dx = ev.clientX - d.startX, dy = ev.clientY - d.startY
+    if (!d.moved && Math.abs(dx) < DRAG_THRESHOLD && Math.abs(dy) < DRAG_THRESHOLD) return
+    d.moved = true
+    setHover(null)
+    const delta = snap(dy / PX_PER_MIN)
+    if (d.mode === 'move') {
+      d.start = Math.max(0, Math.min(DAY_MIN - d.dur, d.origStart + delta))
+      const el = (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)?.closest<HTMLElement>('[data-col]')
+      if (el?.dataset.drop === '1' && el.dataset.col) d.col = el.dataset.col
+    } else {
+      d.dur = Math.max(SNAP_MIN, Math.min(DAY_MIN - d.origStart, snap(d.origDur + dy / PX_PER_MIN)))
+    }
+    setDrag({ id: d.id, mode: d.mode, col: d.col, start: d.start, dur: d.dur })
   }
 
-  function timeToMinutes(time: string) {
-    const [h, m] = time.split(':').map(Number)
-    return h * 60 + m
+  function cleanupDrag() {
+    window.removeEventListener('pointermove', onWindowMove)
+    window.removeEventListener('pointerup', onWindowUp)
+    window.removeEventListener('pointercancel', onWindowCancel)
+  }
+  function onWindowCancel() { cleanupDrag(); dragRef.current = null; setDrag(null) }
+
+  function onWindowUp() {
+    cleanupDrag()
+    const d = dragRef.current
+    dragRef.current = null
+    if (!d || !d.moved) { setDrag(null); return }
+    suppressClick.current = true
+    setTimeout(() => { suppressClick.current = false }, 0)
+    void commitDrag(d)
   }
 
-  function navigate(dir: -1 | 1) {
-    if (view === 'week') setCurrentDate((d) => (dir === 1 ? addDays(d, 7) : subDays(d, 7)))
-    else setCurrentDate((d) => (dir === 1 ? addDays(d, 1) : subDays(d, 1)))
-  }
+  async function commitDrag(d: DragState & { origStart: number; origDur: number; origCol: string }) {
+    const a = appts.find((x) => x.id === d.id)
+    const target = colFor(d.col)
+    if (!a || !target) { setDrag(null); return }
+    const before = { ...a }
+    let patch: Partial<CalAppt>
+    if (d.mode === 'resize') {
+      if (d.dur === d.origDur) { setDrag(null); return }
+      patch = { duration_override: d.dur }
+    } else {
+      if (d.start === d.origStart && d.col === d.origCol) { setDrag(null); return }
+      patch = {
+        appointment_time: `${toTime(d.start)}:00`,
+        appointment_date: target.date,
+        ...(view === 'day' ? { staff_id: target.staffId } : {}),
+      }
+    }
+    const next = { ...a, ...patch }
+    const supabase = createClient()
 
-  function openAppt(appt: ApptRow) {
-    setSelected(appt)
-    setEditForm({
-      client_name: appt.client_name,
-      client_phone: appt.client_phone ?? '',
-      appointment_date: appt.appointment_date,
-      appointment_time: appt.appointment_time.slice(0, 5),
-      status: appt.status,
-      service_id: appt.services?.id ?? '',
-      staff_id: appt.staff?.id ?? '',
-      notes: appt.notes ?? '',
+    if (next.staff_id && a.status !== 'cancelled' && a.status !== 'no_show') {
+      const conflicts = await findConflicts(supabase, {
+        staffId: next.staff_id, date: next.appointment_date, time: next.appointment_time.slice(0, 5),
+        durationMin: d.mode === 'resize' ? d.dur : apptDuration(next), excludeId: a.id,
+      })
+      if (conflicts.length && !window.confirm(conflictMessage(staffName(next.staff_id), conflicts))) { setDrag(null); return }
+    }
+
+    setAppts((list) => list.map((x) => (x.id === a.id ? next : x)))
+    setDrag(null)
+    const { error } = await supabase.from('appointments').update(patch).eq('id', a.id)
+    if (error) {
+      setAppts((list) => list.map((x) => (x.id === a.id ? before : x)))
+      toast.error(`Couldn't save: ${error.message}`)
+      return
+    }
+    const undoPatch: Partial<CalAppt> = d.mode === 'resize'
+      ? { duration_override: before.duration_override }
+      : { appointment_time: before.appointment_time, appointment_date: before.appointment_date, staff_id: before.staff_id }
+    const msg = d.mode === 'resize'
+      ? `${a.client_name}: now ${d.dur} min`
+      : `${a.client_name} moved to ${fmtDate(next.appointment_date, { weekday: 'short' })} ${formatTime(toTime(d.start), timeFormat)}${view === 'day' && next.staff_id !== before.staff_id ? ` with ${staffName(next.staff_id) ?? 'staff'}` : ''}`
+    toast.success(msg, {
+      action: {
+        label: 'Undo',
+        onClick: async () => {
+          const { error: e2 } = await createClient().from('appointments').update(undoPatch).eq('id', a.id)
+          if (e2) { toast.error(e2.message); return }
+          setAppts((list) => list.map((x) => (x.id === a.id ? { ...x, ...undoPatch } : x)))
+        },
+      },
     })
   }
 
-  async function handleSave() {
+  // ── empty slot: hover + click to book ──
+  function onColumnMove(e: React.PointerEvent<HTMLDivElement>, col: Column) {
+    if (dragRef.current || e.pointerType === 'touch' || !mayCreate) return
+    const m = Math.floor(minuteAt(e, e.currentTarget) / SNAP_MIN) * SNAP_MIN
+    if (!hover || hover.col !== col.key || hover.min !== m) setHover({ col: col.key, min: m })
+  }
+  function onColumnClick(e: React.MouseEvent<HTMLDivElement>, col: Column) {
+    if (suppressClick.current || !mayCreate) return
+    const m = Math.floor(minuteAt(e, e.currentTarget) / SNAP_MIN) * SNAP_MIN
+    const q = new URLSearchParams({ new: '1', date: col.date, time: toTime(m) })
+    const sid = col.staffId ?? (staffRole ? myStaffId : null)
+    if (sid) q.set('staff', sid)
+    if (branchFilter) q.set('branch', branchFilter)
+    router.push(`/appointments?${q.toString()}`)
+  }
+
+  // ── detail actions ──
+  async function setStatus(status: 'confirmed' | 'cancelled' | 'no_show' | 'pending') {
     if (!selected) return
-    setSaving(true)
-    const supabase = createClient()
-    if (editForm.staff_id && !['cancelled', 'no_show'].includes(editForm.status)) {
-      const durationMin = services.find((s) => s.id === editForm.service_id)?.duration ?? selected.services?.duration ?? 30
-      const conflicts = await findConflicts(supabase, {
-        staffId: editForm.staff_id, date: editForm.appointment_date, time: editForm.appointment_time, durationMin, excludeId: selected.id,
-      })
-      if (conflicts.length && !window.confirm(conflictMessage(staffList.find((s) => s.id === editForm.staff_id)?.name, conflicts))) {
-        setSaving(false)
-        return
-      }
+    setBusy(true)
+    const { error } = await createClient().from('appointments').update({ status }).eq('id', selected.id)
+    setBusy(false)
+    if (error) { toast.error(error.message); return }
+    setAppts((list) => list.map((x) => (x.id === selected.id ? { ...x, status } : x)))
+    toast.success(status === 'confirmed' ? 'Confirmed' : status === 'cancelled' ? 'Cancelled' : status === 'no_show' ? 'Marked as no-show' : 'Restored')
+    if (status === 'confirmed') {
+      fetch('/api/appointments/confirmed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: selected.id }) })
+        .then((r) => r.json()).then((r) => { if (r?.emailed) toast.message('Confirmation emailed to the client') }).catch(() => {})
     }
-    const { error } = await supabase
-      .from('appointments')
-      .update({
-        client_name: editForm.client_name,
-        client_phone: editForm.client_phone || null,
-        appointment_date: editForm.appointment_date,
-        appointment_time: editForm.appointment_time,
-        status: editForm.status,
-        service_id: editForm.service_id || null,
-        staff_id: editForm.staff_id || null,
-        notes: editForm.notes || null,
-      })
-      .eq('id', selected.id)
-
-    if (error) {
-      toast.error(error.message)
-    } else {
-      toast.success('Appointment updated')
-      setSelected(null)
-      await loadData()
-    }
-    setSaving(false)
+    setSelected(null)
   }
 
-  async function handleDelete() {
-    if (!selected || !confirm('Delete this appointment?')) return
-    setDeleting(true)
+  function checkIn() {
+    if (!selected) return
+    const svcIds = (selected.appointment_services ?? []).map((x) => x.services?.id).filter(Boolean) as string[]
+    const prefill = {
+      client_name: selected.client_name,
+      client_phone: selected.client_phone ?? '',
+      staff_id: selected.staff_id ?? '',
+      branch_id: selected.branch_id ?? '',
+      service_ids: svcIds.length ? svcIds : selected.service_id ? [selected.service_id] : [],
+      appointment_id: selected.id,
+    }
+    try { localStorage.setItem('walkin_prefill', JSON.stringify(prefill)) } catch { /* ignore */ }
+    router.push('/walkin')
+  }
+
+  async function removeAppt() {
+    if (!selected || !window.confirm(`Delete ${selected.client_name}'s appointment? This can't be undone.`)) return
+    setBusy(true)
     const supabase = createClient()
+    await supabase.from('appointment_services').delete().eq('appointment_id', selected.id)
     const { error } = await supabase.from('appointments').delete().eq('id', selected.id)
-    if (error) {
-      toast.error(error.message)
-    } else {
-      toast.success('Appointment deleted')
-      setSelected(null)
-      await loadData()
-    }
-    setDeleting(false)
+    setBusy(false)
+    if (error) { toast.error(error.message); return }
+    void supabase.from('audit_log').insert({
+      user_id: ownerId, actor_role: role, action: 'delete_appointment', entity_type: 'appointment', entity_id: selected.id,
+      details: { client: selected.client_name, source: 'calendar' },
+    })
+    setAppts((list) => list.filter((x) => x.id !== selected.id))
+    toast.success('Appointment deleted')
+    setSelected(null)
   }
 
-  const gridHeight = GRID_HOURS * 60 * PX_PER_MIN
+  // ── render helpers ──
+  const gridHeight = (grid.end - grid.start) * PX_PER_MIN
+  const hours: number[] = []
+  for (let m = grid.start; m < grid.end; m += 60) hours.push(m)
+  const y = (min: number) => (min - grid.start) * PX_PER_MIN
 
-  const headerLabel =
-    view === 'week'
-      ? `${format(days[0], 'MMM d')} – ${format(days[days.length - 1], 'MMM d, yyyy')}`
-      : format(currentDate, 'EEEE, MMMM d, yyyy')
+  function renderColumn(col: Column) {
+    // apply drag preview
+    const items = col.appts.filter((a) => !(drag && drag.id === a.id && drag.mode === 'move' && drag.col !== col.key))
+    const dragged = drag && drag.mode === 'move' && drag.col === col.key && !col.appts.some((a) => a.id === drag.id)
+      ? appts.find((a) => a.id === drag.id) : undefined
+    const all = dragged ? [...items, dragged] : items
+    const span = (a: CalAppt) => {
+      if (drag && drag.id === a.id) return { start: drag.start, end: drag.start + drag.dur }
+      const s = toMin(a.appointment_time)
+      return { start: s, end: s + apptDuration(a) }
+    }
+    const active = all.filter((a) => a.status !== 'cancelled' && a.status !== 'no_show')
+    const spans = all.map((a) => ({ id: a.id, ...span(a) }))
+    const lanes = layoutLanes(spans)
 
-  // ── Appointment block renderer (shared) ────────────────────────────────────
-  function renderApptBlock(appt: ApptRow, showStaffName = true) {
-    const startMin = timeToMinutes(appt.appointment_time)
-    const duration = appt.services?.duration ?? 30
-    const top = (startMin - GRID_START * 60) * PX_PER_MIN
-    const height = Math.max(duration * PX_PER_MIN, 28)
-    const c = STATUS_COLORS[appt.status] ?? STATUS_COLORS.pending
-
-    if (startMin < GRID_START * 60 || startMin >= GRID_END * 60) return null
+    // conflicts: same person overlapping, or overlapping their time off
+    const conflictIds = new Set<string>()
+    const byStaff = new Map<string, CalAppt[]>()
+    for (const a of active) if (a.staff_id) byStaff.set(a.staff_id, [...(byStaff.get(a.staff_id) ?? []), a])
+    for (const [sid, list] of byStaff) {
+      const offs = visibleBlocks
+        .filter((b) => b.block_date === col.date && (b.staff_id === null || b.staff_id === sid))
+        .map((b) => ({ start: toMin(b.starts), end: toMin(b.ends) }))
+      overlappingIds(list.map((a) => ({ id: a.id, ...span(a) })), offs).forEach((id) => conflictIds.add(id))
+    }
 
     return (
-      <button
-        key={appt.id}
-        onClick={() => openAppt(appt)}
-        className={`absolute inset-x-0.5 rounded-md border-l-2 ${c.bg} ${c.border} ${c.text} px-1.5 py-1 text-left overflow-hidden hover:brightness-95 transition-all shadow-sm`}
-        style={{ top, height }}
+      <div
+        key={col.key}
+        data-col={col.key}
+        data-drop={col.droppable ? '1' : '0'}
+        className={`relative border-l border-border/70 ${mayCreate ? 'cursor-pointer' : ''} ${col.isToday && view === 'week' ? 'bg-primary/[0.025]' : ''}`}
+        style={{ height: gridHeight }}
+        onPointerMove={(e) => onColumnMove(e, col)}
+        onPointerLeave={() => setHover(null)}
+        onClick={(e) => onColumnClick(e, col)}
       >
-        <p className="text-[10px] font-bold leading-tight truncate">{appt.client_name}</p>
-        {height > 30 && (
-          <p className="text-[9px] leading-tight truncate opacity-80">{appt.services?.name}</p>
+        {/* closed / not working */}
+        {outsideWindows(grid, col.windows).map((o, i) => (
+          <div key={`o${i}`} className="pointer-events-none absolute inset-x-0 bg-muted/70" style={{ top: y(o.start), height: (o.end - o.start) * PX_PER_MIN }} />
+        ))}
+        {/* hour + half-hour lines */}
+        {hours.map((m) => (
+          <div key={m} className="pointer-events-none absolute inset-x-0" style={{ top: y(m) }}>
+            <div className="border-t border-border/70" />
+            <div className="border-t border-dashed border-border/40" style={{ marginTop: 30 * PX_PER_MIN - 1 }} />
+          </div>
+        ))}
+        {/* blocked time */}
+        {col.blocks.map((b) => {
+          const s = Math.max(grid.start, toMin(b.starts)), e = Math.min(grid.end, Math.max(toMin(b.ends), toMin(b.starts) + 5))
+          if (e <= s) return null
+          return (
+            <button
+              key={b.id} type="button"
+              onClick={(ev) => { ev.stopPropagation(); setSelectedBlock(b) }}
+              onPointerMove={(ev) => { ev.stopPropagation(); if (hover) setHover(null) }}
+              className="absolute inset-x-0.5 z-[1] overflow-hidden rounded-md border border-slate-300/70 px-1.5 py-1 text-left text-[11px] font-medium text-slate-600"
+              style={{ top: y(s), height: (e - s) * PX_PER_MIN, backgroundImage: HATCH }}
+              title={b.reason ?? 'Blocked'}
+            >
+              <span className="inline-flex items-center gap-1"><Ban className="size-3" />{b.reason || 'Blocked'}</span>
+              {view === 'week' && b.staff_id && <span className="block truncate font-normal">{staffName(b.staff_id)}</span>}
+            </button>
+          )
+        })}
+        {/* hover ghost */}
+        {hover && hover.col === col.key && !drag && (
+          <div className="pointer-events-none absolute inset-x-1 z-[2] flex items-center gap-1 rounded-md border border-dashed border-primary/50 bg-primary/5 px-1.5 text-[11px] font-medium text-primary"
+               style={{ top: y(hover.min), height: SNAP_MIN * PX_PER_MIN }}>
+            <Plus className="size-3" /> {formatTime(toTime(hover.min), timeFormat)}
+          </div>
         )}
-        {height > 44 && showStaffName && appt.staff?.name && (
-          <p className="text-[9px] leading-tight truncate opacity-70">{appt.staff.name}</p>
+        {/* appointments */}
+        {all.map((a) => {
+          const sp = span(a)
+          const ln = lanes.get(a.id) ?? { lane: 0, lanes: 1 }
+          const st = STATUS_STYLE[a.status] ?? STATUS_STYLE.pending
+          const faded = a.status === 'cancelled' || a.status === 'no_show'
+          const isDragging = drag?.id === a.id
+          const locked = a.status === 'completed' || a.payment_status === 'paid'
+          const h = Math.max(MIN_BLOCK_PX, (sp.end - sp.start) * PX_PER_MIN - 2)
+          const names = serviceNames(a)
+          const conflict = conflictIds.has(a.id)
+          return (
+            <div
+              key={a.id}
+              role="button"
+              tabIndex={0}
+              data-appt={a.id}
+              onPointerDown={(e) => onApptPointerDown(e, a, col, 'move')}
+              onPointerMove={(e) => { e.stopPropagation(); if (hover) setHover(null) }}
+              onClick={(e) => { e.stopPropagation(); if (!suppressClick.current) setSelected(a) }}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelected(a) } }}
+              className={`group absolute z-[3] select-none overflow-hidden rounded-md border border-l-[3px] px-1.5 py-1 text-left shadow-[0_1px_2px_rgba(16,24,40,.06)] outline-none transition-shadow focus-visible:ring-2 focus-visible:ring-primary
+                ${st.card} ${faded ? 'opacity-60' : ''} ${conflict ? 'ring-2 ring-red-500' : ''}
+                ${isDragging ? 'pointer-events-none z-20 opacity-90 shadow-lg ring-2 ring-primary' : 'hover:shadow-md'}
+                ${mayEdit && !locked && col.droppable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
+              style={{
+                top: y(sp.start) + 1, height: h,
+                left: `calc(${(ln.lane / ln.lanes) * 100}% + 2px)`,
+                width: `calc(${100 / ln.lanes}% - 4px)`,
+              }}
+              title={`${a.client_name} · ${formatTime(toTime(sp.start), timeFormat)}–${formatTime(toTime(sp.end), timeFormat)}${names.length ? ` · ${names.join(', ')}` : ''}${conflict ? ' · overlaps another booking or time off' : ''}`}
+            >
+              <div className="flex items-center gap-1 text-[11px] font-semibold leading-tight">
+                <span className={`truncate ${faded ? 'line-through' : ''}`}>{a.client_name}</span>
+                {a.source === 'online' && <Globe className="size-3 shrink-0 opacity-70" aria-label="Booked online" />}
+              </div>
+              {h > 30 && (
+                <div className="truncate text-[10.5px] leading-tight opacity-80">
+                  {formatTime(toTime(sp.start), timeFormat)}{isDragging ? ` – ${formatTime(toTime(sp.end), timeFormat)}` : ''}
+                  {names.length ? ` · ${names.join(', ')}` : ''}
+                </div>
+              )}
+              {h > 48 && view === 'week' && a.staff_id && !staffFilter && (
+                <div className="truncate text-[10.5px] leading-tight opacity-70">{staffName(a.staff_id)}</div>
+              )}
+              {mayEdit && !locked && !faded && (
+                <div
+                  onPointerDown={(e) => onApptPointerDown(e, a, col, 'resize')}
+                  className="absolute inset-x-0 bottom-0 h-2 cursor-ns-resize opacity-0 group-hover:opacity-100"
+                  aria-hidden
+                >
+                  <div className="mx-auto mt-0.5 h-1 w-6 rounded-full bg-current opacity-30" />
+                </div>
+              )}
+            </div>
+          )
+        })}
+        {/* now line */}
+        {col.isToday && now.minutes >= grid.start && now.minutes <= grid.end && (
+          <div className="pointer-events-none absolute inset-x-0 z-[4]" style={{ top: y(now.minutes) }}>
+            <div className="relative border-t-2 border-red-500">
+              <span className="absolute -left-1 -top-[5px] size-2 rounded-full bg-red-500" />
+            </div>
+          </div>
         )}
-      </button>
+      </div>
     )
   }
 
-  // ── Time column (shared) ────────────────────────────────────────────────────
-  function TimeColumn() {
+  function renderTimeGrid() {
+    const minCol = view === 'day' ? 150 : 110
+    const template = `56px repeat(${columns.length}, minmax(${minCol}px, 1fr))`
     return (
-      <div className="flex-shrink-0 w-14 border-r border-gray-100 bg-gray-50">
-        <div className="h-10 border-b border-gray-100" />
-        <div className="relative" style={{ height: gridHeight }}>
-          {Array.from({ length: GRID_HOURS }, (_, i) => {
-            const hour = GRID_START + i
-            return (
-              <div
-                key={hour}
-                className="absolute w-full flex items-start pl-1 pr-1"
-                style={{ top: i * 60 * PX_PER_MIN }}
+      <div ref={scrollRef} className="relative overflow-auto rounded-xl border bg-background" style={{ maxHeight: 'calc(100dvh - 210px)', minHeight: 420 }}>
+        <div style={{ minWidth: 56 + columns.length * minCol }}>
+          {/* header */}
+          <div className="sticky top-0 z-10 grid border-b bg-background/95 backdrop-blur" style={{ gridTemplateColumns: template }}>
+            <div className="sticky left-0 z-10 bg-background/95" />
+            {columns.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                onClick={() => { if (view === 'week') { setDate(c.date); changeView('day') } }}
+                className={`flex min-w-0 flex-col items-center justify-center border-l px-2 py-2 text-center ${view === 'week' ? 'hover:bg-muted/60' : 'cursor-default'}`}
               >
-                <span className="text-[10px] text-gray-400 -mt-1.5 leading-none">
-                  {hour === 12 ? '12pm' : hour > 12 ? `${hour - 12}pm` : `${hour}am`}
-                </span>
-              </div>
+                {view === 'week' ? (
+                  <>
+                    <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{c.title}</span>
+                    <span className={`mt-0.5 grid size-7 place-items-center rounded-full text-sm font-semibold ${c.isToday ? 'bg-primary text-primary-foreground' : ''}`}>{c.subtitle}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="flex max-w-full items-center gap-1.5">
+                      {c.staffId && <span className="grid size-6 shrink-0 place-items-center rounded-full bg-primary/10 text-[10px] font-semibold text-primary">{initials(c.title)}</span>}
+                      <span className="truncate text-sm font-semibold">{c.title}</span>
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {c.subtitle ?? (c.windows.length ? c.windows.map((w) => `${formatTime(toTime(w.start), timeFormat)}–${formatTime(toTime(w.end), timeFormat)}`).join(', ') : 'Not working')}
+                    </span>
+                  </>
+                )}
+              </button>
+            ))}
+          </div>
+          {/* body */}
+          <div className="grid" style={{ gridTemplateColumns: template }}>
+            <div className="sticky left-0 z-[5] bg-background" style={{ height: gridHeight }}>
+              {hours.map((m) => (
+                <div key={m} className="absolute right-2 -translate-y-1/2 text-[11px] tabular-nums text-muted-foreground" style={{ top: y(m) }}>
+                  {m === grid.start ? '' : formatTime(toTime(m), timeFormat).replace(':00', '')}
+                </div>
+              ))}
+            </div>
+            {columns.map(renderColumn)}
+          </div>
+        </div>
+      </div>
+    )
+  }
+
+  function renderMonth() {
+    const order = Array.from({ length: 7 }, (_, i) => (weekStartsOn + i) % 7)
+    const month = date.slice(0, 7)
+    return (
+      <div className="overflow-hidden rounded-xl border bg-background">
+        <div className="grid grid-cols-7 border-b bg-muted/40">
+          {order.map((d) => (
+            <div key={d} className="px-2 py-2 text-center text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+              {new Intl.DateTimeFormat(locale, { weekday: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2023, 0, 1 + d)))}
+            </div>
+          ))}
+        </div>
+        <div className="grid grid-cols-7">
+          {range.days.map((d, i) => {
+            const list = visibleAppts.filter((a) => a.appointment_date === d).sort((a, b) => a.appointment_time.localeCompare(b.appointment_time))
+            const closedAll = visibleBlocks.find((b) => b.block_date === d && b.staff_id === null && toMin(b.ends) - toMin(b.starts) >= 20 * 60)
+            const off = d.slice(0, 7) !== month
+            const isToday = d === now.date
+            return (
+              <button
+                key={d}
+                type="button"
+                onClick={() => { setDate(d); changeView('day') }}
+                className={`flex min-h-[92px] min-w-0 flex-col gap-0.5 border-b p-1.5 text-left hover:bg-muted/50 sm:min-h-[112px] ${i % 7 ? 'border-l' : ''} ${off ? 'bg-muted/30 text-muted-foreground' : ''}`}
+              >
+                <span className={`mb-0.5 grid size-6 place-items-center rounded-full text-xs font-semibold ${isToday ? 'bg-primary text-primary-foreground' : ''}`}>{Number(d.slice(8))}</span>
+                {closedAll && <span className="truncate rounded px-1 text-[10.5px] text-slate-600" style={{ backgroundImage: HATCH }}>{closedAll.reason || 'Closed'}</span>}
+                {list.slice(0, 3).map((a) => (
+                  <span key={a.id} className={`flex min-w-0 items-center gap-1 truncate text-[11px] ${a.status === 'cancelled' || a.status === 'no_show' ? 'line-through opacity-60' : ''}`}>
+                    <span className={`size-1.5 shrink-0 rounded-full ${(STATUS_STYLE[a.status] ?? STATUS_STYLE.pending).dot}`} />
+                    <span className="hidden tabular-nums text-muted-foreground sm:inline">{formatTime(a.appointment_time.slice(0, 5), timeFormat).replace(/:00(?= |$)/, '')}</span>
+                    <span className="truncate">{a.client_name}</span>
+                  </span>
+                ))}
+                {list.length > 3 && <span className="text-[11px] font-medium text-primary">+{list.length - 3} more</span>}
+              </button>
             )
           })}
         </div>
@@ -296,354 +705,133 @@ export default function CalendarPage() {
     )
   }
 
+  const activeStaff = staff.filter((s) => s.is_active !== false)
+  const counts = useMemo(() => {
+    const live = visibleAppts.filter((a) => a.status !== 'cancelled' && a.status !== 'no_show' && (view !== 'day' || a.appointment_date === date))
+    return { total: live.length, pending: live.filter((a) => a.status === 'pending').length }
+  }, [visibleAppts, view, date])
+
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-full mx-auto">
-      {/* ── Header ── */}
-      <div className="flex items-center justify-between mb-4 flex-wrap gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <CalendarDays className="w-6 h-6 text-primary" />
-            Calendar
-          </h1>
-          <p className="text-sm text-gray-500 mt-0.5">{headerLabel}</p>
+    <div className="mx-auto max-w-[1600px] p-3 sm:p-5 lg:p-6">
+      {/* toolbar */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="mr-auto flex min-w-0 items-center gap-1.5">
+          <Button variant="outline" size="sm" onClick={() => setDate(now.date)}>Today</Button>
+          <Button variant="ghost" size="icon-sm" onClick={() => shift(-1)} aria-label="Previous"><ChevronLeft /></Button>
+          <Button variant="ghost" size="icon-sm" onClick={() => shift(1)} aria-label="Next"><ChevronRight /></Button>
+          <h1 className="ml-1 truncate text-base font-semibold sm:text-lg">{heading}</h1>
+          {loading && <Loader2 className="size-4 animate-spin text-muted-foreground" />}
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          {/* Staff filter — day/week views only */}
-          {view !== 'staff' && role !== 'staff' && staffList.length > 0 && (
-            <select
-              value={staffFilter}
-              onChange={(e) => setStaffFilter(e.target.value)}
-              className="h-9 rounded-lg border border-gray-200 bg-white px-3 text-sm text-gray-600 focus:outline-none focus:ring-2 focus:ring-primary/30"
-            >
-              <option value="all">All Staff</option>
-              {staffList.map((s) => (
-                <option key={s.id} value={s.id}>{s.name}</option>
-              ))}
-            </select>
+        <div className="flex rounded-lg bg-muted p-0.5 text-sm" role="tablist" aria-label="Calendar view">
+          {(['day', 'week', 'month'] as const).map((v) => (
+            <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => changeView(v)}
+              className={`rounded-md px-3 py-1 capitalize ${view === v ? 'bg-background font-medium shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{v}</button>
+          ))}
+        </div>
+      </div>
+
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        {branches.length > 1 && (
+          <select className={selectCls} value={branchFilter} onChange={(e) => setBranchFilter(e.target.value)} aria-label="Location">
+            <option value="">All locations</option>
+            {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+          </select>
+        )}
+        {!staffRole && activeStaff.length > 0 && (
+          <select className={selectCls} value={staffFilter} onChange={(e) => setStaffFilter(e.target.value)} aria-label="Team member">
+            <option value="">{view === 'day' ? 'Whole team' : 'All team'}</option>
+            {activeStaff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+          </select>
+        )}
+        <label className="flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-sm">
+          <input type="checkbox" className="size-3.5 accent-[var(--primary)]" checked={hideCancelled}
+                 onChange={(e) => { setHideCancelled(e.target.checked); writePref('sf.calendar.hideCancelled', e.target.checked ? '1' : '0') }} />
+          Hide cancelled
+        </label>
+        <span className="hidden text-[13px] text-muted-foreground md:inline">
+          {counts.total} booking{counts.total === 1 ? '' : 's'}{counts.pending ? ` · ${counts.pending} to confirm` : ''}
+        </span>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Button variant="ghost" size="icon-sm" onClick={() => void loadData()} aria-label="Refresh"><RefreshCw /></Button>
+          {isOwner && (
+            <Button variant="outline" size="sm" onClick={() => setHoursOpen(true)} className="gap-1.5" aria-label="Working hours"><Clock3 className="size-3.5" /><span className="hidden sm:inline">Working hours</span></Button>
           )}
-
-          {/* View toggle */}
-          <div className="flex rounded-lg border border-gray-200 overflow-hidden bg-white">
-            {(['day', 'week', 'staff'] as const).map((v) => (
-              <button
-                key={v}
-                onClick={() => setView(v)}
-                className={`px-4 py-1.5 text-sm font-medium transition-colors capitalize flex items-center gap-1 ${
-                  view === v ? 'bg-primary text-white' : 'text-gray-600 hover:bg-gray-50'
-                }`}
-              >
-                {v === 'staff' && <Users className="w-3.5 h-3.5" />}
-                {v === 'staff' ? 'Staff' : v}
-              </button>
-            ))}
-          </div>
-
-          {/* Navigation */}
-          <div className="flex items-center gap-1">
-            <Button variant="outline" size="sm" onClick={() => navigate(-1)} className="px-2">
-              <ChevronLeft className="w-4 h-4" />
+          {mayEdit && (
+            <Button variant="outline" size="sm" className="gap-1.5" aria-label="Block time"
+              onClick={() => setBlockDialog({ date: view === 'week' ? (range.days.includes(now.date) ? now.date : range.from) : date, staffId: staffFilter || null, branchId: branchFilter || null })}>
+              <Ban className="size-3.5" /><span className="hidden sm:inline">Block time</span>
             </Button>
-            <Button variant="outline" size="sm" onClick={() => setCurrentDate(new Date())}>
-              Today
+          )}
+          {mayCreate && (
+            <Button size="sm" className="gap-1.5" onClick={() => router.push(`/appointments?new=1&date=${view === 'day' ? date : now.date}${staffFilter ? `&staff=${staffFilter}` : ''}${branchFilter ? `&branch=${branchFilter}` : ''}`)}>
+              <Plus className="size-3.5" /> New<span className="hidden sm:inline"> appointment</span>
             </Button>
-            <Button variant="outline" size="sm" onClick={() => navigate(1)} className="px-2">
-              <ChevronRight className="w-4 h-4" />
-            </Button>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* ── Status Legend ── */}
-      <div className="flex flex-wrap gap-2 mb-4">
-        {Object.entries(STATUS_COLORS).map(([status, c]) => (
-          <span key={status} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border ${c.badge}`}>
-            <span className={`w-2 h-2 rounded-full border ${c.border}`} />
-            {status.replace('_', ' ')}
-          </span>
-        ))}
-      </div>
-
-      {/* ── Calendar Grid ── */}
-      {loading ? (
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
-        </div>
-      ) : view === 'staff' ? (
-        /* ── Staff View ── */
-        <Card className="border-gray-100 overflow-hidden">
-          <div className="flex overflow-x-auto">
-            <TimeColumn />
-
-            {/* Staff columns */}
-            <div className="flex flex-1 min-w-0">
-              {staffList.map((staff) => {
-                const staffAppts = getApptsByStaff(staff.id)
-                return (
-                  <div
-                    key={staff.id}
-                    className="flex-1 min-w-[140px] border-r border-gray-100 last:border-r-0"
-                  >
-                    {/* Staff header */}
-                    <div className="h-10 border-b border-gray-100 flex items-center justify-center sticky top-0 z-10 bg-primary/5 px-2">
-                      <span className="text-xs font-semibold text-primary truncate">{staff.name}</span>
-                      {staffAppts.length > 0 && (
-                        <span className="ml-1.5 text-[10px] bg-primary text-white rounded-full px-1.5 py-0.5 flex-shrink-0">
-                          {staffAppts.length}
-                        </span>
-                      )}
-                    </div>
-
-                    {/* Time grid */}
-                    <div className="relative" style={{ height: gridHeight }}>
-                      {Array.from({ length: GRID_HOURS }, (_, i) => (
-                        <div
-                          key={i}
-                          className="absolute w-full border-t border-gray-100"
-                          style={{ top: i * 60 * PX_PER_MIN }}
-                        />
-                      ))}
-                      {staffAppts.map((appt) => renderApptBlock(appt, false))}
-                    </div>
-                  </div>
-                )
-              })}
-
-              {/* Unassigned column */}
-              {(() => {
-                const unassigned = getUnassignedAppts()
-                if (unassigned.length === 0) return null
-                return (
-                  <div className="flex-1 min-w-[140px] border-r border-gray-100 last:border-r-0">
-                    <div className="h-10 border-b border-gray-100 flex items-center justify-center sticky top-0 z-10 bg-gray-50 px-2">
-                      <span className="text-xs font-semibold text-gray-500 truncate">Unassigned</span>
-                      <span className="ml-1.5 text-[10px] bg-gray-400 text-white rounded-full px-1.5 py-0.5 flex-shrink-0">
-                        {unassigned.length}
-                      </span>
-                    </div>
-                    <div className="relative" style={{ height: gridHeight }}>
-                      {Array.from({ length: GRID_HOURS }, (_, i) => (
-                        <div
-                          key={i}
-                          className="absolute w-full border-t border-gray-100"
-                          style={{ top: i * 60 * PX_PER_MIN }}
-                        />
-                      ))}
-                      {unassigned.map((appt) => renderApptBlock(appt, false))}
-                    </div>
-                  </div>
-                )
-              })()}
-
-              {staffList.length === 0 && (
-                <div className="flex-1 flex items-center justify-center text-sm text-gray-400 p-8">
-                  No staff members found
-                </div>
-              )}
-            </div>
-          </div>
-        </Card>
-      ) : (
-        /* ── Day / Week View ── */
-        <Card className="border-gray-100 overflow-hidden">
-          <div className="flex overflow-x-auto">
-            <TimeColumn />
-
-            {/* Day columns */}
-            <div className="flex flex-1 min-w-0">
-              {days.map((day) => {
-                const dayAppts = getApptsByDay(day)
-                const isToday = isSameDay(day, new Date())
-                return (
-                  <div
-                    key={day.toISOString()}
-                    className="flex-1 min-w-[120px] border-r border-gray-100 last:border-r-0"
-                  >
-                    {/* Day header */}
-                    <div className={`h-10 border-b border-gray-100 flex flex-col items-center justify-center sticky top-0 z-10 ${isToday ? 'bg-primary/5' : 'bg-white'}`}>
-                      <span className="text-[10px] text-gray-400 uppercase tracking-wide">{format(day, 'EEE')}</span>
-                      <span className={`text-sm font-bold leading-none ${isToday ? 'text-primary' : 'text-gray-800'}`}>
-                        {format(day, 'd')}
-                      </span>
-                    </div>
-
-                    {/* Time grid */}
-                    <div className="relative" style={{ height: gridHeight }}>
-                      {Array.from({ length: GRID_HOURS }, (_, i) => (
-                        <div
-                          key={i}
-                          className="absolute w-full border-t border-gray-100"
-                          style={{ top: i * 60 * PX_PER_MIN }}
-                        />
-                      ))}
-                      {dayAppts.map((appt) => renderApptBlock(appt, true))}
-                    </div>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        </Card>
+      {loadError && (
+        <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900">{loadError}</div>
       )}
 
-      {/* ── Appointment Edit Modal ── */}
-      <Dialog open={!!selected} onOpenChange={(o) => { if (!o) setSelected(null) }}>
-        <DialogContent className="sm:max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <CalendarDays className="w-4 h-4 text-primary" />
-              Edit Appointment
-            </DialogTitle>
-          </DialogHeader>
+      {view === 'month' ? renderMonth() : renderTimeGrid()}
 
-          {selected && (
-            <div className="space-y-4">
-              <div className="space-y-1.5">
-                <Label>Client Name</Label>
-                <Input
-                  value={editForm.client_name}
-                  onChange={(e) => setEditForm((f) => ({ ...f, client_name: e.target.value }))}
-                  disabled={!canEdit(role)}
-                  className="h-9"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label>Phone</Label>
-                <Input
-                  value={editForm.client_phone}
-                  onChange={(e) => setEditForm((f) => ({ ...f, client_phone: e.target.value }))}
-                  disabled={!canEdit(role)}
-                  className="h-9"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <Label>Date</Label>
-                  <Input
-                    type="date"
-                    value={editForm.appointment_date}
-                    onChange={(e) => setEditForm((f) => ({ ...f, appointment_date: e.target.value }))}
-                    disabled={!canEdit(role)}
-                    className="h-9"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label>Time</Label>
-                  <Input
-                    type="time"
-                    value={editForm.appointment_time}
-                    onChange={(e) => setEditForm((f) => ({ ...f, appointment_time: e.target.value }))}
-                    disabled={!canEdit(role)}
-                    className="h-9"
-                  />
-                </div>
-              </div>
+      <p className={`mt-2 hidden text-[12px] text-muted-foreground ${view === 'month' ? '' : 'sm:block'}`}>
+        {mayEdit ? 'Drag a booking to move it, drag its bottom edge to change its length, or click an empty slot to book. ' : ''}
+        Grey = closed or not working · striped = blocked time · red outline = double-booked.
+      </p>
 
-              <div className="space-y-1.5">
-                <Label>Status</Label>
-                <Select
-                  value={editForm.status}
-                  onValueChange={(v) => setEditForm((f) => ({ ...f, status: (v ?? 'pending') as AppointmentStatus }))}
-                  disabled={!canEdit(role)}
-                >
-                  <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {(['pending', 'confirmed', 'completed', 'cancelled', 'no_show'] as AppointmentStatus[]).map((s) => (
-                      <SelectItem key={s} value={s} className="capitalize">{s.replace('_', ' ')}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Service</Label>
-                <Select
-                  value={editForm.service_id}
-                  onValueChange={(v) => setEditForm((f) => ({ ...f, service_id: v ?? '' }))}
-                  disabled={!canEdit(role)}
-                >
-                  <SelectTrigger className="h-9">
-                    <SelectValue placeholder="Select service">
-                      {editForm.service_id ? (services.find(s => s.id === editForm.service_id)?.name ?? undefined) : undefined}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {services.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Staff</Label>
-                <Select
-                  value={editForm.staff_id}
-                  onValueChange={(v) => setEditForm((f) => ({ ...f, staff_id: v ?? '' }))}
-                  disabled={!canEdit(role)}
-                >
-                  <SelectTrigger className="h-9">
-                    <SelectValue placeholder="Select staff">
-                      {editForm.staff_id ? (staffList.find(s => s.id === editForm.staff_id)?.name ?? undefined) : undefined}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    {staffList.map((s) => (
-                      <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-1.5">
-                <Label>Notes</Label>
-                <Input
-                  value={editForm.notes}
-                  onChange={(e) => setEditForm((f) => ({ ...f, notes: e.target.value }))}
-                  disabled={!canEdit(role)}
-                  placeholder="Optional notes..."
-                  className="h-9"
-                />
-              </div>
-
-              {/* Status badge */}
-              <div className="flex items-center gap-2">
-                <Badge className={`text-xs border ${STATUS_COLORS[selected.status]?.badge}`}>
-                  {selected.status.replace('_', ' ')}
-                </Badge>
-                <Badge className={`text-xs border ${selected.payment_status === 'paid' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-orange-50 text-orange-700 border-orange-200'}`}>
-                  {selected.payment_status}
-                </Badge>
-              </div>
-            </div>
-          )}
-
-          <DialogFooter className="gap-2 flex-wrap">
-            {canDelete(role) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={handleDelete}
-                disabled={deleting}
-                className="text-red-500 hover:text-red-600 hover:bg-red-50 mr-auto"
-              >
-                {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                Delete
-              </Button>
-            )}
-            <Button variant="outline" size="sm" onClick={() => setSelected(null)}>
-              <X className="w-3.5 h-3.5 mr-1" />
-              Cancel
-            </Button>
-            {canEdit(role) && (
-              <Button size="sm" className="bg-primary hover:bg-primary/90" onClick={handleSave} disabled={saving}>
-                {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin mr-1" /> : <Save className="w-3.5 h-3.5 mr-1" />}
-                Save
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ApptDetailDialog
+        appt={selected}
+        staffName={selected ? staffName(selected.staff_id) : undefined}
+        branchName={selected ? branchName(selected.branch_id) : undefined}
+        timeFormat={timeFormat}
+        dateLabel={dateLabel}
+        canEdit={mayEdit}
+        canDelete={mayDelete}
+        busy={busy}
+        onClose={() => setSelected(null)}
+        onStatus={setStatus}
+        onCheckIn={checkIn}
+        onDelete={removeAppt}
+      />
+      <BlockDetailDialog
+        block={selectedBlock}
+        staffName={selectedBlock ? staffName(selectedBlock.staff_id) : undefined}
+        branchName={selectedBlock ? branchName(selectedBlock.branch_id) : undefined}
+        timeFormat={timeFormat}
+        dateLabel={dateLabel}
+        canEdit={mayEdit && (!staffRole || selectedBlock?.staff_id === myStaffId)}
+        onClose={() => setSelectedBlock(null)}
+        onDeleted={() => { setBlocks((l) => l.filter((b) => b.id !== selectedBlock?.id)); setSelectedBlock(null) }}
+      />
+      <BlockTimeDialog
+        open={!!blockDialog}
+        defaults={blockDialog ?? { date, staffId: null }}
+        staff={staff}
+        branches={branches}
+        ownerId={ownerId}
+        lockStaffId={staffRole ? myStaffId : null}
+        onClose={() => setBlockDialog(null)}
+        onSaved={() => { setBlockDialog(null); void loadData(true) }}
+      />
+      {isOwner && (
+        <WorkingHoursDialog
+          open={hoursOpen}
+          staff={staff}
+          staffHours={staffHours}
+          businessHours={bizHours}
+          weekStartsOn={weekStartsOn}
+          ownerId={ownerId}
+          onClose={() => setHoursOpen(false)}
+          onSaved={() => { setHoursOpen(false); void loadData(true) }}
+        />
+      )}
     </div>
   )
+}
+
+function initials(name: string) {
+  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?'
 }
