@@ -16,7 +16,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   const { data: membership } = await supabase
     .from('salon_members')
-    .select('owner_id, role, staff_id, permissions, display_name')
+    .select('owner_id, role, staff_id, permissions, display_name, branch_ids, team_roles(name)')
     .eq('member_user_id', user.id)
     .eq('status', 'active')
     .single()
@@ -26,6 +26,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   let staffId: string | undefined
   let permissions: string[] | null = null
   let displayName: string | null = null
+  let branchIds: string[] | null = null
+  let roleName: string | null = null
   const isOwner = !membership
 
   if (membership) {
@@ -34,6 +36,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
     staffId = membership.staff_id ?? undefined
     permissions = (membership.permissions as string[] | null) ?? null
     displayName = membership.display_name ?? null
+    branchIds = (membership.branch_ids as string[] | null) ?? null
+    roleName = (membership.team_roles as unknown as { name?: string } | null)?.name ?? null
   }
 
   const { data: profile } = await supabase
@@ -51,7 +55,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   ])
   const state = access ? accessState(access) : { kind: 'ok' as const }
 
-  const ctx: UserCtx = { role, ownerId, staffId, permissions, enabledModules, isOwner, displayName }
+  const ctx: UserCtx = { role, ownerId, staffId, permissions, enabledModules, isOwner, displayName, branchIds }
 
   return (
     <div className="sf-app min-h-screen">
@@ -65,6 +69,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           permissions={permissions}
           enabledModules={enabledModules}
           displayName={displayName ?? (isOwner ? profile?.full_name ?? null : null)}
+          roleName={roleName}
         />
         <div className="lg:pl-[248px]">
           <main className="sf-main min-h-screen pt-14">

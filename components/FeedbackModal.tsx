@@ -118,6 +118,7 @@ export default function FeedbackModal({
                 onClick={() => setRating(star)}
                 onMouseEnter={() => setHovered(star)}
                 onMouseLeave={() => setHovered(0)}
+                aria-label={`${star} star${star === 1 ? '' : 's'}`}
                 className="focus:outline-none transition-transform hover:scale-110"
               >
                 <Star

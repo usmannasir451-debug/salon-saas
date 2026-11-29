@@ -115,7 +115,7 @@ function getServicesTotal(svcs: ServiceRef[]): number {
 
 export default function AppointmentsPage() {
   const phonePrefix = usePhonePrefix()
-  const { role, ownerId, staffId } = useUserContext()
+  const { role, ownerId, staffId, branchIds } = useUserContext()
   const router = useRouter()
   const isStaffRole = role === 'staff'
 
@@ -209,7 +209,7 @@ export default function AppointmentsPage() {
     setAppointments((apptRes.data as unknown as AppointmentRow[]) ?? [])
     setServices((serviceRes.data ?? []) as ServiceRef[])
     setStaff(staffRes.data ?? [])
-    setBranches((branchRes.data as Branch[]) ?? [])
+    setBranches(((branchRes.data as Branch[]) ?? []).filter(b => !branchIds?.length || branchIds.includes(b.id)))
     setSalonName(profileRes.data?.salon_name ?? '')
     setSalonAddress(profileRes.data?.salon_address ?? '')
     setCurrency(profileRes.data?.salon_currency ?? 'PKR')

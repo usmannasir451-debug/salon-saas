@@ -18,6 +18,7 @@ import {
 type Item = {
   id: string; name: string; category: string; quantity: number; unit: string
   reorder_level: number; cost_price: number; supplier: string | null
+  selling_price: number | null; sell_in_pos: boolean
 }
 type Movement = {
   id: string; item_id: string; adjustment: number; reason: string; adjusted_by: string | null
@@ -74,7 +75,7 @@ export default function InventoryPage() {
   const load = useCallback(async () => {
     const supabase = createClient()
     const [i, m, u, s, c] = await Promise.all([
-      supabase.from('inventory_items').select('id, name, category, quantity, unit, reorder_level, cost_price, supplier').eq('user_id', ownerId).order('name'),
+      supabase.from('inventory_items').select('id, name, category, quantity, unit, reorder_level, cost_price, supplier, selling_price, sell_in_pos').eq('user_id', ownerId).order('name'),
       supabase.from('stock_adjustments').select('id, item_id, adjustment, reason, adjusted_by, kind, quantity_after, created_at').eq('user_id', ownerId).order('created_at', { ascending: false }).limit(300),
       supabase.from('service_products').select('service_id, item_id, quantity').eq('owner_id', ownerId),
       supabase.from('services').select('id, name').eq('user_id', ownerId).order('name'),
@@ -130,7 +131,7 @@ export default function InventoryPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900"><Package className="h-6 w-6 text-primary" /> Inventory</h1>
-          <p className="mt-0.5 max-w-2xl text-sm text-gray-500">Know what’s on the shelf. Link products to services and SnipForce deducts them automatically every time that service is checked out.</p>
+          <p className="mt-0.5 max-w-2xl text-sm text-gray-500">One stock list for everything you use and sell. Stock goes down automatically when a linked service or a product is checked out; deliveries are recorded in Expenses and count as cost in Profit &amp; loss only when used or sold.</p>
         </div>
         {canManage && <Button onClick={() => setEditing('new')} className="gap-1.5"><Plus className="size-4" /> Add product</Button>}
       </div>
@@ -211,6 +212,7 @@ export default function InventoryPage() {
                     <th className="px-3 py-2.5">In stock</th>
                     <th className="px-3 py-2.5 text-right">Reorder at</th>
                     <th className="px-3 py-2.5 text-right">Cost / unit</th>
+                    <th className="px-3 py-2.5 text-right">Sells for</th>
                     <th className="px-3 py-2.5 text-right">Value</th>
                     <th className="px-3 py-2.5">Used in</th>
                     <th className="px-3 py-2.5" />
@@ -234,13 +236,14 @@ export default function InventoryPage() {
                         </td>
                         <td className="px-3 py-3 text-right tabular-nums text-gray-600">{qtyText(it.reorder_level)}</td>
                         <td className="px-3 py-3 text-right tabular-nums text-gray-600">{formatAmount(it.cost_price)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums">{it.sell_in_pos && it.selling_price != null ? <span className="font-medium text-[#0f4f4c] dark:text-[#a9e2e0]">{formatAmount(it.selling_price)}</span> : <span className="text-[12.5px] text-gray-400">Salon use</span>}</td>
                         <td className="px-3 py-3 text-right font-medium tabular-nums text-gray-900">{formatAmount(Math.max(0, it.quantity) * it.cost_price)}</td>
                         <td className="max-w-[220px] px-3 py-3">
                           {used.length ? (
                             <span className="inline-flex items-center gap-1 text-[12.5px] text-[#3c3591] dark:text-[#cfcbf2]" title={used.map((u) => `${svcName[u.service_id]}: ${qtyText(u.quantity)} ${it.unit}`).join('\n')}>
                               <Link2 className="size-3.5" /> {used.length} {used.length === 1 ? 'service' : 'services'}
                             </span>
-                          ) : <span className="text-[12.5px] text-gray-400">Manual only</span>}
+                          ) : <span className="text-[12.5px] text-gray-400">—</span>}
                         </td>
                         <td className="px-3 py-3">
                           {canManage && (
@@ -331,7 +334,9 @@ function ProductDialog({ item, ownerId, isOwner, catLabel, services, usage, onCl
   const [f, setF] = useState({
     name: item?.name ?? '', category: item?.category ?? 'hair_products', unit: item?.unit ?? 'pcs',
     quantity: item ? '' : '0', reorder_level: String(item?.reorder_level ?? 2), cost_price: String(item?.cost_price ?? ''), supplier: item?.supplier ?? '',
+    selling_price: item?.selling_price != null ? String(item.selling_price) : '', sell_in_pos: item?.sell_in_pos ?? false,
   })
+  const [asExpense, setAsExpense] = useState(true)
   const [links, setLinks] = useState<{ service_id: string; quantity: string }[]>(usage.map((u) => ({ service_id: u.service_id, quantity: String(u.quantity) })))
   const [newCat, setNewCat] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -349,18 +354,34 @@ function ProductDialog({ item, ownerId, isOwner, catLabel, services, usage, onCl
       category = newCat.trim()
       await supabase.from('custom_inventory_categories').insert({ user_id: ownerId, name: category })
     }
+    const sellPrice = f.selling_price === '' ? null : Number(f.selling_price)
+    if (f.sell_in_pos && !(sellPrice !== null && sellPrice >= 0)) { setSaving(false); toast.error('Enter a selling price to sell it at checkout'); return }
     const payload = {
       name: f.name.trim(), category, unit: f.unit,
       reorder_level: Math.max(0, Number(f.reorder_level || 0)), cost_price: cost, supplier: f.supplier.trim() || null,
+      selling_price: sellPrice, sell_in_pos: f.sell_in_pos,
     }
     let id = item?.id
     if (item) {
       const { error } = await supabase.from('inventory_items').update(payload).eq('id', item.id)
       if (error) { setSaving(false); toast.error(error.message); return }
     } else {
-      const { data, error } = await supabase.from('inventory_items').insert({ ...payload, user_id: ownerId, quantity: Math.max(0, Number(f.quantity || 0)) }).select('id').single()
+      // Opening stock is recorded as a delivery, so it shows in stock history and (optionally) in Expenses
+      const opening = Math.max(0, Number(f.quantity || 0))
+      const { data, error } = await supabase.from('inventory_items').insert({ ...payload, user_id: ownerId, quantity: 0 }).select('id').single()
       if (error || !data) { setSaving(false); toast.error(error?.message ?? 'Could not save'); return }
       id = data.id
+      if (opening > 0) {
+        const { error: e1 } = await supabase.rpc('adjust_stock', { p_item: data.id, p_kind: 'received', p_delta: opening, p_set_to: null, p_note: f.supplier.trim() ? `Opening stock · ${f.supplier.trim()}` : 'Opening stock', p_unit_cost: cost })
+        if (e1) toast.error(`Product saved, but opening stock failed: ${e1.message}`)
+        else if (asExpense && cost > 0) {
+          const { error: e2 } = await supabase.from('expenses').insert({
+            user_id: ownerId, category: 'inventory', description: `Stock: ${payload.name} × ${opening} ${payload.unit}`,
+            amount: Math.round(opening * cost * 100) / 100, expense_date: new Date().toLocaleDateString('en-CA'), notes: payload.supplier,
+          })
+          if (e2) toast.error(`Stock added, but the expense wasn’t recorded: ${e2.message}`)
+        }
+      }
     }
     if (isOwner && id) {
       await supabase.from('service_products').delete().eq('item_id', id)
@@ -398,12 +419,37 @@ function ProductDialog({ item, ownerId, isOwner, catLabel, services, usage, onCl
             </div>
           </div>
           <div className="grid grid-cols-3 gap-3">
-            {!item && <div className="space-y-1.5"><Label htmlFor="p-q">In stock now</Label><Input id="p-q" type="number" min={0} step="any" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></div>}
+            {!item && <div className="space-y-1.5"><Label htmlFor="p-q">Opening stock</Label><Input id="p-q" type="number" min={0} step="any" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></div>}
             <div className="space-y-1.5"><Label htmlFor="p-r">Reorder at</Label><Input id="p-r" type="number" min={0} step="any" value={f.reorder_level} onChange={(e) => setF({ ...f, reorder_level: e.target.value })} /></div>
             <div className="space-y-1.5"><Label htmlFor="p-cost">Cost per {f.unit}</Label><Input id="p-cost" type="number" min={0} step="any" value={f.cost_price} onChange={(e) => setF({ ...f, cost_price: e.target.value })} /></div>
             {item && <div className="space-y-1.5"><Label htmlFor="p-s">Supplier</Label><Input id="p-s" value={f.supplier} onChange={(e) => setF({ ...f, supplier: e.target.value })} /></div>}
           </div>
           {!item && <div className="space-y-1.5"><Label htmlFor="p-s2">Supplier <span className="text-gray-400">(optional)</span></Label><Input id="p-s2" value={f.supplier} onChange={(e) => setF({ ...f, supplier: e.target.value })} /></div>}
+          {!item && Number(f.quantity) > 0 && Number(f.cost_price) > 0 && (
+            <label className="flex items-center gap-2 rounded-xl bg-[#f6f5fb] p-3 text-sm dark:bg-white/5">
+              <input type="checkbox" className="size-4" checked={asExpense} onChange={(e) => setAsExpense(e.target.checked)} />
+              Record this purchase ({(Number(f.quantity) * Number(f.cost_price)).toLocaleString()} total) in Expenses
+            </label>
+          )}
+
+          {/* retail */}
+          <div className="rounded-xl border border-[#e6e5ef] p-3 dark:border-white/10">
+            <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold text-gray-900">
+              <input type="checkbox" className="size-4" checked={f.sell_in_pos} onChange={(e) => setF({ ...f, sell_in_pos: e.target.checked })} />
+              Sell to clients at checkout
+            </label>
+            <p className="mt-0.5 text-[12.5px] text-gray-500">Shows under Products at checkout. Sales and service use both come out of the same stock.</p>
+            {f.sell_in_pos && (
+              <div className="mt-2.5 grid grid-cols-2 gap-3">
+                <div className="space-y-1.5"><Label htmlFor="p-sp">Selling price per {f.unit}</Label><Input id="p-sp" type="number" min={0} step="any" value={f.selling_price} onChange={(e) => setF({ ...f, selling_price: e.target.value })} /></div>
+                <div className="space-y-1.5"><Label>Margin</Label>
+                  <p className="flex h-9 items-center rounded-[10px] bg-[#f6f5fb] px-3 text-sm font-semibold text-gray-900 dark:bg-white/5">
+                    {Number(f.selling_price) > 0 ? `${Math.round(((Number(f.selling_price) - Number(f.cost_price || 0)) / Number(f.selling_price)) * 100)}%` : '—'}
+                  </p>
+                </div>
+              </div>
+            )}
+          </div>
           {item && <p className="text-[12px] text-gray-500">To change the quantity, use Receive or Adjust so the change is recorded in stock history.</p>}
 
           {/* service usage */}
@@ -462,6 +508,7 @@ function MoveDialog({ item, initialKind, ownerId, isOwnerUser, formatAmount, onC
     const supabase = createClient()
     const { error } = await supabase.rpc('adjust_stock', {
       p_item: item.id, p_kind: kind, p_delta: kind === 'count' ? null : n, p_set_to: kind === 'count' ? n : null, p_note: note || null,
+      p_unit_cost: kind === 'received' && n > 0 ? Math.round((deliveryCost / n) * 10000) / 10000 : null,
     })
     if (error) { setSaving(false); toast.error(error.message.includes('NOT_ALLOWED') ? 'Only owners and managers can change stock' : error.message); return }
     if (kind === 'received' && asExpense && deliveryCost > 0) {

@@ -196,7 +196,7 @@ export default function StaffPage() {
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
             <Users className="w-6 h-6 text-primary" /> Staff
           </h1>
-          <p className="text-sm text-gray-500 mt-0.5">Manage your salon team</p>
+          <p className="text-sm text-gray-500 mt-0.5">The people who do the services — for booking, commission and performance. They don’t need a login; give sign-in access in <a href="/team" className="text-primary hover:underline">Users &amp; roles</a>.</p>
           {staffLimit != null && (() => {
             const activeCount = staff.filter(s => s.is_active).length
             const isAtLimit = activeCount >= staffLimit

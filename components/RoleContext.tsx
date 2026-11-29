@@ -11,6 +11,8 @@ export interface UserCtx {
   enabledModules?: string[] | null
   isOwner: boolean
   displayName?: string | null
+  /** Locations this user may use; null/undefined = all */
+  branchIds?: string[] | null
 }
 
 const defaultCtx: UserCtx = { role: 'owner', ownerId: '', isOwner: true }

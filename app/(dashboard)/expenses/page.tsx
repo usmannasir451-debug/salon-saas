@@ -65,7 +65,7 @@ const emptyForm = {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function ExpensesPage() {
-  const { ownerId, isOwner } = useUserContext()
+  const { ownerId, isOwner, branchIds } = useUserContext()
   const { formatAmount } = useCurrency()
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   const formatCurrency = (n: number, _currency?: string) => formatAmount(n)
@@ -122,7 +122,7 @@ export default function ExpensesPage() {
     setCurrency(profileRes.data?.salon_currency ?? 'USD')
     setCustomCategories((profileRes.data?.expense_categories as string[]) ?? [])
     setBudgets((profileRes.data?.expense_budgets as Record<string, number>) ?? {})
-    setBranches((branchRes.data as Branch[]) ?? [])
+    setBranches(((branchRes.data as Branch[]) ?? []).filter(b => !branchIds?.length || branchIds.includes(b.id)))
     const monthRows = (expenseRes.data as Expense[]) ?? []
     setExpenses(monthRows)
     // latest copy of each recurring bill that has no entry in the selected month yet
@@ -359,7 +359,7 @@ export default function ExpensesPage() {
             <DollarSign className="w-5 h-5 text-primary" />
             <h1 className="text-2xl font-bold text-gray-900">Expenses</h1>
           </div>
-          <p className="text-gray-500 text-sm">Everything the salon spends — rent, bills, supplies and stock. Stock deliveries recorded in Inventory appear here automatically.</p>
+          <p className="text-gray-500 text-sm">Everything the salon spends — rent, bills, supplies and stock. Stock deliveries recorded in Inventory appear here automatically. Stock purchases track your cash out; in Profit &amp; loss they count as a cost only once the stock is used or sold.</p>
         </div>
         <div className="flex items-center gap-2">
           <Button onClick={() => setManageCatsOpen(true)} variant="outline" size="sm"

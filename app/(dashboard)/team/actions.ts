@@ -21,12 +21,32 @@ async function getOwnerUser() {
   return user
 }
 
+export type MemberAccess = {
+  roleId: string
+  branchIds: string[] | null   // null = all branches
+  staffId: string | null       // link to a staff profile (needed for "own appointments" roles)
+}
+
+async function validateAccess(supabase: Awaited<ReturnType<typeof createClient>>, ownerId: string, access: MemberAccess) {
+  const { data: role } = await supabase.from('team_roles').select('id, appointment_scope').eq('id', access.roleId).eq('owner_id', ownerId).maybeSingle()
+  if (!role) return 'Choose a role'
+  if (role.appointment_scope === 'own' && !access.staffId) return 'This role only shows the user’s own appointments — link them to a staff profile'
+  if (access.branchIds && access.branchIds.length) {
+    const { data: br } = await supabase.from('branches').select('id').eq('user_id', ownerId).in('id', access.branchIds)
+    if ((br ?? []).length !== access.branchIds.length) return 'Choose valid branches'
+  }
+  if (access.staffId) {
+    const { data: st } = await supabase.from('staff').select('id').eq('id', access.staffId).eq('user_id', ownerId).maybeSingle()
+    if (!st) return 'Choose a valid staff profile'
+  }
+  return null
+}
+
 export async function createTeamMember(
   displayName: string,
   email: string,
   password: string,
-  permissions: string[],
-  branchId?: string | null
+  access: MemberAccess,
 ) {
   const user = await getOwnerUser()
   if (!user) return { error: 'Only salon owners can create team members' }
@@ -36,6 +56,8 @@ export async function createTeamMember(
   }
 
   const supabase = await createClient()
+  const invalid = await validateAccess(supabase, user.id, access)
+  if (invalid) return { error: invalid }
 
   // Check for duplicate
   const { data: existing } = await supabase
@@ -82,12 +104,13 @@ export async function createTeamMember(
     owner_id: user.id,
     member_user_id: memberUserId,
     email: normalized,
-    role: 'staff',
+    role: 'receptionist',          // replaced from the role by a database trigger
+    role_id: access.roleId,
     display_name: displayName.trim(),
-    permissions,
     status: 'active',
     joined_at: new Date().toISOString(),
-    branch_id: branchId || null,
+    branch_ids: access.branchIds && access.branchIds.length ? access.branchIds : null,
+    staff_id: access.staffId,
   })
 
   if (insertError) return { error: insertError.message }
@@ -99,16 +122,22 @@ export async function createTeamMember(
 export async function updateTeamMember(
   memberId: string,
   displayName: string,
-  permissions: string[],
-  branchId?: string | null
+  access: MemberAccess,
 ) {
   const user = await getOwnerUser()
   if (!user) return { error: 'Only salon owners can edit team members' }
 
   const supabase = await createClient()
+  const invalid = await validateAccess(supabase, user.id, access)
+  if (invalid) return { error: invalid }
   const { error } = await supabase
     .from('salon_members')
-    .update({ display_name: displayName.trim(), permissions, branch_id: branchId ?? null })
+    .update({
+      display_name: displayName.trim(),
+      role_id: access.roleId,
+      branch_ids: access.branchIds && access.branchIds.length ? access.branchIds : null,
+      staff_id: access.staffId,
+    })
     .eq('id', memberId)
     .eq('owner_id', user.id)
 

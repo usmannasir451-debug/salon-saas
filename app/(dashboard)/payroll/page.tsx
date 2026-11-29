@@ -107,12 +107,12 @@ export default function PayrollPage() {
     // Revenue per staff and attendance for the month
     const [apptRes, walkinRes, attendanceRes] = await Promise.all([
       supabase.from('appointments')
-        .select('staff_id, services(price)')
+        .select('id, staff_id, services(price)')
         .eq('user_id', ownerId).eq('status', 'completed')
         .gte('appointment_date', monthStart).lte('appointment_date', monthEnd),
       supabase.from('walk_ins')
-        .select('staff_id, total')
-        .eq('user_id', ownerId)
+        .select('staff_id, total, service_total, appointment_id')
+        .eq('user_id', ownerId).neq('payment_status', 'refunded')
         .gte('created_at', monthStart + 'T00:00:00').lte('created_at', monthEnd + 'T23:59:59'),
       supabase.from('attendance')
         .select('staff_id, status')
@@ -122,12 +122,15 @@ export default function PayrollPage() {
 
     const revenueMap: Record<string, number> = {}
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const checkedOut = new Set((walkinRes.data ?? []).map((w: { appointment_id?: string | null }) => w.appointment_id).filter(Boolean))
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(apptRes.data ?? []).forEach((a: any) => {
+      if (checkedOut.has(a.id)) return // counted through its checkout sale
       if (a.staff_id) revenueMap[a.staff_id] = (revenueMap[a.staff_id] ?? 0) + Number(a.services?.price ?? 0)
     })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(walkinRes.data ?? []).forEach((w: any) => {
-      if (w.staff_id) revenueMap[w.staff_id] = (revenueMap[w.staff_id] ?? 0) + Number(w.total ?? 0)
+      if (w.staff_id) revenueMap[w.staff_id] = (revenueMap[w.staff_id] ?? 0) + Number(w.service_total ?? w.total ?? 0) // services only — retail products earn no commission
     })
 
     // Build attendance map per staff

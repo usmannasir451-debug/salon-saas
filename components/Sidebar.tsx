@@ -55,7 +55,7 @@ const MODULE_HREFS: Record<string, string[]> = {
   expenses: ['/expenses'],
   payroll: ['/payroll'],
   attendance: ['/attendance'],
-  reports_pnl: ['/reports/pnl'],
+  reports_pnl: ['/reports/pnl', '/reports/sales'],
   branches: ['/branches'],
   team_members: ['/team'],
   settings: ['/settings', '/settings/audit'],
@@ -78,7 +78,8 @@ export const allNavItems: NavItem[] = [
   { href: '/staff/performance', label: 'Performance', icon: TrendingUp, group: 'Team' },
   { href: '/attendance', label: 'Attendance', icon: ClipboardList, group: 'Team' },
   { href: '/payroll', label: 'Payroll', icon: Wallet, group: 'Team' },
-  { href: '/team', label: 'Logins & roles', icon: UserCog, group: 'Team' },
+  { href: '/team', label: 'Users & roles', icon: UserCog, group: 'Team' },
+  { href: '/reports/sales', label: 'Sales', icon: TrendingUp, group: 'Business' },
   { href: '/reports/pnl', label: 'Profit & loss', icon: BarChart2, group: 'Business' },
   { href: '/reports', label: 'Reports', icon: Download, group: 'Business' },
   { href: '/expenses', label: 'Expenses', icon: DollarSign, group: 'Business' },
@@ -106,6 +107,7 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
   } else if (permissions && permissions.length > 0) {
     const permSet = new Set(permissions)
     allowedPaths = Object.entries(PERM_TO_HREF).filter(([key]) => permSet.has(key)).map(([, href]) => href)
+    if (allowedPaths.includes('/reports/pnl')) allowedPaths.push('/reports/sales')
   } else {
     allowedPaths = ROLE_NAV[role]
   }
@@ -133,6 +135,7 @@ interface SidebarProps {
   permissions?: string[] | null
   enabledModules?: string[] | null
   displayName?: string | null
+  roleName?: string | null
 }
 
 export default function Sidebar({
@@ -144,6 +147,7 @@ export default function Sidebar({
   permissions,
   enabledModules,
   displayName,
+  roleName,
 }: SidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
@@ -207,7 +211,7 @@ export default function Sidebar({
           </div>
           <div className="min-w-0 flex-1">
             <p className="truncate text-[14px] font-semibold leading-tight text-white" title={salonName || 'My Salon'}>{salonName || 'My Salon'}</p>
-            <p className="mt-0.5 text-[11px] font-medium leading-tight text-white/45">{role === 'owner' ? 'Owner' : ROLE_LABELS[role]}</p>
+            <p className="mt-0.5 text-[11px] font-medium leading-tight text-white/45">{role === 'owner' ? 'Owner' : roleName || ROLE_LABELS[role]}</p>
           </div>
         </Link>
       </div>

@@ -148,3 +148,10 @@ Salons control reminders in **Settings → Online booking & reminders** (on by d
 2. **Deploy:** push to GitHub as usual — nothing new in Vercel.
 3. **Set up (optional, 5 minutes):** in Inventory, open a product you use in services (colour, developer, gel polish) and link it to those services with the amount one service uses. In Expenses, tick "Repeats every month" on rent and bills so SnipForce reminds you each month.
 
+
+## 10. Users & roles, locations, product sales and accounting (29 Nov 2026)
+
+1. **Database:** open `supabase/migrations/20261129e_roles_branches_retail_accounting.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run. (Run the 20261129d file first if you haven't.) Existing logins are converted to roles automatically.
+2. **Deploy:** push to GitHub as usual — nothing new in Vercel.
+3. **Check your logins:** Users & roles → Users. Each login now has a role and its locations. Adjust roles under the Roles tab.
+4. **Retail products:** Inventory → edit a product → turn on "Sell to clients at checkout" and enter the selling price. It appears under Products at checkout.

@@ -54,7 +54,7 @@ function writePref(key: string, v: string) { try { localStorage.setItem(key, v) 
 
 export default function CalendarPage() {
   const router = useRouter()
-  const { role, ownerId, staffId: myStaffId, isOwner } = useUserContext()
+  const { role, ownerId, staffId: myStaffId, isOwner, branchIds } = useUserContext()
   const staffRole = role === 'staff' && !!myStaffId
   const mayEdit = canEdit(role)
   const mayCreate = canCreate(role)
@@ -157,12 +157,12 @@ export default function CalendarPage() {
     } else setLoadError(null)
     setAppts((a.data as unknown as CalAppt[]) ?? [])
     setStaff((s.data as CalStaff[]) ?? [])
-    setBranches((b.data as CalBranch[]) ?? [])
+    setBranches(((b.data as CalBranch[]) ?? []).filter(x => !branchIds?.length || branchIds.includes(x.id)))
     setBizHours((h.data as BizHours[]) ?? [])
     setStaffHours((sh.data as StaffHours[]) ?? [])
     setBlocks((bt.data as BlockedTime[]) ?? [])
     setLoading(false)
-  }, [ownerId, settingsLoaded, range.from, range.to, staffRole, myStaffId])
+  }, [ownerId, settingsLoaded, range.from, range.to, staffRole, myStaffId, branchIds])
 
   useEffect(() => { void loadData() }, [loadData])
 

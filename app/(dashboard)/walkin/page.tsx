@@ -14,6 +14,7 @@ import {
   Star, ChevronDown, ChevronUp, CheckCircle2, Receipt, Printer,
   MessageSquare, ShoppingCart, Trash2, Package, Clock, History, LayoutGrid, List,
   Crown, Tag, Building2, Plus, Minus, ChevronLeft, ChevronRight,
+  ShoppingBag, RotateCcw,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -45,9 +46,13 @@ type TodayOrder = {
   client_phone: string | null
   total: number
   payment_method: string
+  payment_status?: string
   created_at: string
   walk_in_services: { services: { name: string } | null }[]
+  walk_in_products?: { name: string; quantity: number }[]
 }
+
+type RetailProduct = { id: string; name: string; selling_price: number; quantity: number; unit: string }
 
 const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig[] = [
   { value: 'cash', label: 'Cash', enabled: true },
@@ -160,7 +165,8 @@ function ReceiptView({ walkin, currency, salonName, serviceNames }: {
 // ──────────────── Main Component ────────────────
 
 export default function WalkInPage() {
-  const { role, ownerId, permissions } = useUserContext()
+  const { role, ownerId, permissions, branchIds: myBranchIds, isOwner } = useUserContext()
+  const canRefund = isOwner || role === 'manager' || role === 'regional_manager'
   const router = useRouter()
 
   // Data
@@ -194,7 +200,10 @@ export default function WalkInPage() {
 
   // UI
   const [searchQuery, setSearchQuery] = useState('')
-  const [activeTab, setActiveTab] = useState<'all' | 'services' | 'deals'>('all')
+  const [activeTab, setActiveTab] = useState<'all' | 'services' | 'deals' | 'products'>('all')
+  const [products, setProducts] = useState<RetailProduct[]>([])
+  const [productQuantities, setProductQuantities] = useState<Record<string, number>>({})
+  const [refunding, setRefunding] = useState<string | null>(null)
   const [showOrderSheet, setShowOrderSheet] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
@@ -251,7 +260,7 @@ export default function WalkInPage() {
       localStorage.removeItem('walkin_prefill')
       setActiveMainTab('pos')
     } catch {}
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [])  
 
   useEffect(() => {
     const hasAccess =
@@ -269,7 +278,7 @@ export default function WalkInPage() {
     const range = localDayRange(dateStr)
     const { data } = await supabase
       .from('walk_ins')
-      .select('id, client_name, client_phone, total, payment_method, created_at, walk_in_services(services(name))')
+      .select('id, client_name, client_phone, total, payment_method, payment_status, created_at, walk_in_services(services(name)), walk_in_products(name, quantity)')
       .eq('user_id', ownerId)
       .gte('created_at', range.start)
       .lte('created_at', range.end)
@@ -279,7 +288,7 @@ export default function WalkInPage() {
 
   useEffect(() => {
     if (!loading) fetchOrdersForDate(ordersDate)
-  }, [ordersDate, loading, fetchOrdersForDate]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [ordersDate, loading, fetchOrdersForDate])  
 
   async function loadData() {
     const supabase = createClient()
@@ -290,11 +299,14 @@ export default function WalkInPage() {
       supabase.from('deals').select('id, name, description, price, is_active, deal_services(services(id, name, price, duration))').eq('user_id', ownerId).eq('is_active', true).order('name'),
       supabase.from('branches').select('*').eq('user_id', ownerId).order('name'),
     ])
+    const { data: prodData } = await supabase.from('inventory_items')
+      .select('id, name, selling_price, quantity, unit').eq('user_id', ownerId).eq('sell_in_pos', true).not('selling_price', 'is', null).order('name')
+    setProducts((prodData ?? []) as RetailProduct[])
     setServices((svcRes.data ?? []) as ServiceItem[])
     setStaffList((staffRes.data ?? []) as StaffItem[])
-    const branchList = (branchRes.data ?? []) as Branch[]
+    // Only the locations this user may use; with exactly one, checkout opens it automatically
+    const branchList = ((branchRes.data ?? []) as Branch[]).filter(b => !myBranchIds || myBranchIds.includes(b.id))
     setBranches(branchList)
-    // Auto-select if only one branch
     if (branchList.length === 1) setBranchId(branchList[0].id)
     setCurrency(profileRes.data?.salon_currency ?? 'PKR')
     setSalonName(profileRes.data?.salon_name ?? '')
@@ -311,7 +323,7 @@ export default function WalkInPage() {
     const todayRange = localDayRange(todayStr)
     const { data: todayData } = await supabase
       .from('walk_ins')
-      .select('id, client_name, client_phone, total, payment_method, created_at, walk_in_services(services(name))')
+      .select('id, client_name, client_phone, total, payment_method, payment_status, created_at, walk_in_services(services(name)), walk_in_products(name, quantity)')
       .eq('user_id', ownerId)
       .gte('created_at', todayRange.start)
       .lte('created_at', todayRange.end)
@@ -411,18 +423,36 @@ export default function WalkInPage() {
     setMembershipRedemptions(prev => { const n = { ...prev }; delete n[serviceId]; return n })
   }
 
+  // A deal is one line with its included services listed under it.
+  // Tapping a service adds it as an extra, charged line with its own − / + controls.
   function selectDeal(id: string) {
-    if (selectedDealId === id) {
-      setSelectedDealId('')
-      setServiceQuantities({})
-    } else {
-      const deal = deals.find(d => d.id === id)
-      const svcIds = deal?.deal_services.map(ds => ds.services?.id).filter(Boolean) as string[] ?? []
-      setSelectedDealId(id)
-      const qtys: Record<string, number> = {}
-      svcIds.forEach(sid => { qtys[sid] = 1 })
-      setServiceQuantities(qtys)
-    }
+    setSelectedDealId(prev => (prev === id ? '' : id))
+  }
+
+  function addProduct(p: RetailProduct) {
+    setProductQuantities(prev => {
+      const next = (prev[p.id] ?? 0) + 1
+      if (next > Number(p.quantity)) { toast.error(`Only ${Number(p.quantity)} ${p.unit} of ${p.name} in stock`); return prev }
+      return { ...prev, [p.id]: next }
+    })
+  }
+  function removeProduct(id: string, all = false) {
+    setProductQuantities(prev => {
+      const n = { ...prev }
+      if (all || (n[id] ?? 0) <= 1) delete n[id]; else n[id] = n[id] - 1
+      return n
+    })
+  }
+
+  async function refundOrder(order: TodayOrder) {
+    const reason = window.prompt(`Refund ${order.client_name || 'this sale'} (${formatCurrency(order.total, currency)})? Products go back into stock. Reason (optional):`, '')
+    if (reason === null) return
+    setRefunding(order.id)
+    const { error } = await createClient().rpc('refund_sale', { p_walk_in: order.id, p_reason: reason || null, p_restock: true })
+    setRefunding(null)
+    if (error) { toast.error(error.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : error.message); return }
+    toast.success('Sale refunded')
+    setTodayOrders(prev => prev.map(o => o.id === order.id ? { ...o, payment_status: 'refunded' } : o))
   }
 
   function clearOrder() {
@@ -431,6 +461,7 @@ export default function WalkInPage() {
     setStaffId('')
     if (branches.length !== 1) setBranchId('')
     setServiceQuantities({})
+    setProductQuantities({})
     setSelectedDealId('')
     setDiscountType('percentage')
     setDiscountValue('')
@@ -449,8 +480,11 @@ export default function WalkInPage() {
 
   // Derived service IDs list (flat, with duplicates for quantity)
   const selectedServiceIds = useMemo(
-    () => Object.entries(serviceQuantities).flatMap(([id, qty]) => Array(qty).fill(id) as string[]),
-    [serviceQuantities]
+    () => [
+      ...((deals.find(d => d.id === selectedDealId)?.deal_services ?? []).map(ds => ds.services?.id).filter(Boolean) as string[]),
+      ...Object.entries(serviceQuantities).flatMap(([id, qty]) => Array(qty).fill(id) as string[]),
+    ],
+    [serviceQuantities, deals, selectedDealId]
   )
 
   // Unique services in cart
@@ -469,23 +503,24 @@ export default function WalkInPage() {
     [selectedDeal]
   )
 
-  const additionalServices = useMemo(
-    () => selectedServices.filter(s => !dealServiceIds.includes(s.id)),
-    [selectedServices, dealServiceIds]
-  )
+  // every service line in serviceQuantities is charged (deal components are listed with the deal)
+  const additionalServices = selectedServices
 
-  const subtotal = useMemo(() => {
-    if (selectedDeal) return Number(selectedDeal.price) + additionalServices.reduce((s, svc) => {
+  const serviceSubtotal = useMemo(() => {
+    const extras = selectedServices.reduce((s, svc) => {
       const qty = serviceQuantities[svc.id] ?? 1
       const isRedeemed = !!membershipRedemptions[svc.id] || !!packageRedemptions[svc.id]
       return s + (isRedeemed ? 0 : Number(svc.price) * qty)
     }, 0)
-    return selectedServices.reduce((s, svc) => {
-      const qty = serviceQuantities[svc.id] ?? 1
-      const isRedeemed = !!membershipRedemptions[svc.id] || !!packageRedemptions[svc.id]
-      return s + (isRedeemed ? 0 : Number(svc.price) * qty)
-    }, 0)
-  }, [selectedDeal, selectedServices, additionalServices, membershipRedemptions, packageRedemptions, serviceQuantities])
+    return (selectedDeal ? Number(selectedDeal.price) : 0) + extras
+  }, [selectedDeal, selectedServices, membershipRedemptions, packageRedemptions, serviceQuantities])
+
+  const selectedProducts = useMemo(() => products.filter(p => (productQuantities[p.id] ?? 0) > 0), [products, productQuantities])
+  const productSubtotal = useMemo(
+    () => Math.round(selectedProducts.reduce((t, p) => t + Number(p.selling_price) * (productQuantities[p.id] ?? 0), 0) * 100) / 100,
+    [selectedProducts, productQuantities],
+  )
+  const subtotal = serviceSubtotal + productSubtotal
 
   // Active members get their plan's discount on paid services automatically
   const memberPerk = useMemo(() => {
@@ -497,7 +532,7 @@ export default function WalkInPage() {
     }
     return best
   }, [activeMemberships])
-  const memberDiscountAmount = memberPerk ? Math.round(subtotal * memberPerk.pct) / 100 : 0
+  const memberDiscountAmount = memberPerk ? Math.round(serviceSubtotal * memberPerk.pct) / 100 : 0
 
   const discountAmount = useMemo(() => {
     const base = Math.max(subtotal - memberDiscountAmount, 0)
@@ -531,7 +566,7 @@ export default function WalkInPage() {
     return Math.round((preTaxTotal * loyaltyEarnPct) / 100)
   }, [loyaltyEnabled, preTaxTotal, loyaltyEarnPct])
 
-  const orderItemCount = Object.keys(serviceQuantities).length + (selectedDealId ? 1 : 0)
+  const orderItemCount = Object.keys(serviceQuantities).length + Object.keys(productQuantities).length + (selectedDealId ? 1 : 0)
 
   const filteredServices = useMemo(() => {
     const q = searchQuery.toLowerCase()
@@ -543,8 +578,13 @@ export default function WalkInPage() {
     return deals.filter(d => d.name.toLowerCase().includes(q))
   }, [deals, searchQuery])
 
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.toLowerCase()
+    return products.filter(p => p.name.toLowerCase().includes(q))
+  }, [products, searchQuery])
+
   async function handleComplete(method: PaymentMethod) {
-    if (Object.keys(serviceQuantities).length === 0 && !selectedDealId) {
+    if (Object.keys(serviceQuantities).length === 0 && Object.keys(productQuantities).length === 0 && !selectedDealId) {
       toast.error('Please select at least one service or deal')
       return
     }
@@ -587,6 +627,8 @@ export default function WalkInPage() {
         branch_id: branchId || null,
         payment_method: method,
         subtotal,
+        service_total: serviceSubtotal,
+        product_total: productSubtotal,
         discount_type: discountValue ? discountType : null,
         discount_value: parseFloat(discountValue) || 0,
         discount_amount: discountAmount,
@@ -614,6 +656,17 @@ export default function WalkInPage() {
       await supabase.from('walk_in_services').insert(
         allServiceIds.map(sid => ({ walk_in_id: walkinData.id, service_id: sid, user_id: ownerId }))
       )
+    }
+    // Retail products: price and cost come from the product; stock goes down automatically
+    if (selectedProducts.length > 0) {
+      const { error: prodErr } = await supabase.from('walk_in_products').insert(
+        selectedProducts.map(p => ({
+          user_id: ownerId, walk_in_id: walkinData.id, item_id: p.id, name: p.name,
+          quantity: productQuantities[p.id], unit_price: Number(p.selling_price),
+          total: Math.round(Number(p.selling_price) * productQuantities[p.id] * 100) / 100,
+        }))
+      )
+      if (prodErr) toast.error(`Sale saved, but products weren’t recorded: ${prodErr.message}`)
     }
 
     if (loyaltyEnabled && canonicalPhone) {
@@ -718,9 +771,14 @@ export default function WalkInPage() {
       }),
     ])
 
-    const svcNames = selectedDeal
-      ? [selectedDeal.name + ' (Deal)', ...additionalServices.map(s => s.name)]
-      : selectedServices.map(s => s.name)
+    const svcNames = [
+      ...(selectedDeal ? [selectedDeal.name + ' (Deal)'] : []),
+      ...additionalServices.map(s => (serviceQuantities[s.id] ?? 1) > 1 ? `${s.name} ×${serviceQuantities[s.id]}` : s.name),
+      ...selectedProducts.map(p => (productQuantities[p.id] ?? 1) > 1 ? `${p.name} ×${productQuantities[p.id]}` : p.name),
+    ]
+    if (selectedProducts.length) {
+      setProducts(prev => prev.map(p => productQuantities[p.id] ? { ...p, quantity: Math.max(0, Number(p.quantity) - productQuantities[p.id]) } : p))
+    }
 
     // If this walk-in came from an appointment check-in, mark it completed
     if (linkedAppointmentId) {
@@ -768,7 +826,9 @@ export default function WalkInPage() {
                   <Package className="w-4 h-4 text-primary flex-shrink-0" />
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-gray-900 truncate">{selectedDeal.name}</p>
-                    <p className="text-xs text-gray-500">Deal package</p>
+                    <p className="text-xs text-gray-500 truncate">
+                      Includes {selectedDeal.deal_services.map(ds => ds.services?.name).filter(Boolean).join(', ') || 'services'}
+                    </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2 flex-shrink-0">
@@ -779,24 +839,7 @@ export default function WalkInPage() {
                 </div>
               </div>
             )}
-            {selectedDeal && additionalServices.map(svc => (
-              <div key={svc.id} className="flex items-center justify-between p-3 rounded-xl bg-gray-50 border border-gray-100">
-                <div className="flex items-center gap-2 min-w-0">
-                  <Zap className="w-4 h-4 text-primary flex-shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold text-gray-900 truncate">{svc.name}</p>
-                    <p className="text-xs text-gray-400">{svc.duration} min</p>
-                  </div>
-                </div>
-                <div className="flex items-center gap-2 flex-shrink-0">
-                  <span className="text-sm font-bold text-primary">{formatCurrency(Number(svc.price), currency)}</span>
-                  <button onClick={() => toggleService(svc.id)} className="text-gray-400 hover:text-red-500 p-0.5">
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-            ))}
-            {!selectedDeal && selectedServices.map(svc => {
+            {selectedServices.map(svc => {
               const qty = serviceQuantities[svc.id] ?? 1
               const coveringMembership = activeMemberships.find(m =>
                 (m.membership_plans as { type?: string } | undefined)?.type === 'service_based' &&
@@ -823,19 +866,19 @@ export default function WalkInPage() {
                       ) : (
                         <span className="text-sm font-bold text-primary">{formatCurrency(linePrice, currency)}</span>
                       )}
-                      <button onClick={() => removeServiceCompletely(svc.id)} className="text-gray-400 hover:text-red-500 p-0.5">
+                      <button onClick={() => removeServiceCompletely(svc.id)} className="text-gray-400 hover:text-red-500 p-0.5" aria-label={`Remove ${svc.name}`}>
                         <X className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
                   {/* Quantity controls */}
                   <div className="flex items-center gap-2">
-                    <button type="button" onClick={() => removeService(svc.id)}
+                    <button type="button" onClick={() => removeService(svc.id)} aria-label={`Fewer ${svc.name}`}
                       className="w-6 h-6 rounded-full border border-gray-200 bg-white flex items-center justify-center hover:bg-red-50 hover:border-red-300 transition-colors">
                       <Minus className="w-3 h-3 text-gray-500" />
                     </button>
                     <span className="text-sm font-bold text-gray-800 min-w-[20px] text-center">{qty}</span>
-                    <button type="button" onClick={() => addService(svc.id)}
+                    <button type="button" onClick={() => addService(svc.id)} aria-label={`More ${svc.name}`}
                       className="w-6 h-6 rounded-full border border-gray-200 bg-white flex items-center justify-center hover:bg-primary/10 hover:border-primary/40 transition-colors">
                       <Plus className="w-3 h-3 text-gray-500" />
                     </button>
@@ -875,6 +918,34 @@ export default function WalkInPage() {
                       )}
                     </div>
                   )}
+                </div>
+              )
+            })}
+            {selectedProducts.map(p => {
+              const qty = productQuantities[p.id] ?? 0
+              return (
+                <div key={p.id} className="p-3 rounded-xl bg-[#f2f9fb] border border-[#d4ecef] space-y-1.5 dark:bg-white/5 dark:border-white/10">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <ShoppingBag className="w-4 h-4 text-[#2f7672] flex-shrink-0" />
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-gray-900 truncate">{p.name}</p>
+                        <p className="text-xs text-gray-400">Product · {Number(p.quantity) - qty} left after this</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 flex-shrink-0">
+                      <span className="text-sm font-bold text-primary">{formatCurrency(Number(p.selling_price) * qty, currency)}</span>
+                      <button onClick={() => removeProduct(p.id, true)} className="text-gray-400 hover:text-red-500 p-0.5" aria-label={`Remove ${p.name}`}><X className="w-3.5 h-3.5" /></button>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button type="button" onClick={() => removeProduct(p.id)} aria-label={`Fewer ${p.name}`}
+                      className="w-6 h-6 rounded-full border border-gray-200 bg-white flex items-center justify-center hover:bg-red-50 hover:border-red-300 transition-colors"><Minus className="w-3 h-3 text-gray-500" /></button>
+                    <span className="text-sm font-bold text-gray-800 min-w-[20px] text-center">{qty}</span>
+                    <button type="button" onClick={() => addProduct(p)} aria-label={`More ${p.name}`}
+                      className="w-6 h-6 rounded-full border border-gray-200 bg-white flex items-center justify-center hover:bg-primary/10 hover:border-primary/40 transition-colors"><Plus className="w-3 h-3 text-gray-500" /></button>
+                    <span className="text-xs text-gray-400 ml-1">× {formatCurrency(Number(p.selling_price), currency)} each</span>
+                  </div>
                 </div>
               )
             })}
@@ -1220,27 +1291,39 @@ export default function WalkInPage() {
           ) : (
             <div className="space-y-2">
               {todayOrders.map(order => {
-                const services = order.walk_in_services.map(ws => ws.services?.name).filter(Boolean)
+                const services = [
+                  ...order.walk_in_services.map(ws => ws.services?.name).filter(Boolean),
+                  ...(order.walk_in_products ?? []).map(p => Number(p.quantity) > 1 ? `${p.name} ×${Number(p.quantity)}` : p.name),
+                ]
+                const refunded = order.payment_status === 'refunded'
                 return (
-                  <button
+                  <div
                     key={order.id}
-                    type="button"
+                    role="group"
+                    aria-label={`Sale for ${order.client_name || 'walk-in client'}`}
                     onClick={() => setSelectedOrderDetail(order)}
-                    className="w-full text-left bg-white border border-gray-100 rounded-xl p-4 hover:border-primary/30 hover:bg-primary/5 transition-all"
+                    className="w-full cursor-pointer text-left bg-white border border-gray-100 rounded-xl p-4 hover:border-primary/30 hover:bg-primary/5 transition-all"
                   >
                     <div className="flex items-center justify-between mb-1">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-semibold text-gray-900">{order.client_name || 'Walk-in Client'}</span>
                         <Badge className="bg-green-50 text-green-700 border-green-200 text-xs capitalize">{order.payment_method}</Badge>
+                        {refunded && <Badge className="bg-red-50 text-red-700 border-red-200 text-xs">Refunded</Badge>}
                       </div>
-                      <span className="text-base font-bold text-primary">{formatCurrency(order.total, currency)}</span>
+                      <span className={cn('text-base font-bold', refunded ? 'text-gray-400 line-through' : 'text-primary')}>{formatCurrency(order.total, currency)}</span>
                     </div>
                     <div className="flex items-center gap-3 text-xs text-gray-400">
                       <span>{format(new Date(order.created_at), 'h:mm a')}</span>
                       {order.client_phone && <span>{order.client_phone}</span>}
                       {services.length > 0 && <span className="truncate">{services.join(', ')}</span>}
+                      {canRefund && !refunded && (
+                        <button type="button" onClick={(e) => { e.stopPropagation(); void refundOrder(order) }}
+                          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-red-600 hover:bg-red-50">
+                          {refunding === order.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />} Refund
+                        </button>
+                      )}
                     </div>
-                  </button>
+                  </div>
                 )
               })}
             </div>
@@ -1380,7 +1463,7 @@ export default function WalkInPage() {
               <Input
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search services or deals..."
+                placeholder="Search services, deals or products..."
                 className="pl-9 h-9 text-sm"
               />
               {searchQuery && (
@@ -1390,7 +1473,7 @@ export default function WalkInPage() {
               )}
             </div>
             <div className="flex items-center gap-1">
-              {(['all', 'services', 'deals'] as const).map(tab => (
+              {(['all', 'services', 'deals', ...(products.length ? ['products'] as const : [])] as const).map(tab => (
                 <button
                   key={tab}
                   onClick={() => setActiveTab(tab)}
@@ -1401,7 +1484,7 @@ export default function WalkInPage() {
                       : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
                   )}
                 >
-                  {tab === 'all' ? 'All' : tab === 'deals' ? `Deals (${filteredDeals.length})` : `Services (${filteredServices.length})`}
+                  {tab === 'all' ? 'All' : tab === 'deals' ? `Deals (${filteredDeals.length})` : tab === 'products' ? `Products (${filteredProducts.length})` : `Services (${filteredServices.length})`}
                 </button>
               ))}
               <button
@@ -1477,7 +1560,7 @@ export default function WalkInPage() {
                           className={cn(
                             'flex items-center gap-3 px-3 py-2 rounded-lg border transition-all',
                             qty > 0 ? 'bg-primary/5 border-primary/40' : 'bg-gray-50 border-gray-100 hover:border-primary/20',
-                            isDealService && qty === 0 ? 'opacity-50' : ''
+                            ''
                           )}
                         >
                           <span className="flex-1 text-sm font-medium text-gray-900 truncate">{svc.name}</span>
@@ -1510,7 +1593,7 @@ export default function WalkInPage() {
                             qty > 0
                               ? 'bg-primary text-white border-primary shadow-md'
                               : 'bg-gray-50 border-gray-200 hover:border-primary/40 hover:bg-primary/5',
-                            isDealService && qty === 0 ? 'opacity-50' : ''
+                            ''
                           )}
                         >
                           {qty > 0 && (
@@ -1534,6 +1617,28 @@ export default function WalkInPage() {
               </div>
             )}
 
+            {(activeTab === 'all' || activeTab === 'products') && filteredProducts.length > 0 && (
+              <div className="mt-4">
+                {activeTab === 'all' && <p className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Products</p>}
+                <div className="grid grid-cols-2 lg:grid-cols-3 gap-2">
+                  {filteredProducts.map(p => {
+                    const qty = productQuantities[p.id] ?? 0
+                    const out = Number(p.quantity) <= 0
+                    return (
+                      <button key={p.id} type="button" disabled={out} onClick={() => addProduct(p)}
+                        className={cn('flex flex-col items-start p-3 rounded-xl text-left transition-all border relative',
+                          qty > 0 ? 'bg-[#0f4f4c] text-white border-[#0f4f4c] shadow-md' : 'bg-[#f2f9fb] border-[#d4ecef] hover:border-[#2f7672]/50',
+                          out ? 'opacity-50 cursor-not-allowed' : '')}>
+                        {qty > 0 && <div className="absolute top-2 right-2 bg-white text-[#0f4f4c] rounded-full w-5 h-5 flex items-center justify-center text-xs font-bold shadow-sm">{qty}</div>}
+                        <span className={cn('font-semibold text-sm leading-tight truncate w-full pr-5', qty > 0 ? 'text-white' : 'text-gray-900')}>{p.name}</span>
+                        <span className={cn('flex items-center gap-1 mt-1 text-xs', qty > 0 ? 'text-white/70' : 'text-gray-400')}><ShoppingBag className="w-3 h-3" />{out ? 'Out of stock' : `${Number(p.quantity)} ${p.unit} in stock`}</span>
+                        <span className={cn('text-sm font-bold mt-2', qty > 0 ? 'text-white' : 'text-[#0f4f4c]')}>{formatCurrency(Number(p.selling_price), currency)}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
             {activeTab === 'deals' && filteredDeals.length === 0 && (
               <div className="text-center py-8 text-gray-400 text-sm">No deals found</div>
             )}
@@ -1663,7 +1768,7 @@ export default function WalkInPage() {
         onClose={() => setFeedbackWalkIn(null)}
         ownerId={ownerId}
         staffId={feedbackWalkIn?.staff_id ?? null}
-        staffName={(feedbackWalkIn?.staff as StaffMember | undefined)?.name ?? 'Staff'}
+        staffName={(feedbackWalkIn?.staff as StaffMember | undefined)?.name ?? staffList.find(s => s.id === feedbackWalkIn?.staff_id)?.name ?? 'your stylist'}
         clientName={feedbackWalkIn?.client_name ?? ''}
         walkInId={feedbackWalkIn?.id}
       />

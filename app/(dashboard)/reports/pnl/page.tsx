@@ -1,443 +1,198 @@
 'use client'
 
-import { useEffect, useState } from 'react'
-import { format, startOfMonth, endOfMonth, subMonths } from 'date-fns'
+import { useCallback, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
-import {
-  TrendingUp, TrendingDown, ChevronLeft, ChevronRight, Download, Loader2, BarChart2,
-} from 'lucide-react'
+import { useCurrency } from '@/hooks/useCurrency'
+import { ReportFilters, rangeFor, type ReportRange } from '@/components/reports/ReportFilters'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
-} from 'recharts'
+import { BarChart2, Download, Info, Loader2, Package, TrendingDown, TrendingUp } from 'lucide-react'
 
-function fmt(n: number, currency = 'USD') {
-  return `${currency} ${Math.round(n).toLocaleString()}`
+type Pnl = {
+  revenue: number
+  sales: { services: number; products: number; memberships: number; discounts: number; tax: number; refunds: number; refunded_amount: number; sales: number }
+  cogs: { services: number; products_sold: number; salon_use: number; total: number }
+  gross_profit: number
+  writeoffs: number
+  expenses: { category: string; amount: number; n: number }[]
+  expenses_total: number
+  payroll: number
+  net_profit: number
+  stock_purchases: number
+  stock_value: number
+  pending_expenses: number
 }
 
-type OtherExpenses = {
-  staff_refreshments: number
-  salon_materials: number
-  inventory: number
-  utilities: number
-  rent: number
-  marketing: number
-  miscellaneous: number
+const CATEGORY_LABEL: Record<string, string> = {
+  rent: 'Rent', utilities: 'Utilities', salon_materials: 'Salon supplies', marketing: 'Marketing',
+  staff_refreshments: 'Staff refreshments', miscellaneous: 'Miscellaneous', maintenance: 'Repairs & maintenance', inventory: 'Stock purchases',
 }
-
-const emptyOther: OtherExpenses = {
-  staff_refreshments: 0, salon_materials: 0, inventory: 0, utilities: 0, rent: 0, marketing: 0, miscellaneous: 0,
-}
-
-type TrendMonth = { month: string; revenue: number; expenses: number; profit: number }
+const catLabel = (c: string) => CATEGORY_LABEL[c] ?? c.replace(/_/g, ' ').replace(/^\w/, (x) => x.toUpperCase())
 
 export default function PnLPage() {
   const { ownerId } = useUserContext()
-
-  const [selectedMonth, setSelectedMonth] = useState(() => startOfMonth(new Date()))
-  const [currency, setCurrency] = useState('USD')
-  const [salonName, setSalonName] = useState('')
+  const { formatAmount } = useCurrency()
+  const [range, setRange] = useState<ReportRange>(() => ({ ...rangeFor('month', { from: '', to: '' }), branch: null }))
+  const [data, setData] = useState<Pnl | null>(null)
   const [loading, setLoading] = useState(true)
-  const [pdfLoading, setPdfLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [salonName, setSalonName] = useState('')
+  const [pdf, setPdf] = useState(false)
 
-  const [apptRevenue, setApptRevenue] = useState(0)
-  const [walkinRevenue, setWalkinRevenue] = useState(0)
-  const [membershipRevenue, setMembershipRevenue] = useState(0)
-  const [apptDiscounts, setApptDiscounts] = useState(0)
-  const [walkinDiscounts, setWalkinDiscounts] = useState(0)
-  const [loyaltyRedeemed, setLoyaltyRedeemed] = useState(0)
-  const [salaryExpense, setSalaryExpense] = useState(0)
-  const [otherExpenses, setOtherExpenses] = useState<OtherExpenses>(emptyOther)
-  const [trendData, setTrendData] = useState<TrendMonth[]>([])
-  const [paymentBreakdown, setPaymentBreakdown] = useState<{ method: string; amount: number }[]>([])
-
-  useEffect(() => { loadAll() }, [ownerId, selectedMonth]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  async function loadMonthData(supabase: ReturnType<typeof createClient>, month: Date) {
-    const mStart = format(month, 'yyyy-MM-dd')
-    const mEnd = format(endOfMonth(month), 'yyyy-MM-dd')
-    const mStr = format(month, 'yyyy-MM-01')
-
-    const [ta, tw, te, tp, tm, tl] = await Promise.all([
-      supabase.from('appointments').select('total_amount, services(price), discount_amount, status')
-        .eq('user_id', ownerId).gte('appointment_date', mStart).lte('appointment_date', mEnd),
-      supabase.from('walk_ins').select('subtotal, discount_amount, total')
-        .eq('user_id', ownerId).gte('created_at', mStart + 'T00:00:00').lte('created_at', mEnd + 'T23:59:59'),
-      supabase.from('expenses').select('category, amount')
-        .eq('user_id', ownerId).gte('expense_date', mStart).lte('expense_date', mEnd),
-      supabase.from('payroll_entries').select('total_payable')
-        .eq('user_id', ownerId).eq('month', mStr),
-      supabase.from('membership_transactions').select('amount')
-        .eq('owner_id', ownerId).eq('type', 'payment')
-        .gte('created_at', mStart + 'T00:00:00').lte('created_at', mEnd + 'T23:59:59'),
-      supabase.from('loyalty_transactions').select('points')
-        .eq('user_id', ownerId).eq('type', 'redeem')
-        .gte('created_at', mStart + 'T00:00:00').lte('created_at', mEnd + 'T23:59:59'),
-    ])
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const completedAppts = (ta.data ?? []).filter((a: any) => a.status === 'completed')
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const aRev = completedAppts.reduce((s: number, a: any) => s + Number(a.total_amount ?? a.services?.price ?? 0), 0)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const aDisc = completedAppts.reduce((s: number, a: any) => s + Number(a.discount_amount ?? 0), 0)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const wRev = (tw.data ?? []).reduce((s: number, w: any) => s + Number(w.subtotal ?? 0), 0)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const wDisc = (tw.data ?? []).reduce((s: number, w: any) => s + Number(w.discount_amount ?? 0), 0)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const mRev = (tm.data ?? []).reduce((s: number, t: any) => s + Number(t.amount ?? 0), 0)
-
-    const expMap = { ...emptyOther }
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(te.data ?? []).forEach((e: any) => {
-      if (e.category in expMap) (expMap as Record<string, number>)[e.category] += Number(e.amount ?? 0)
-    })
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const sal = (tp.data ?? []).reduce((s: number, p: any) => s + Number(p.total_payable ?? 0), 0)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const loyaltyPts = (tl.data ?? []).reduce((s: number, t: any) => s + Number(t.points ?? 0), 0)
-    const totalExp = sal + Object.values(expMap).reduce((s, v) => s + v, 0)
-    const netRev = aRev + wRev + mRev - aDisc - wDisc - loyaltyPts
-
-    return { aRev, wRev, mRev, aDisc, wDisc, loyaltyPts, expMap, sal, totalExp, netRev }
-  }
-
-  async function loadAll() {
+  const load = useCallback(async () => {
+    if (!ownerId) return
     setLoading(true)
     const supabase = createClient()
-
-    const profileRes = await supabase.from('profiles')
-      .select('salon_name, salon_currency').eq('id', ownerId).single()
-    setSalonName(profileRes.data?.salon_name ?? '')
-    setCurrency(profileRes.data?.salon_currency ?? 'USD')
-
-    const { aRev, wRev, mRev, aDisc, wDisc, loyaltyPts, expMap, sal } = await loadMonthData(supabase, selectedMonth)
-    setApptRevenue(aRev)
-    setWalkinRevenue(wRev)
-    setMembershipRevenue(mRev)
-    setApptDiscounts(aDisc)
-    setWalkinDiscounts(wDisc)
-    setLoyaltyRedeemed(loyaltyPts)
-    setOtherExpenses(expMap)
-    setSalaryExpense(sal)
-
-    // Payment method breakdown for the selected month
-    const mStart = format(selectedMonth, 'yyyy-MM-dd')
-    const mEnd = format(endOfMonth(selectedMonth), 'yyyy-MM-dd')
-    const [pmAppt, pmWalkin] = await Promise.all([
-      supabase.from('appointments').select('payment_method, total_amount, services(price), status')
-        .eq('user_id', ownerId).gte('appointment_date', mStart).lte('appointment_date', mEnd),
-      supabase.from('walk_ins').select('payment_method, total')
-        .eq('user_id', ownerId).gte('created_at', mStart + 'T00:00:00').lte('created_at', mEnd + 'T23:59:59'),
+    const [{ data: d, error: e }, prof] = await Promise.all([
+      supabase.rpc('pnl_report', { p_from: range.from, p_to: range.to, p_branch: range.branch }),
+      supabase.from('profiles').select('salon_name').eq('id', ownerId).single(),
     ])
-    const pmMap = new Map<string, number>()
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(pmAppt.data ?? []).filter((a: any) => a.status === 'completed').forEach((a: any) => {
-      const m = a.payment_method ?? 'cash'
-      pmMap.set(m, (pmMap.get(m) ?? 0) + Number(a.total_amount ?? a.services?.price ?? 0))
-    })
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(pmWalkin.data ?? []).forEach((w: any) => {
-      const m = w.payment_method ?? 'cash'
-      pmMap.set(m, (pmMap.get(m) ?? 0) + Number(w.total ?? 0))
-    })
-    const breakdown = Array.from(pmMap.entries())
-      .map(([method, amount]) => ({ method: method.charAt(0).toUpperCase() + method.slice(1).replace(/_/g, ' '), amount }))
-      .filter(e => e.amount > 0)
-      .sort((a, b) => b.amount - a.amount)
-    setPaymentBreakdown(breakdown)
-
-    // 6-month trend
-    const months = Array.from({ length: 6 }, (_, i) => subMonths(selectedMonth, 5 - i))
-    const trend: TrendMonth[] = await Promise.all(months.map(async m => {
-      const d = await loadMonthData(supabase, m)
-      const rev = Math.round(d.netRev)
-      return {
-        month: format(m, 'MMM yy'),
-        revenue: rev,
-        expenses: Math.round(d.totalExp),
-        profit: Math.round(rev - d.totalExp),
-      }
-    }))
-    setTrendData(trend)
+    setSalonName(prof.data?.salon_name ?? '')
+    if (e) setError(/pnl_report/.test(e.message) ? 'Run the 20261129e database update in Supabase to enable this report.' : e.message)
+    else { setError(null); setData(d as Pnl) }
     setLoading(false)
+  }, [ownerId, range])
+
+   
+  useEffect(() => { void load() }, [load])
+
+  const lines = data ? [
+    { section: 'Revenue', rows: [
+      { label: 'Services', value: data.sales.services },
+      { label: 'Products', value: data.sales.products },
+      ...(data.sales.memberships ? [{ label: 'Memberships & packages sold', value: data.sales.memberships }] : []),
+    ], total: { label: 'Total revenue', value: data.revenue } },
+    { section: 'Cost of products used and sold', rows: [
+      { label: 'Used in services', value: -data.cogs.services },
+      { label: 'Products sold (cost)', value: -data.cogs.products_sold },
+      ...(data.cogs.salon_use ? [{ label: 'Other salon use', value: -data.cogs.salon_use }] : []),
+    ], total: { label: 'Gross profit', value: data.gross_profit } },
+    { section: 'Operating costs', rows: [
+      ...data.expenses.map((e) => ({ label: catLabel(e.category), value: -e.amount })),
+      ...(data.payroll ? [{ label: 'Payroll', value: -data.payroll }] : []),
+      ...(data.writeoffs ? [{ label: 'Stock written off (damaged, count differences)', value: -data.writeoffs }] : []),
+    ], total: { label: 'Net profit', value: data.net_profit } },
+  ] : []
+
+  function csv() {
+    if (!data) return
+    const rows = [['Profit & loss', salonName], ['Period', `${range.from} to ${range.to}`], []]
+    for (const s of lines) { rows.push([s.section]); s.rows.forEach((r) => rows.push([r.label, r.value.toFixed(2)])); rows.push([s.total.label, s.total.value.toFixed(2)]); rows.push([]) }
+    const blob = new Blob([rows.map((r) => r.map((c) => /[",\n]/.test(String(c ?? '')) ? `"${String(c).replace(/"/g, '""')}"` : c ?? '').join(',')).join('\n')], { type: 'text/csv' })
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `profit-and-loss-${range.from}-${range.to}.csv`; a.click()
   }
 
-  const grossRevenue = apptRevenue + walkinRevenue + membershipRevenue
-  const totalDiscounts = apptDiscounts + walkinDiscounts
-  const netRevenue = grossRevenue - totalDiscounts - loyaltyRedeemed
-  const totalOtherExpenses = Object.values(otherExpenses).reduce((s, v) => s + v, 0)
-  const totalExpenses = salaryExpense + totalOtherExpenses
-  const netProfit = netRevenue - totalExpenses
-  const profitMargin = netRevenue > 0 ? Math.round((netProfit / netRevenue) * 100) : 0
-
-  const expenseRows = [
-    { label: 'Salaries & Commissions', value: salaryExpense },
-    { label: 'Staff Refreshments', value: otherExpenses.staff_refreshments },
-    { label: 'Salon Materials', value: otherExpenses.salon_materials },
-    { label: 'Inventory', value: otherExpenses.inventory },
-    { label: 'Utilities', value: otherExpenses.utilities },
-    { label: 'Rent', value: otherExpenses.rent },
-    { label: 'Marketing', value: otherExpenses.marketing },
-    { label: 'Miscellaneous', value: otherExpenses.miscellaneous },
-  ]
-
-  async function downloadPDF() {
-    setPdfLoading(true)
+  async function downloadPdf() {
+    if (!data) return
+    setPdf(true)
     try {
-      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([
-        import('jspdf'),
-        import('jspdf-autotable'),
-      ])
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const doc = new jsPDF() as any
-      const W = doc.internal.pageSize.width
-
-      doc.setFillColor(60, 53, 145)
-      doc.rect(0, 0, W, 38, 'F')
-      doc.setTextColor(255, 255, 255)
-      doc.setFontSize(20)
-      doc.setFont('helvetica', 'bold')
-      doc.text('Profit & Loss Report', 14, 16)
-      doc.setFontSize(11)
-      doc.setFont('helvetica', 'normal')
-      doc.text(format(selectedMonth, 'MMMM yyyy'), 14, 26)
-      if (salonName) doc.text(salonName, 14, 34)
-
-      doc.setTextColor(30, 30, 30)
-      let y = 48
-
-      doc.setFontSize(13)
-      doc.setFont('helvetica', 'bold')
-      doc.text('INCOME', 14, y)
-      autoTable(doc, {
-        startY: y + 4,
-        head: [['Item', `Amount (${currency})`]],
-        body: [
-          ['Appointment Revenue', fmt(apptRevenue, currency)],
-          ['Walk-In Revenue', fmt(walkinRevenue, currency)],
-          ...(membershipRevenue > 0 ? [['Membership Revenue', fmt(membershipRevenue, currency)]] : []),
-          ['Gross Revenue', fmt(grossRevenue, currency)],
-          ['Less: Discounts Given', `(${fmt(totalDiscounts, currency)})`],
-          ...(loyaltyRedeemed > 0 ? [['Less: Loyalty Redeemed', `(${fmt(loyaltyRedeemed, currency)})`]] : []),
-          ['Net Revenue', fmt(netRevenue, currency)],
-        ],
-        theme: 'striped',
-        headStyles: { fillColor: [60, 53, 145] },
-        styles: { fontSize: 10 },
-      })
-
-      y = doc.lastAutoTable.finalY + 10
-      doc.setFontSize(13)
-      doc.setFont('helvetica', 'bold')
-      doc.text('EXPENSES', 14, y)
-      autoTable(doc, {
-        startY: y + 4,
-        head: [['Item', `Amount (${currency})`]],
-        body: [
-          ...expenseRows.map(r => [r.label, fmt(r.value, currency)]),
-          ['Total Expenses', fmt(totalExpenses, currency)],
-        ],
-        theme: 'striped',
-        headStyles: { fillColor: [60, 53, 145] },
-        styles: { fontSize: 10 },
-      })
-
-      y = doc.lastAutoTable.finalY + 12
-      doc.setFontSize(14)
-      doc.setFont('helvetica', 'bold')
-      const isProfit = netProfit >= 0
-      doc.setTextColor(isProfit ? 16 : 220, isProfit ? 185 : 38, isProfit ? 129 : 38)
-      doc.text(`NET ${isProfit ? 'PROFIT' : 'LOSS'}: ${fmt(Math.abs(netProfit), currency)}  (${profitMargin}% margin)`, 14, y)
-
-      if (paymentBreakdown.length > 0) {
-        y += 14
-        doc.setTextColor(30, 30, 30)
-        doc.setFontSize(13)
-        doc.setFont('helvetica', 'bold')
-        doc.text('REVENUE BY PAYMENT METHOD', 14, y)
+      const [{ default: jsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
+      const doc = new jsPDF()
+      doc.setFontSize(16); doc.text(`Profit & loss — ${salonName}`, 14, 18)
+      doc.setFontSize(10); doc.text(`${range.from} to ${range.to}`, 14, 25)
+      let y = 32
+      for (const s of lines) {
         autoTable(doc, {
-          startY: y + 4,
-          head: [['Payment Method', `Amount (${currency})`]],
-          body: paymentBreakdown.map(p => [p.method, fmt(p.amount, currency)]),
-          theme: 'striped',
-          headStyles: { fillColor: [60, 53, 145] },
-          styles: { fontSize: 10 },
+          startY: y, head: [[s.section, '']], body: [...s.rows.map((r) => [r.label, formatAmount(r.value)]), [s.total.label, formatAmount(s.total.value)]],
+          headStyles: { fillColor: [60, 53, 145] }, columnStyles: { 1: { halign: 'right' } }, theme: 'striped',
         })
+        y = (doc as unknown as { lastAutoTable: { finalY: number } }).lastAutoTable.finalY + 8
       }
-
-      doc.save(`Snipforce-PnL-${format(selectedMonth, 'MMMM-yyyy')}.pdf`)
-    } finally {
-      setPdfLoading(false)
-    }
+      doc.save(`profit-and-loss-${range.from}-${range.to}.pdf`)
+    } catch { toast.error('Could not create the PDF') }
+    setPdf(false)
   }
 
-  function prevMonth() { setSelectedMonth(m => startOfMonth(subMonths(m, 1))) }
-  function nextMonth() { setSelectedMonth(m => startOfMonth(subMonths(m, -1))) }
+  const margin = data && data.revenue > 0 ? Math.round((data.net_profit / data.revenue) * 100) : null
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto space-y-6">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 flex-wrap">
+    <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6 lg:p-8">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2 mb-1">
-            <BarChart2 className="w-5 h-5 text-primary" />
-            <h1 className="text-2xl font-bold text-gray-900">P&amp;L Report</h1>
-          </div>
-          <p className="text-gray-500 text-sm">Profit &amp; Loss Statement</p>
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900"><BarChart2 className="h-5 w-5 text-primary" /> Profit &amp; loss</h1>
+          <p className="mt-1 max-w-2xl text-sm text-gray-500">Revenue minus the cost of products used and sold, expenses and payroll. Stock you buy counts as cost when it’s used or sold — unused stock stays on the shelf as stock value.</p>
         </div>
-        <Button onClick={downloadPDF} disabled={pdfLoading} variant="outline"
-          className="border-primary/30 text-primary hover:bg-primary/5 gap-2">
-          {pdfLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-          Export PDF
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" size="sm" onClick={csv} disabled={!data} className="gap-1.5"><Download className="size-4" /> CSV</Button>
+          <Button variant="outline" size="sm" onClick={downloadPdf} disabled={!data || pdf} className="gap-1.5">{pdf ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />} PDF</Button>
+        </div>
       </div>
 
-      {/* Month navigation */}
-      <div className="flex items-center gap-3">
-        <button onClick={prevMonth} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
-          <ChevronLeft className="w-4 h-4 text-gray-600" />
-        </button>
-        <span className="font-semibold text-gray-900 min-w-[130px] text-center">{format(selectedMonth, 'MMMM yyyy')}</span>
-        <button onClick={nextMonth} className="p-1.5 rounded-lg hover:bg-gray-100 transition-colors">
-          <ChevronRight className="w-4 h-4 text-gray-600" />
-        </button>
-      </div>
+      <ReportFilters value={range} onChange={setRange} />
 
-      {loading ? (
-        <div className="flex items-center justify-center h-64">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
-        </div>
-      ) : (
+      {error && <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</div>}
+
+      {loading && !data ? (
+        <div className="grid gap-4 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="sf-skeleton h-24" />)}</div>
+      ) : data && (
         <>
-          {/* Net Profit Hero */}
-          <Card className={`border-2 ${netProfit >= 0 ? 'border-green-200 bg-green-50' : 'border-red-200 bg-red-50'}`}>
-            <CardContent className="pt-6 pb-6 text-center">
-              {netProfit >= 0
-                ? <TrendingUp className="w-10 h-10 text-green-600 mx-auto mb-3" />
-                : <TrendingDown className="w-10 h-10 text-red-500 mx-auto mb-3" />}
-              <p className="text-sm font-medium text-gray-600 mb-1">
-                Net {netProfit >= 0 ? 'Profit' : 'Loss'} — {format(selectedMonth, 'MMMM yyyy')}
-              </p>
-              <p className={`text-4xl font-bold ${netProfit >= 0 ? 'text-green-700' : 'text-red-600'}`}>
-                {fmt(Math.abs(netProfit), currency)}
-              </p>
-              <p className="text-sm text-gray-500 mt-2">Profit Margin: {profitMargin}%</p>
-            </CardContent>
-          </Card>
-
-          {/* Income + Expenses */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-            {/* Income */}
-            <Card className="border-gray-100">
-              <CardHeader className="pb-2 border-b border-gray-50">
-                <CardTitle className="text-base text-green-700 flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4" /> Income
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-3">
-                <div className="space-y-0">
-                  {[
-                    { label: 'Appointment Revenue', value: apptRevenue, sub: false },
-                    { label: 'Walk-In Revenue', value: walkinRevenue, sub: false },
-                    ...(membershipRevenue > 0 ? [{ label: 'Membership Revenue', value: membershipRevenue, sub: false }] : []),
-                    { label: 'Gross Revenue', value: grossRevenue, bold: true },
-                    { label: 'Less: Discounts Given', value: totalDiscounts, sub: true },
-                    ...(loyaltyRedeemed > 0 ? [{ label: 'Less: Loyalty Redeemed', value: loyaltyRedeemed, sub: true }] : []),
-                    { label: 'Net Revenue', value: netRevenue, bold: true, highlight: true },
-                  ].map(row => (
-                    <div key={row.label} className={`flex items-center justify-between py-2 ${row.highlight ? 'border-t border-green-200 mt-1' : ''}`}>
-                      <span className={`text-sm ${row.bold ? 'font-semibold text-gray-900' : 'text-gray-600'}`}>{row.label}</span>
-                      <span className={`text-sm font-mono ${row.highlight ? 'font-bold text-green-700' : row.bold ? 'font-bold text-gray-900' : row.sub ? 'text-red-500' : 'text-gray-900'}`}>
-                        {row.sub ? `(${fmt(row.value, currency)})` : fmt(row.value, currency)}
-                      </span>
-                    </div>
-                  ))}
+          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { l: 'Revenue', v: formatAmount(data.revenue), h: `${data.sales.sales} sale${data.sales.sales === 1 ? '' : 's'} · excl. tax`, I: TrendingUp },
+              { l: 'Gross profit', v: formatAmount(data.gross_profit), h: data.revenue > 0 ? `${Math.round((data.gross_profit / data.revenue) * 100)}% after product costs` : 'After product costs', I: Package },
+              { l: 'Costs', v: formatAmount(data.cogs.total + data.expenses_total + data.payroll + data.writeoffs), h: 'Products, expenses & payroll', I: TrendingDown },
+              { l: 'Net profit', v: formatAmount(data.net_profit), h: margin !== null ? `${margin}% margin` : '—', I: BarChart2, strong: true },
+            ].map((c) => (
+              <div key={c.l} className={`rounded-2xl p-4 shadow-sf-card ring-1 ${c.strong ? (data.net_profit >= 0 ? 'bg-[#1f1d4f] text-white ring-[#1f1d4f]' : 'bg-red-600 text-white ring-red-600') : 'bg-card ring-[#e6e5ef] dark:ring-white/8'}`}>
+                <div className="flex items-start justify-between">
+                  <p className={`text-[11.5px] font-semibold uppercase tracking-[0.05em] ${c.strong ? 'text-white/70' : 'text-gray-500'}`}>{c.l}</p>
+                  <c.I className={`size-4 ${c.strong ? 'text-white/70' : 'text-[#6a5fc9]'}`} />
                 </div>
-              </CardContent>
-            </Card>
+                <p className="mt-1 text-[22px] font-bold tracking-tight tabular-nums">{c.v}</p>
+                <p className={`mt-0.5 text-xs ${c.strong ? 'text-white/70' : 'text-gray-500'}`}>{c.h}</p>
+              </div>
+            ))}
+          </div>
 
-            {/* Expenses */}
-            <Card className="border-gray-100">
-              <CardHeader className="pb-2 border-b border-gray-50">
-                <CardTitle className="text-base text-red-600 flex items-center gap-2">
-                  <TrendingDown className="w-4 h-4" /> Expenses
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-3">
-                <div className="space-y-0">
-                  {expenseRows.map(row => (
-                    <div key={row.label} className="flex items-center justify-between py-2">
-                      <span className="text-sm text-gray-600">{row.label}</span>
-                      <span className={`text-sm font-mono ${row.value > 0 ? 'text-gray-900' : 'text-gray-400'}`}>
-                        {fmt(row.value, currency)}
-                      </span>
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+            <div className="overflow-hidden rounded-2xl bg-card shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+              {lines.map((s) => (
+                <div key={s.section} className="border-b border-[#efeef5] last:border-0 dark:border-white/8">
+                  <p className="bg-[#faf9fd] px-5 py-2.5 text-[11.5px] font-semibold uppercase tracking-[0.05em] text-gray-500 dark:bg-white/3">{s.section}</p>
+                  {s.rows.length === 0 && <p className="px-5 py-2.5 text-sm text-gray-400">Nothing recorded</p>}
+                  {s.rows.map((r) => (
+                    <div key={r.label} className="flex justify-between px-5 py-2 text-sm">
+                      <span className="text-gray-700">{r.label}</span>
+                      <span className={`tabular-nums ${r.value < 0 ? 'text-gray-700' : 'text-gray-900'}`}>{r.value < 0 ? `−${formatAmount(-r.value)}` : formatAmount(r.value)}</span>
                     </div>
                   ))}
-                  <div className="border-t border-red-200 mt-1 pt-2 flex items-center justify-between">
-                    <span className="text-sm font-semibold text-gray-900">Total Expenses</span>
-                    <span className="text-sm font-bold font-mono text-red-600">{fmt(totalExpenses, currency)}</span>
+                  <div className={`flex justify-between px-5 py-3 text-sm font-semibold ${s.total.label === 'Net profit' ? 'bg-[#f2f1fc] text-[15px] dark:bg-white/5' : ''}`}>
+                    <span className="text-gray-900">{s.total.label}</span>
+                    <span className={`tabular-nums ${s.total.value < 0 ? 'text-red-600' : 'text-gray-900'}`}>{s.total.value < 0 ? `−${formatAmount(-s.total.value)}` : formatAmount(s.total.value)}</span>
                   </div>
                 </div>
-              </CardContent>
-            </Card>
-          </div>
+              ))}
+            </div>
 
-          {/* Payment Method Breakdown */}
-          {paymentBreakdown.length > 0 && (
-            <Card className="border-gray-100">
-              <CardHeader className="pb-2 border-b border-gray-50">
-                <CardTitle className="text-base text-primary flex items-center gap-2">
-                  <BarChart2 className="w-4 h-4" /> Revenue by Payment Method
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="pt-3">
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                  {paymentBreakdown.map(({ method, amount }) => {
-                    const max = paymentBreakdown[0].amount || 1
-                    return (
-                      <div key={method} className="bg-gray-50 rounded-xl p-3">
-                        <p className="text-xs text-gray-500 mb-1">{method}</p>
-                        <p className="text-sm font-bold text-gray-900">{fmt(amount, currency)}</p>
-                        <div className="h-1.5 bg-gray-200 rounded-full mt-2">
-                          <div className="h-full bg-primary rounded-full" style={{ width: `${(amount / max) * 100}%` }} />
-                        </div>
-                      </div>
-                    )
-                  })}
+            <div className="space-y-4">
+              <div className="rounded-2xl bg-card p-4 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+                <p className="flex items-center gap-1.5 text-sm font-semibold text-gray-900"><Package className="size-4 text-[#6a5fc9]" /> Stock</p>
+                <div className="mt-2 space-y-1.5 text-sm">
+                  <div className="flex justify-between"><span className="text-gray-600">Bought in this period</span><span className="tabular-nums">{formatAmount(data.stock_purchases)}</span></div>
+                  <div className="flex justify-between"><span className="text-gray-600">Used & sold (at cost)</span><span className="tabular-nums">{formatAmount(data.cogs.total)}</span></div>
+                  <div className="flex justify-between font-semibold"><span>On the shelf now</span><span className="tabular-nums">{formatAmount(data.stock_value)}</span></div>
                 </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* 6-Month Trend */}
-          <Card className="border-gray-100">
-            <CardHeader className="pb-2 border-b border-gray-50">
-              <CardTitle className="text-base">6-Month Trend</CardTitle>
-            </CardHeader>
-            <CardContent className="pt-4">
-              <ResponsiveContainer width="100%" height={240}>
-                <BarChart data={trendData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" />
-                  <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false}
-                    tickFormatter={v => v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)} width={36} />
-                  <Tooltip formatter={(v, name) => [
-                    fmt(Number(v ?? 0), currency),
-                    name === 'revenue' ? 'Net Revenue' : name === 'expenses' ? 'Expenses' : 'Profit',
-                  ]} />
-                  <Legend formatter={v => v === 'revenue' ? 'Revenue' : v === 'expenses' ? 'Expenses' : 'Profit'} />
-                  <Bar dataKey="revenue" fill="#3fb187" radius={[4, 4, 0, 0]} maxBarSize={28} />
-                  <Bar dataKey="expenses" fill="#5b50c4" radius={[4, 4, 0, 0]} maxBarSize={28} />
-                  <Bar dataKey="profit" fill="#5f9bdc" radius={[4, 4, 0, 0]} maxBarSize={28} />
-                </BarChart>
-              </ResponsiveContainer>
-            </CardContent>
-          </Card>
+                <p className="mt-2 text-[12px] text-gray-500">Purchases show in <Link href="/expenses" className="text-primary hover:underline">Expenses</Link> for cash tracking, but only what’s used or sold is a cost here — so the same money isn’t counted twice.</p>
+              </div>
+              <div className="rounded-2xl bg-card p-4 text-sm shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+                <p className="font-semibold text-gray-900">Included in revenue</p>
+                <div className="mt-2 space-y-1.5">
+                  <div className="flex justify-between"><span className="text-gray-600">Discounts given</span><span className="tabular-nums">−{formatAmount(data.sales.discounts)}</span></div>
+                  <div className="flex justify-between"><span className="text-gray-600">Tax collected (not revenue)</span><span className="tabular-nums">{formatAmount(data.sales.tax)}</span></div>
+                  {data.sales.refunds > 0 && <div className="flex justify-between"><span className="text-gray-600">Refunded ({data.sales.refunds}), excluded</span><span className="tabular-nums">{formatAmount(data.sales.refunded_amount)}</span></div>}
+                </div>
+              </div>
+              {data.pending_expenses > 0 && (
+                <div className="flex gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-900">
+                  <Info className="mt-0.5 size-4 shrink-0" />
+                  <span>{data.pending_expenses} expense{data.pending_expenses === 1 ? ' is' : 's are'} waiting for approval and not included yet. <Link href="/expenses" className="font-medium underline">Review</Link></span>
+                </div>
+              )}
+              <p className="text-[12px] text-gray-500">See the breakdown by service and product in <Link href="/reports/sales" className="text-primary hover:underline">Sales</Link>.</p>
+            </div>
+          </div>
         </>
       )}
     </div>

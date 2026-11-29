@@ -35,8 +35,8 @@ type StaffPerf = {
 
 type MonthlyPoint = { month: string; revenue: number; appointments: number }
 type SupabaseRelation<T> = T | T[] | null | undefined
-type MonthlyAppointmentRow = { services?: SupabaseRelation<{ price: number | null }> }
-type MonthlyWalkInRow = { total: number | null }
+type MonthlyAppointmentRow = { id?: string; services?: SupabaseRelation<{ price: number | null }> }
+type MonthlyWalkInRow = { total: number | null; service_total?: number | null; appointment_id?: string | null }
 
 function relationOne<T>(value: SupabaseRelation<T>): T | null {
   if (Array.isArray(value)) return value[0] ?? null
@@ -90,12 +90,12 @@ export default function StaffPerformancePage() {
       supabase.from('staff').select('id, name, commission_rate').eq('user_id', ownerId).order('name'),
       supabase
         .from('appointments')
-        .select('staff_id, status, services(price), appointment_date')
+        .select('id, staff_id, status, services(price), appointment_date')
         .eq('user_id', ownerId),
       supabase
         .from('walk_ins')
-        .select('staff_id, total, created_at')
-        .eq('user_id', ownerId),
+        .select('staff_id, total, service_total, appointment_id, created_at')
+        .eq('user_id', ownerId).neq('payment_status', 'refunded'),
       supabase
         .from('reviews')
         .select('staff_id, rating')
@@ -105,6 +105,7 @@ export default function StaffPerformancePage() {
     const staffData = staffRes.data ?? []
     const appts = apptRes.data ?? []
     const walks = walkRes.data ?? []
+    const checkedOut = new Set(walks.map((w: { appointment_id?: string | null }) => w.appointment_id).filter(Boolean))
     const reviews = reviewRes.data ?? []
 
     // Aggregate per staff
@@ -133,6 +134,7 @@ export default function StaffPerformancePage() {
       p.totalAppointments++
       if (a.status === 'completed') {
         p.completedAppointments++
+        if (checkedOut.has(a.id)) return // its value is counted through the checkout sale
         const price = a.services?.price ?? 0
         p.totalRevenue += price
         if (a.appointment_date >= monthStart && a.appointment_date <= monthEnd) {
@@ -146,10 +148,11 @@ export default function StaffPerformancePage() {
       if (!w.staff_id || !map.has(w.staff_id)) return
       const p = map.get(w.staff_id)!
       p.totalWalkIns++
-      p.totalRevenue += w.total ?? 0
+      const value = Number(w.service_total ?? w.total ?? 0) // services only — retail products earn no commission
+      p.totalRevenue += value
       const wDate = format(new Date(w.created_at), 'yyyy-MM-dd')
       if (wDate >= monthStart && wDate <= monthEnd) {
-        p.monthRevenue += w.total ?? 0
+        p.monthRevenue += value
       }
     })
 
@@ -206,7 +209,7 @@ export default function StaffPerformancePage() {
       const [apptRes, walkRes] = await Promise.all([
         supabase
           .from('appointments')
-          .select('services(price)')
+          .select('id, services(price)')
           .eq('user_id', ownerId)
           .eq('staff_id', staffId)
           .eq('status', 'completed')
@@ -214,15 +217,18 @@ export default function StaffPerformancePage() {
           .lte('appointment_date', mEnd),
         supabase
           .from('walk_ins')
-          .select('total')
+          .select('total, service_total, appointment_id')
           .eq('user_id', ownerId)
           .eq('staff_id', staffId)
+          .neq('payment_status', 'refunded')
           .gte('created_at', startOfDay(new Date(mStart)).toISOString())
           .lte('created_at', new Date(mEnd + 'T23:59:59').toISOString()),
       ])
 
-      const apptRev = ((apptRes.data ?? []) as MonthlyAppointmentRow[]).reduce((sum, a) => sum + (relationOne(a.services)?.price ?? 0), 0)
-      const walkRev = ((walkRes.data ?? []) as MonthlyWalkInRow[]).reduce((sum, w) => sum + (w.total ?? 0), 0)
+      const mWalks = (walkRes.data ?? []) as MonthlyWalkInRow[]
+      const mChecked = new Set(mWalks.map((w) => w.appointment_id).filter(Boolean))
+      const apptRev = ((apptRes.data ?? []) as MonthlyAppointmentRow[]).reduce((sum, a) => sum + (a.id && mChecked.has(a.id) ? 0 : relationOne(a.services)?.price ?? 0), 0)
+      const walkRev = mWalks.reduce((sum, w) => sum + Number(w.service_total ?? w.total ?? 0), 0)
 
       points.push({
         month: monthLabel,

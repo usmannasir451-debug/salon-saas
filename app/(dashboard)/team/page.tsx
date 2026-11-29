@@ -1,840 +1,486 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import Link from 'next/link'
 import { toast } from 'sonner'
+import { formatDistanceToNow } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
-import { useRouter } from 'next/navigation'
-import { ROLE_LABELS, ROLE_COLORS } from '@/lib/roles'
-import type { SalonMember, UserRole } from '@/lib/types'
-import {
-  createTeamMember,
-  updateTeamMember,
-  resetTeamMemberPassword,
-  deleteTeamMember,
-  toggleTeamMemberStatus,
-} from './actions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Badge } from '@/components/ui/badge'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogFooter,
-} from '@/components/ui/dialog'
+  createTeamMember, updateTeamMember, resetTeamMemberPassword, toggleTeamMemberStatus, deleteTeamMember,
+} from './actions'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  UserCog,
-  Plus,
-  Trash2,
-  Loader2,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Pencil,
-  ShieldCheck,
-  Copy,
-  Check,
-  MessageCircle,
-  Power,
-  PowerOff,
-  GitBranch,
+  Building2, Check, Copy, Eye, KeyRound, Loader2, Lock, Pencil, Plus, ShieldCheck, Trash2, UserCog, UserPlus, Users,
 } from 'lucide-react'
-import { format } from 'date-fns'
-import { cn } from '@/lib/utils'
 
-type Branch = { id: string; name: string }
+type Role = {
+  id: string; name: string; description: string | null; permissions: string[]
+  appointment_scope: 'all' | 'own'; can_delete: boolean
+}
+type Member = {
+  id: string; member_user_id: string | null; email: string; display_name: string | null; status: string
+  role_id: string | null; branch_ids: string[] | null; staff_id: string | null; last_active_at: string | null; joined_at: string | null
+}
+type Ref = { id: string; name: string }
 
-const ALL_PERMISSIONS = [
-  { key: 'dashboard', label: 'Dashboard', description: 'View salon overview and KPIs' },
-  { key: 'appointments', label: 'Appointments', description: 'View and manage bookings' },
-  { key: 'calendar', label: 'Calendar', description: 'View appointment calendar' },
-  { key: 'walkin', label: 'Walk-In', description: 'Process walk-in customers and payments' },
-  { key: 'services', label: 'Services', description: 'View and manage services and deals' },
-  { key: 'memberships', label: 'Memberships', description: 'Manage membership plans and client packages' },
-  { key: 'staff', label: 'Staff', description: 'View and manage staff members' },
-  { key: 'performance', label: 'Performance', description: 'View staff performance reports' },
-  { key: 'reviews', label: 'Reviews', description: 'View customer reviews' },
-  { key: 'clients', label: 'Clients', description: 'View and manage client profiles' },
-  { key: 'inventory', label: 'Inventory', description: 'View and manage inventory' },
-  { key: 'expenses', label: 'Expenses', description: 'View and add expenses' },
-  { key: 'reports', label: 'Reports / P&L', description: 'View financial reports' },
+// Page access a role can grant, grouped like the sidebar
+export const ACCESS_GROUPS: { group: string; items: { key: string; label: string; hint?: string }[] }[] = [
+  { group: 'Front desk', items: [
+    { key: 'dashboard', label: 'Home dashboard', hint: 'Revenue and business numbers' },
+    { key: 'calendar', label: 'Calendar' },
+    { key: 'appointments', label: 'Appointments' },
+    { key: 'walkin', label: 'Checkout', hint: 'Take payments, sell products' },
+  ] },
+  { group: 'Clients', items: [
+    { key: 'clients', label: 'Clients' },
+    { key: 'memberships', label: 'Memberships & packages' },
+    { key: 'reviews', label: 'Reviews' },
+  ] },
+  { group: 'Catalog', items: [
+    { key: 'services', label: 'Services' },
+    { key: 'inventory', label: 'Inventory', hint: 'Receive and adjust stock' },
+  ] },
+  { group: 'Team', items: [
+    { key: 'staff', label: 'Staff' },
+    { key: 'performance', label: 'Performance' },
+    { key: 'attendance', label: 'Attendance' },
+  ] },
+  { group: 'Business', items: [
+    { key: 'reports_pnl', label: 'Sales & profit reports' },
+    { key: 'expenses', label: 'Expenses', hint: 'Entries need owner approval' },
+    { key: 'branches', label: 'Locations' },
+  ] },
 ]
+const ACCESS_LABEL: Record<string, string> = Object.fromEntries(ACCESS_GROUPS.flatMap((g) => g.items.map((i) => [i.key, i.label])))
 
-const PRESETS = [
-  {
-    label: 'Cashier Setup',
-    color: 'bg-green-50 text-green-700 border-green-200 hover:bg-green-100',
-    perms: ['appointments', 'calendar', 'walkin'],
-  },
-  {
-    label: 'Manager Setup',
-    color: 'bg-blue-50 text-blue-700 border-blue-200 hover:bg-blue-100',
-    perms: ['dashboard', 'appointments', 'calendar', 'walkin', 'services', 'memberships', 'staff', 'clients'],
-  },
-  {
-    label: 'Receptionist',
-    color: 'bg-purple-50 text-purple-700 border-purple-200 hover:bg-purple-100',
-    perms: ['appointments', 'calendar', 'walkin', 'memberships', 'clients'],
-  },
-]
+const selectCls = 'h-9 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm shadow-[0_1px_2px_rgb(23_22_58/0.04)] outline-none focus-visible:ring-4 focus-visible:ring-[#6a5fc9]/15'
 
-const emptyCreate = { displayName: '', email: '', password: '', permissions: [] as string[], branchId: '' }
-
-type CreatedCredentials = { displayName: string; email: string; password: string }
+function genPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+  const a = new Uint32Array(12); crypto.getRandomValues(a)
+  return Array.from(a, (n) => chars[n % chars.length]).join('')
+}
 
 export default function TeamPage() {
-  const { role, ownerId } = useUserContext()
-  const router = useRouter()
-
-  const [members, setMembers] = useState<SalonMember[]>([])
-  const [branches, setBranches] = useState<Branch[]>([])
+  const { ownerId, isOwner } = useUserContext()
+  const [tab, setTab] = useState<'users' | 'roles'>('users')
+  const [roles, setRoles] = useState<Role[]>([])
+  const [members, setMembers] = useState<Member[]>([])
+  const [branches, setBranches] = useState<Ref[]>([])
+  const [staff, setStaff] = useState<Ref[]>([])
   const [loading, setLoading] = useState(true)
 
-  // Add dialog
-  const [addOpen, setAddOpen] = useState(false)
-  const [addForm, setAddForm] = useState(emptyCreate)
-  const [adding, setAdding] = useState(false)
-  const [showAddPw, setShowAddPw] = useState(false)
+  const [userDialog, setUserDialog] = useState<Member | 'new' | null>(null)
+  const [roleDialog, setRoleDialog] = useState<Role | 'new' | null>(null)
+  const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null)
+  const [resetFor, setResetFor] = useState<Member | null>(null)
 
-  // Credentials shown after creation
-  const [createdCreds, setCreatedCreds] = useState<CreatedCredentials | null>(null)
-  const [copiedCreds, setCopiedCreds] = useState(false)
-
-  // Edit dialog
-  const [editMember, setEditMember] = useState<SalonMember | null>(null)
-  const [editName, setEditName] = useState('')
-  const [editPerms, setEditPerms] = useState<string[]>([])
-  const [editBranchId, setEditBranchId] = useState('')
-  const [editing, setEditing] = useState(false)
-
-  // Reset password dialog
-  const [resetMember, setResetMember] = useState<SalonMember | null>(null)
-  const [resetPw, setResetPw] = useState('')
-  const [resetting, setResetting] = useState(false)
-  const [showResetPw, setShowResetPw] = useState(false)
-
-  // Delete / status
-  const [removing, setRemoving] = useState<string | null>(null)
-  const [toggling, setToggling] = useState<string | null>(null)
-
-  // Inline password toggle per row
-  const [visiblePws, setVisiblePws] = useState<Set<string>>(new Set())
-
-  useEffect(() => {
-    if (role !== 'owner') {
-      router.replace('/dashboard')
-      return
-    }
-    loadData()
-  }, [role, router])
-
-  async function loadData() {
+  const load = useCallback(async () => {
+    if (!ownerId) return
     const supabase = createClient()
-    const [membersRes, branchesRes] = await Promise.all([
-      supabase.from('salon_members').select('*').order('invited_at', { ascending: false }),
+    await supabase.rpc('ensure_default_roles')
+    const [r, m, b, s] = await Promise.all([
+      supabase.from('team_roles').select('*').eq('owner_id', ownerId).order('created_at'),
+      supabase.from('salon_members').select('id, member_user_id, email, display_name, status, role_id, branch_ids, staff_id, last_active_at, joined_at').eq('owner_id', ownerId).order('joined_at', { ascending: false }),
       supabase.from('branches').select('id, name').eq('user_id', ownerId).order('name'),
+      supabase.from('staff').select('id, name').eq('user_id', ownerId).eq('is_active', true).order('name'),
     ])
-    setMembers((membersRes.data as SalonMember[]) ?? [])
-    setBranches((branchesRes.data ?? []) as Branch[])
+    if (r.error) toast.error(/team_roles/.test(r.error.message) ? 'Run the 20261129e database update in Supabase to enable roles.' : r.error.message)
+    setRoles((r.data as Role[]) ?? [])
+    setMembers((m.data as Member[]) ?? [])
+    setBranches((b.data as Ref[]) ?? [])
+    setStaff((s.data as Ref[]) ?? [])
     setLoading(false)
+  }, [ownerId])
+
+   
+  useEffect(() => { void load() }, [load])
+
+  const roleById = useMemo(() => new Map(roles.map((r) => [r.id, r])), [roles])
+  const usersPerRole = useMemo(() => {
+    const m = new Map<string, number>()
+    for (const u of members) if (u.role_id) m.set(u.role_id, (m.get(u.role_id) ?? 0) + 1)
+    return m
+  }, [members])
+
+  if (!isOwner) {
+    return <div className="p-8 text-sm text-gray-500">Only the business owner can manage users and roles.</div>
   }
 
-  function openEdit(m: SalonMember) {
-    setEditMember(m)
-    setEditName(m.display_name ?? ROLE_LABELS[m.role as UserRole] ?? m.role)
-    setEditPerms(m.permissions ?? [])
-    setEditBranchId(m.branch_id ?? '')
+  const branchText = (ids: string[] | null) => {
+    if (!ids || ids.length === 0) return branches.length > 1 ? 'All locations' : 'All'
+    return ids.map((id) => branches.find((b) => b.id === id)?.name ?? '—').join(', ')
   }
 
-  async function handleAdd(e: React.FormEvent) {
-    e.preventDefault()
-    if (!addForm.displayName.trim() || !addForm.email.trim() || !addForm.password.trim()) {
-      toast.error('Display name, email, and password are required')
-      return
-    }
-    if (addForm.permissions.length === 0) {
-      toast.error('Select at least one permission')
-      return
-    }
-    setAdding(true)
-    const res = await createTeamMember(
-      addForm.displayName,
-      addForm.email,
-      addForm.password,
-      addForm.permissions,
-      addForm.branchId || null
-    )
-    if ('error' in res) {
-      toast.error(res.error)
-    } else {
-      setAddOpen(false)
-      setCreatedCreds({
-        displayName: addForm.displayName,
-        email: res.email ?? addForm.email,
-        password: res.password ?? addForm.password,
-      })
-      setAddForm(emptyCreate)
-      setShowAddPw(false)
-      await loadData()
-    }
-    setAdding(false)
+  async function toggle(m: Member) {
+    const next = m.status === 'active' ? 'inactive' : 'active'
+    const res = await toggleTeamMemberStatus(m.id, next)
+    if (res.error) { toast.error(res.error); return }
+    toast.success(next === 'active' ? 'Login re-activated' : 'Login deactivated — they can no longer sign in')
+    void load()
   }
-
-  async function handleEdit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!editMember) return
-    if (editPerms.length === 0) {
-      toast.error('Select at least one permission')
-      return
-    }
-    setEditing(true)
-    const res = await updateTeamMember(editMember.id, editName, editPerms, editBranchId || null)
-    if ('error' in res) {
-      toast.error(res.error)
-    } else {
-      toast.success('Permissions updated')
-      setEditMember(null)
-      await loadData()
-    }
-    setEditing(false)
+  async function remove(m: Member) {
+    if (!window.confirm(`Remove ${m.display_name || m.email}? They will no longer be able to sign in.`)) return
+    const res = await deleteTeamMember(m.id)
+    if (res.error) { toast.error(res.error); return }
+    toast.success('User removed'); void load()
   }
-
-  async function handleReset(e: React.FormEvent) {
-    e.preventDefault()
-    if (!resetMember || !resetMember.member_user_id) return
-    if (resetPw.length < 6) {
-      toast.error('Password must be at least 6 characters')
-      return
-    }
-    setResetting(true)
-    const res = await resetTeamMemberPassword(resetMember.id, resetMember.member_user_id, resetPw)
-    if ('error' in res) {
-      toast.error(res.error)
-    } else {
-      toast.success('Password reset successfully')
-      setResetMember(null)
-      setResetPw('')
-      await loadData()
-    }
-    setResetting(false)
-  }
-
-  async function handleToggleStatus(member: SalonMember) {
-    const newStatus = member.status === 'active' ? 'inactive' : 'active'
-    setToggling(member.id)
-    const res = await toggleTeamMemberStatus(member.id, newStatus)
-    if ('error' in res) {
-      toast.error(res.error)
-    } else {
-      toast.success(newStatus === 'active' ? 'Member activated' : 'Member deactivated')
-      setMembers((prev) =>
-        prev.map((m) => (m.id === member.id ? { ...m, status: newStatus as SalonMember['status'] } : m))
-      )
-    }
-    setToggling(null)
-  }
-
-  async function handleDelete(member: SalonMember) {
-    if (!confirm(`Permanently remove ${member.display_name || member.email}? This cannot be undone.`)) return
-    setRemoving(member.id)
-    const res = await deleteTeamMember(member.id)
-    if ('error' in res) {
-      toast.error(res.error)
-    } else {
-      toast.success('Team member removed')
-      setMembers((prev) => prev.filter((m) => m.id !== member.id))
-    }
-    setRemoving(null)
-  }
-
-  function togglePw(id: string) {
-    setVisiblePws((prev) => {
-      const next = new Set(prev)
-      next.has(id) ? next.delete(id) : next.add(id)
-      return next
-    })
-  }
-
-  function togglePerm(key: string, current: string[], setter: (p: string[]) => void) {
-    setter(current.includes(key) ? current.filter((k) => k !== key) : [...current, key])
-  }
-
-  function copyCredentials(creds: CreatedCredentials) {
-    const origin = window.location.origin
-    navigator.clipboard.writeText(
-      `Welcome to Snipforce!\nLogin URL: ${origin}/login\nEmail: ${creds.email}\nPassword: ${creds.password}\nDisplay Name: ${creds.displayName}`
-    )
-    setCopiedCreds(true)
-    setTimeout(() => setCopiedCreds(false), 2000)
-  }
-
-  function shareWhatsApp(creds: CreatedCredentials) {
-    const origin = window.location.origin
-    const msg = encodeURIComponent(
-      `Welcome to our salon system!\nLogin at: ${origin}/login\nEmail: ${creds.email}\nPassword: ${creds.password}`
-    )
-    window.open(`https://wa.me/?text=${msg}`, '_blank')
-  }
-
-  const BranchSelect = ({
-    value,
-    onChange,
-  }: {
-    value: string
-    onChange: (v: string) => void
-  }) => (
-    <div className="space-y-1.5">
-      <Label className="flex items-center gap-1.5">
-        <GitBranch className="w-3.5 h-3.5 text-gray-400" />
-        Assigned Branch
-        <span className="text-gray-400 font-normal text-xs">(optional)</span>
-      </Label>
-      <Select value={value || '_all'} onValueChange={(v) => onChange((v ?? '') === '_all' ? '' : (v ?? ''))}>
-        <SelectTrigger className="h-9">
-          <SelectValue placeholder="All branches">
-            {value ? (branches.find(b => b.id === value)?.name ?? undefined) : 'All branches'}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="_all">All branches</SelectItem>
-          {branches.map((b) => (
-            <SelectItem key={b.id} value={b.id}>{b.name}</SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-      <p className="text-xs text-gray-400">
-        If assigned, this member will only see data for that branch
-      </p>
-    </div>
-  )
-
-  const PermissionsGrid = ({
-    perms,
-    setPerms,
-  }: {
-    perms: string[]
-    setPerms: (p: string[]) => void
-  }) => (
-    <div className="space-y-2">
-      <div className="flex items-center justify-between">
-        <Label>Access Rights</Label>
-        <div className="flex gap-3 text-xs">
-          {PRESETS.map((preset) => (
-            <button
-              key={preset.label}
-              type="button"
-              onClick={() => setPerms(preset.perms)}
-              className={cn('px-2 py-1 rounded-md border text-xs font-medium transition-colors', preset.color)}
-            >
-              {preset.label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="flex gap-2 text-xs justify-end">
-        <button
-          type="button"
-          onClick={() => setPerms(ALL_PERMISSIONS.map((p) => p.key))}
-          className="text-primary hover:underline"
-        >
-          Select all
-        </button>
-        <span className="text-gray-300">·</span>
-        <button
-          type="button"
-          onClick={() => setPerms([])}
-          className="text-gray-500 hover:underline"
-        >
-          Clear
-        </button>
-      </div>
-      <div className="rounded-lg border border-gray-100 bg-gray-50/50 divide-y divide-gray-100">
-        {ALL_PERMISSIONS.map((p) => (
-          <label
-            key={p.key}
-            className="flex items-start gap-3 cursor-pointer px-3 py-2.5 hover:bg-white transition-colors"
-          >
-            <input
-              type="checkbox"
-              checked={perms.includes(p.key)}
-              onChange={() => togglePerm(p.key, perms, setPerms)}
-              className="mt-0.5 w-4 h-4 rounded border-gray-300 text-primary accent-primary cursor-pointer"
-            />
-            <div>
-              <p className="text-sm font-medium text-gray-800 leading-tight">{p.label}</p>
-              <p className="text-xs text-gray-400 mt-0.5">{p.description}</p>
-            </div>
-          </label>
-        ))}
-      </div>
-      <p className="text-xs text-gray-400">
-        {perms.length} of {ALL_PERMISSIONS.length} pages selected
-      </p>
-    </div>
-  )
-
-  if (role !== 'owner') return null
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-4xl mx-auto">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-8">
+    <div className="mx-auto max-w-6xl space-y-6 p-4 md:p-6 lg:p-8">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
-            <UserCog className="w-6 h-6 text-primary" />
-            Team Members
-          </h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Create portal accounts with custom page access for your team
+          <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900"><UserCog className="h-5 w-5 text-primary" /> Users &amp; roles</h1>
+          <p className="mt-1 max-w-2xl text-sm text-gray-500">
+            Users are people who sign in — managers, receptionists, cashiers. Roles decide what they can open.
+            Stylists who only perform services don’t need a login: add them under <Link href="/staff" className="text-primary hover:underline">Staff</Link>.
           </p>
         </div>
-        <Button onClick={() => setAddOpen(true)} className="bg-primary hover:bg-primary/90 gap-2">
-          <Plus className="w-4 h-4" />
-          <span className="hidden sm:inline">Add Team Member</span>
-          <span className="sm:hidden">Add</span>
-        </Button>
+        {tab === 'users'
+          ? <Button onClick={() => setUserDialog('new')} className="gap-1.5"><UserPlus className="size-4" /> Add user</Button>
+          : <Button onClick={() => setRoleDialog('new')} className="gap-1.5"><Plus className="size-4" /> New role</Button>}
       </div>
 
-      {/* Members list */}
+      <div className="flex w-fit gap-1 rounded-[11px] bg-[#ecebf3] p-[3px] text-sm dark:bg-muted">
+        {([['users', 'Users', Users, members.length], ['roles', 'Roles', ShieldCheck, roles.length]] as const).map(([k, l, I, n]) => (
+          <button key={k} type="button" onClick={() => setTab(k)}
+            className={`flex items-center gap-1.5 whitespace-nowrap rounded-[8px] px-3.5 py-1.5 font-medium transition ${tab === k ? 'bg-card text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}>
+            <I className="size-4" /> {l} <span className="rounded-full bg-[#ecebf3] px-1.5 text-[11px] text-gray-500 dark:bg-white/10">{n}</span>
+          </button>
+        ))}
+      </div>
+
       {loading ? (
-        <div className="flex items-center justify-center h-48">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
-        </div>
-      ) : members.length === 0 ? (
-        <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">
-          <div className="w-16 h-16 bg-primary/10 rounded-2xl flex items-center justify-center mx-auto mb-4">
-            <UserCog className="w-8 h-8 text-primary" />
+        <div className="space-y-2">{[0, 1, 2].map((i) => <div key={i} className="sf-skeleton h-16" />)}</div>
+      ) : tab === 'users' ? (
+        members.length === 0 ? (
+          <div className="rounded-2xl bg-card p-10 text-center shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+            <Users className="mx-auto size-8 text-[#8a80d9]" />
+            <p className="mt-3 font-semibold text-gray-900">No users yet</p>
+            <p className="mx-auto mt-1 max-w-sm text-sm text-gray-500">Give your manager, receptionist or cashier their own login. You choose their role and which locations they can use.</p>
+            <Button className="mt-4 gap-1.5" onClick={() => setUserDialog('new')}><UserPlus className="size-4" /> Add the first user</Button>
           </div>
-          <h3 className="text-lg font-semibold text-gray-900 mb-1">No team members yet</h3>
-          <p className="text-gray-400 text-sm mb-6">
-            Create accounts for your staff with custom access rights
-          </p>
-          <Button onClick={() => setAddOpen(true)} className="bg-primary hover:bg-primary/90 gap-2">
-            <Plus className="w-4 h-4" /> Add First Member
-          </Button>
-        </div>
-      ) : (
-        <Card className="border-gray-100">
-          <CardHeader className="pb-2 border-b border-gray-50">
-            <CardTitle className="text-base">
-              {members.length} team member{members.length !== 1 ? 's' : ''}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="p-0">
-            <div className="divide-y divide-gray-50">
-              {members.map((member) => {
-                const label = member.display_name || ROLE_LABELS[member.role as UserRole] || member.role
-                const hasCustomPerms = member.permissions && member.permissions.length > 0
-                const showPw = visiblePws.has(member.id)
-                const isInactive = member.status === 'inactive'
-                const assignedBranch = member.branch_id ? branches.find(b => b.id === member.branch_id) : null
-                return (
-                  <div
-                    key={member.id}
-                    className={cn(
-                      'flex items-start sm:items-center gap-3 px-4 py-3.5',
-                      isInactive && 'opacity-60'
-                    )}
-                  >
-                    <div className="w-9 h-9 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                      <span className="text-primary font-bold text-sm">
-                        {label[0]?.toUpperCase()}
-                      </span>
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <p className="text-sm font-semibold text-gray-800">{label}</p>
-                        <p className="text-sm text-gray-500 truncate">{member.email}</p>
-                        {hasCustomPerms ? (
-                          <Badge className="text-xs bg-primary/5 text-primary border-primary/20 gap-1">
-                            <ShieldCheck className="w-3 h-3" />
-                            {member.permissions!.length} pages
-                          </Badge>
-                        ) : (
-                          <Badge className={cn('text-xs', ROLE_COLORS[member.role as UserRole])}>
-                            {ROLE_LABELS[member.role as UserRole]}
-                          </Badge>
-                        )}
-                        {assignedBranch && (
-                          <Badge className="text-xs bg-blue-50 text-blue-700 border-blue-200 gap-1">
-                            <GitBranch className="w-3 h-3" />
-                            {assignedBranch.name}
-                          </Badge>
-                        )}
-                        {isInactive ? (
-                          <Badge className="text-xs bg-gray-100 text-gray-500 border-gray-200">
-                            Inactive
-                          </Badge>
-                        ) : member.status === 'active' ? (
-                          <Badge className="text-xs bg-green-50 text-green-700 border-green-200 gap-1">
-                            <CheckCircle2 className="w-3 h-3" /> Active
-                          </Badge>
-                        ) : (
-                          <Badge className="text-xs bg-yellow-50 text-yellow-700 border-yellow-200">
-                            Pending
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-3 mt-0.5 text-xs text-gray-400 flex-wrap">
-                        <span>Added {format(new Date(member.invited_at), 'MMM d, yyyy')}</span>
-                        {member.last_set_password && (
-                          <span className="flex items-center gap-1">
-                            <span>PW:</span>
-                            <span className="font-mono">
-                              {showPw ? member.last_set_password : '••••••••'}
-                            </span>
-                            <button
-                              onClick={() => togglePw(member.id)}
-                              className="hover:text-gray-600"
-                            >
-                              {showPw ? <EyeOff className="w-3 h-3" /> : <Eye className="w-3 h-3" />}
-                            </button>
+        ) : (
+          <div className="overflow-hidden rounded-2xl bg-card shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+            <table className="w-full text-sm">
+              <thead className="border-b border-[#efeef5] bg-[#faf9fd] text-left dark:border-white/8 dark:bg-white/3">
+                <tr><th className="px-4 py-2.5">User</th><th className="px-4 py-2.5">Role</th><th className="hidden px-4 py-2.5 md:table-cell">Locations</th><th className="hidden px-4 py-2.5 lg:table-cell">Last active</th><th className="px-4 py-2.5" /></tr>
+              </thead>
+              <tbody>
+                {members.map((m) => {
+                  const r = m.role_id ? roleById.get(m.role_id) : undefined
+                  const linked = m.staff_id ? staff.find((s) => s.id === m.staff_id)?.name : null
+                  return (
+                    <tr key={m.id} className={`border-b border-[#efeef5] last:border-0 dark:border-white/6 ${m.status !== 'active' ? 'opacity-60' : ''}`}>
+                      <td className="px-4 py-3">
+                        <div className="flex items-center gap-3">
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e0daf8] to-[#f7d6e4] text-xs font-semibold text-[#3c3591]">
+                            {(m.display_name || m.email).slice(0, 2).toUpperCase()}
                           </span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0">
-                      <button
-                        onClick={() => openEdit(member)}
-                        title="Edit permissions"
-                        className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-primary transition-colors"
-                      >
-                        <Pencil className="w-4 h-4" />
-                      </button>
-                      {member.member_user_id && (
-                        <button
-                          onClick={() => {
-                            setResetMember(member)
-                            setResetPw('')
-                            setShowResetPw(false)
-                          }}
-                          title="Reset password"
-                          className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-gray-700 transition-colors"
-                        >
-                          <KeyRound className="w-4 h-4" />
-                        </button>
-                      )}
-                      <button
-                        onClick={() => handleToggleStatus(member)}
-                        disabled={toggling === member.id}
-                        title={isInactive ? 'Activate member' : 'Deactivate member'}
-                        className={cn(
-                          'p-1.5 rounded-lg transition-colors',
-                          isInactive
-                            ? 'hover:bg-green-50 text-gray-400 hover:text-green-600'
-                            : 'hover:bg-orange-50 text-gray-400 hover:text-orange-600'
-                        )}
-                      >
-                        {toggling === member.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : isInactive ? (
-                          <Power className="w-4 h-4" />
-                        ) : (
-                          <PowerOff className="w-4 h-4" />
-                        )}
-                      </button>
-                      <button
-                        onClick={() => handleDelete(member)}
-                        disabled={removing === member.id}
-                        title="Remove member"
-                        className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors"
-                      >
-                        {removing === member.id ? (
-                          <Loader2 className="w-4 h-4 animate-spin" />
-                        ) : (
-                          <Trash2 className="w-4 h-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                )
-              })}
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-gray-900">{m.display_name || m.email.split('@')[0]}{m.status !== 'active' && <span className="ml-2 text-xs font-normal text-gray-500">(deactivated)</span>}</p>
+                            <p className="truncate text-xs text-gray-500">{m.email}{linked ? ` · staff profile: ${linked}` : ''}</p>
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-4 py-3">
+                        {r ? <span className="inline-flex items-center gap-1 rounded-full bg-[#efeefb] px-2.5 py-0.5 text-xs font-medium text-[#3c3591] dark:bg-white/10 dark:text-white">{r.name}</span>
+                           : <span className="text-xs text-amber-700">No role</span>}
+                      </td>
+                      <td className="hidden px-4 py-3 text-gray-600 md:table-cell">{branchText(m.branch_ids)}</td>
+                      <td className="hidden px-4 py-3 text-gray-500 lg:table-cell">{m.last_active_at ? formatDistanceToNow(new Date(m.last_active_at), { addSuffix: true }) : 'Never signed in'}</td>
+                      <td className="px-4 py-3">
+                        <div className="flex justify-end gap-1">
+                          <Button size="icon-sm" variant="ghost" title="Edit" onClick={() => setUserDialog(m)}><Pencil className="size-4" /></Button>
+                          {m.member_user_id && <Button size="icon-sm" variant="ghost" title="Reset password" onClick={() => setResetFor(m)}><KeyRound className="size-4" /></Button>}
+                          <Button size="icon-sm" variant="ghost" title={m.status === 'active' ? 'Deactivate' : 'Re-activate'} onClick={() => toggle(m)}>{m.status === 'active' ? <Lock className="size-4" /> : <Check className="size-4" />}</Button>
+                          <Button size="icon-sm" variant="ghost" title="Remove" className="text-red-600 hover:bg-red-50" onClick={() => remove(m)}><Trash2 className="size-4" /></Button>
+                        </div>
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+        )
+      ) : (
+        <div className="grid gap-4 md:grid-cols-2">
+          {roles.map((r) => (
+            <div key={r.id} className="rounded-2xl bg-card p-5 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+              <div className="flex items-start gap-3">
+                <span className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#efeefb] to-[#fbe9f2] text-[#3c3591]"><ShieldCheck className="size-5" /></span>
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold text-gray-900">{r.name}</p>
+                  <p className="text-xs text-gray-500">{usersPerRole.get(r.id) ?? 0} user{(usersPerRole.get(r.id) ?? 0) === 1 ? '' : 's'}{r.description ? ` · ${r.description}` : ''}</p>
+                </div>
+                <Button size="icon-sm" variant="ghost" onClick={() => setRoleDialog(r)} title="Edit role"><Pencil className="size-4" /></Button>
+              </div>
+              <div className="mt-3 flex flex-wrap gap-1.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-[#fdf0f6] px-2 py-0.5 text-[11.5px] font-medium text-[#941c5a]">
+                  <Eye className="size-3" /> {r.appointment_scope === 'own' ? 'Own appointments only' : 'All appointments in their locations'}
+                </span>
+                {r.can_delete && <span className="rounded-full bg-[#fde2e2] px-2 py-0.5 text-[11.5px] font-medium text-[#b42318]">Can delete records</span>}
+                {r.permissions.map((p) => ACCESS_LABEL[p] && (
+                  <span key={p} className="rounded-full bg-[#f2f1fc] px-2 py-0.5 text-[11.5px] text-[#3f3797] dark:bg-white/8 dark:text-white/80">{ACCESS_LABEL[p]}</span>
+                ))}
+              </div>
             </div>
-          </CardContent>
-        </Card>
+          ))}
+          <p className="text-xs text-gray-500 md:col-span-2">Billing, settings, payroll and users are always owner-only.</p>
+        </div>
       )}
 
-      {/* ── Add Team Member Dialog ── */}
-      <Dialog
-        open={addOpen}
-        onOpenChange={(o) => {
-          setAddOpen(o)
-          if (!o) {
-            setAddForm(emptyCreate)
-            setShowAddPw(false)
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Plus className="w-4 h-4 text-primary" />
-              Add Team Member
-            </DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleAdd} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label>Display Name</Label>
-              <Input
-                placeholder="e.g. Front Desk Manager"
-                value={addForm.displayName}
-                onChange={(e) => setAddForm({ ...addForm, displayName: e.target.value })}
-                required
-              />
-              <p className="text-xs text-gray-400">How they appear in the team list</p>
+      {userDialog && (
+        <UserDialog
+          member={userDialog === 'new' ? null : userDialog}
+          roles={roles} branches={branches} staff={staff}
+          onClose={() => setUserDialog(null)}
+          onCreated={(c) => { setUserDialog(null); if (c) setCredentials(c); void load() }}
+        />
+      )}
+      {roleDialog && (
+        <RoleDialog
+          role={roleDialog === 'new' ? null : roleDialog}
+          ownerId={ownerId}
+          inUse={roleDialog !== 'new' ? usersPerRole.get(roleDialog.id) ?? 0 : 0}
+          onClose={() => setRoleDialog(null)}
+          onSaved={() => { setRoleDialog(null); void load() }}
+        />
+      )}
+      {credentials && (
+        <Dialog open onOpenChange={(o) => { if (!o) setCredentials(null) }}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader><DialogTitle>User created</DialogTitle></DialogHeader>
+            <p className="text-sm text-gray-600">Share these sign-in details with them. They can change the password after signing in.</p>
+            <div className="space-y-2 rounded-xl bg-[#f6f5fb] p-3 font-mono text-sm dark:bg-white/5">
+              <p>Email: {credentials.email}</p>
+              {credentials.password && <p>Password: {credentials.password}</p>}
             </div>
-            <div className="space-y-1.5">
-              <Label>Email Address</Label>
-              <Input
-                type="email"
-                placeholder="staff@example.com"
-                value={addForm.email}
-                onChange={(e) => setAddForm({ ...addForm, email: e.target.value })}
-                required
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label>Password</Label>
-              <div className="relative">
-                <Input
-                  type={showAddPw ? 'text' : 'password'}
-                  placeholder="Min. 6 characters"
-                  value={addForm.password}
-                  onChange={(e) => setAddForm({ ...addForm, password: e.target.value })}
-                  minLength={6}
-                  required
-                  className="pr-9"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowAddPw((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                >
-                  {showAddPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            {branches.length > 0 && (
-              <BranchSelect
-                value={addForm.branchId}
-                onChange={(v) => setAddForm({ ...addForm, branchId: v })}
-              />
-            )}
-
-            <PermissionsGrid
-              perms={addForm.permissions}
-              setPerms={(perms) => setAddForm({ ...addForm, permissions: perms })}
-            />
-
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setAddOpen(false)} size="sm">
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                className="bg-primary hover:bg-primary/90"
-                size="sm"
-                disabled={adding}
-              >
-                {adding && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
-                Create Account
-              </Button>
+              <Button variant="outline" size="sm" className="gap-1.5" onClick={() => { void navigator.clipboard.writeText(`SnipForce sign-in\n${window.location.origin}/login\nEmail: ${credentials.email}${credentials.password ? `\nPassword: ${credentials.password}` : ''}`); toast.success('Copied') }}><Copy className="size-4" /> Copy</Button>
+              <Button size="sm" onClick={() => setCredentials(null)}>Done</Button>
             </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
+          </DialogContent>
+        </Dialog>
+      )}
+      {resetFor && <ResetDialog member={resetFor} onClose={() => setResetFor(null)} />}
+    </div>
+  )
+}
 
-      {/* ── Credentials Summary Dialog ── */}
-      <Dialog
-        open={createdCreds !== null}
-        onOpenChange={(o) => {
-          if (!o) setCreatedCreds(null)
-        }}
-      >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-green-700">
-              <CheckCircle2 className="w-5 h-5 text-green-600" />
-              Account Created!
-            </DialogTitle>
-          </DialogHeader>
-          {createdCreds && (
-            <div className="space-y-4">
-              <div className="bg-green-50 border border-green-200 rounded-xl p-4 space-y-2">
-                <p className="text-xs font-semibold text-green-700 uppercase tracking-wide">Login Credentials</p>
-                <div className="space-y-1.5 text-sm">
-                  <div>
-                    <span className="text-gray-500 text-xs">Name</span>
-                    <p className="font-semibold text-gray-900">{createdCreds.displayName}</p>
-                  </div>
-                  <div>
-                    <span className="text-gray-500 text-xs">Email</span>
-                    <p className="font-mono text-gray-900">{createdCreds.email}</p>
-                  </div>
-                  <div>
-                    <span className="text-gray-500 text-xs">Password</span>
-                    <p className="font-mono text-gray-900">{createdCreds.password}</p>
-                  </div>
-                </div>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  variant="outline"
-                  className="flex-1 gap-2"
-                  onClick={() => copyCredentials(createdCreds)}
-                >
-                  {copiedCreds ? (
-                    <><Check className="w-4 h-4 text-green-600" /> Copied!</>
-                  ) : (
-                    <><Copy className="w-4 h-4" /> Copy</>
-                  )}
-                </Button>
-                <Button
-                  className="flex-1 gap-2 bg-green-600 hover:bg-green-700 text-white"
-                  onClick={() => shareWhatsApp(createdCreds)}
-                >
-                  <MessageCircle className="w-4 h-4" />
-                  WhatsApp
-                </Button>
-              </div>
-              <Button
-                variant="outline"
-                className="w-full"
-                onClick={() => setCreatedCreds(null)}
-              >
-                Done
-              </Button>
+function UserDialog({ member, roles, branches, staff, onClose, onCreated }: {
+  member: Member | null; roles: Role[]; branches: Ref[]; staff: Ref[]
+  onClose: () => void; onCreated: (c: { email: string; password: string } | null) => void
+}) {
+  const [name, setName] = useState(member?.display_name ?? '')
+  const [email, setEmail] = useState(member?.email ?? '')
+  const [password, setPassword] = useState(() => genPassword())
+  const [roleId, setRoleId] = useState(member?.role_id ?? roles.find((r) => r.name === 'Cashier')?.id ?? roles[0]?.id ?? '')
+  const [allBranches, setAllBranches] = useState(!member?.branch_ids || member.branch_ids.length === 0)
+  const [branchIds, setBranchIds] = useState<string[]>(member?.branch_ids ?? (branches.length === 1 ? [] : []))
+  const [staffId, setStaffId] = useState(member?.staff_id ?? '')
+  const [saving, setSaving] = useState(false)
+  const role = roles.find((r) => r.id === roleId)
+
+  async function save() {
+    if (!name.trim()) { toast.error('Enter their name'); return }
+    if (!member && !/^\S+@\S+\.\S+$/.test(email.trim())) { toast.error('Enter a valid email'); return }
+    if (!member && password.length < 8) { toast.error('Password must be at least 8 characters'); return }
+    if (!allBranches && branchIds.length === 0) { toast.error('Choose at least one location'); return }
+    const access = { roleId, branchIds: allBranches ? null : branchIds, staffId: staffId || null }
+    setSaving(true)
+    const res = member
+      ? await updateTeamMember(member.id, name, access)
+      : await createTeamMember(name, email, password, access)
+    setSaving(false)
+    if ('error' in res && res.error) { toast.error(res.error); return }
+    toast.success(member ? 'User updated' : 'User created')
+    const created = res as { email?: string; password?: string | null }
+    onCreated(!member && created.email ? { email: created.email, password: created.password ?? '' } : null)
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader><DialogTitle>{member ? 'Edit user' : 'Add user'}</DialogTitle></DialogHeader>
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5"><Label htmlFor="u-n">Name</Label><Input id="u-n" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sara Ahmed" /></div>
+            <div className="space-y-1.5"><Label htmlFor="u-e">Email (sign-in)</Label><Input id="u-e" type="email" value={email} disabled={!!member} onChange={(e) => setEmail(e.target.value)} placeholder="sara@salon.com" /></div>
+          </div>
+          {!member && (
+            <div className="space-y-1.5">
+              <Label htmlFor="u-p">Password</Label>
+              <div className="flex gap-2"><Input id="u-p" value={password} onChange={(e) => setPassword(e.target.value)} className="font-mono" /><Button type="button" variant="outline" size="sm" onClick={() => setPassword(genPassword())}>New</Button></div>
             </div>
           )}
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Edit Permissions Dialog ── */}
-      <Dialog
-        open={editMember !== null}
-        onOpenChange={(o) => {
-          if (!o) setEditMember(null)
-        }}
-      >
-        <DialogContent className="sm:max-w-lg max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Pencil className="w-4 h-4 text-primary" />
-              Edit — {editMember?.display_name || editMember?.email}
-            </DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleEdit} className="space-y-4">
-            <div className="space-y-1.5">
-              <Label>Display Name</Label>
-              <Input
-                value={editName}
-                onChange={(e) => setEditName(e.target.value)}
-                required
-              />
-            </div>
-
-            {branches.length > 0 && (
-              <BranchSelect
-                value={editBranchId}
-                onChange={setEditBranchId}
-              />
+          <div className="space-y-1.5">
+            <Label htmlFor="u-r">Role</Label>
+            <select id="u-r" className={selectCls} value={roleId} onChange={(e) => setRoleId(e.target.value)}>
+              {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
+            </select>
+            {role && (
+              <p className="text-[12.5px] text-gray-500">
+                {role.appointment_scope === 'own' ? 'Sees only appointments assigned to them' : 'Sees all appointments in their locations'} · {role.permissions.map((p) => ACCESS_LABEL[p]).filter(Boolean).join(', ') || 'no pages'}
+              </p>
             )}
-
-            <PermissionsGrid perms={editPerms} setPerms={setEditPerms} />
-
-            <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setEditMember(null)} size="sm">
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                className="bg-primary hover:bg-primary/90"
-                size="sm"
-                disabled={editing}
-              >
-                {editing && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
-                Save Changes
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-
-      {/* ── Reset Password Dialog ── */}
-      <Dialog
-        open={resetMember !== null}
-        onOpenChange={(o) => {
-          if (!o) {
-            setResetMember(null)
-            setResetPw('')
-          }
-        }}
-      >
-        <DialogContent className="sm:max-w-sm">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-primary" />
-              Reset Password — {resetMember?.display_name || resetMember?.email}
-            </DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleReset} className="space-y-4">
+          </div>
+          {branches.length > 1 && (
             <div className="space-y-1.5">
-              <Label>New Password</Label>
-              <div className="relative">
-                <Input
-                  type={showResetPw ? 'text' : 'password'}
-                  value={resetPw}
-                  onChange={(e) => setResetPw(e.target.value)}
-                  placeholder="Min. 6 characters"
-                  minLength={6}
-                  required
-                  autoFocus
-                  className="pr-9"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowResetPw((v) => !v)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
-                >
-                  {showResetPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              <Label>Locations</Label>
+              <div className="grid grid-cols-2 gap-1 rounded-[11px] bg-[#ecebf3] p-[3px] text-sm dark:bg-muted">
+                <button type="button" onClick={() => setAllBranches(true)} className={`rounded-[8px] px-3 py-1.5 ${allBranches ? 'bg-card font-medium shadow-sm' : 'text-gray-500'}`}>All locations</button>
+                <button type="button" onClick={() => setAllBranches(false)} className={`rounded-[8px] px-3 py-1.5 ${!allBranches ? 'bg-card font-medium shadow-sm' : 'text-gray-500'}`}>Selected locations</button>
+              </div>
+              {!allBranches && (
+                <div className="grid gap-1.5 rounded-xl border border-[#e6e5ef] p-2.5 sm:grid-cols-2 dark:border-white/10">
+                  {branches.map((b) => (
+                    <label key={b.id} className="flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-[#f7f6fd] dark:hover:bg-white/5">
+                      <input type="checkbox" className="size-4" checked={branchIds.includes(b.id)}
+                        onChange={(e) => setBranchIds(e.target.checked ? [...branchIds, b.id] : branchIds.filter((x) => x !== b.id))} />
+                      <Building2 className="size-3.5 text-gray-400" /> {b.name}
+                    </label>
+                  ))}
+                </div>
+              )}
+              <p className="text-[12px] text-gray-500">They only see bookings, sales and expenses of these locations. With one location, checkout opens it automatically.</p>
+            </div>
+          )}
+          <div className="space-y-1.5">
+            <Label htmlFor="u-s">Staff profile <span className="font-normal text-gray-400">{role?.appointment_scope === 'own' ? '(required for this role)' : '(optional)'}</span></Label>
+            <select id="u-s" className={selectCls} value={staffId} onChange={(e) => setStaffId(e.target.value)}>
+              <option value="">Not linked</option>
+              {staff.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <p className="text-[12px] text-gray-500">Link only if this person also performs services, so “own appointments” knows which are theirs.</p>
+          </div>
+        </div>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" onClick={save} disabled={saving || !roleId} className="gap-1.5">{saving && <Loader2 className="size-4 animate-spin" />} {member ? 'Save changes' : 'Create user'}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function RoleDialog({ role, ownerId, inUse, onClose, onSaved }: {
+  role: Role | null; ownerId: string; inUse: number; onClose: () => void; onSaved: () => void
+}) {
+  const [name, setName] = useState(role?.name ?? '')
+  const [description, setDescription] = useState(role?.description ?? '')
+  const [perms, setPerms] = useState<string[]>(role?.permissions ?? ['calendar', 'appointments', 'walkin', 'clients'])
+  const [scope, setScope] = useState<'all' | 'own'>(role?.appointment_scope ?? 'all')
+  const [canDelete, setCanDelete] = useState(role?.can_delete ?? false)
+  const [saving, setSaving] = useState(false)
+
+  async function save() {
+    if (!name.trim()) { toast.error('Give the role a name'); return }
+    setSaving(true)
+    const supabase = createClient()
+    const row = { owner_id: ownerId, name: name.trim(), description: description.trim() || null, permissions: perms, appointment_scope: scope, can_delete: canDelete }
+    const { error } = role ? await supabase.from('team_roles').update(row).eq('id', role.id) : await supabase.from('team_roles').insert(row)
+    setSaving(false)
+    if (error) { toast.error(/duplicate|unique/i.test(error.message) ? 'A role with that name already exists' : error.message); return }
+    toast.success(role ? (inUse ? `Role updated for ${inUse} user${inUse === 1 ? '' : 's'}` : 'Role updated') : 'Role created')
+    onSaved()
+  }
+  async function remove() {
+    if (!role) return
+    if (inUse > 0) { toast.error('Move its users to another role first'); return }
+    if (!window.confirm(`Delete the role “${role.name}”?`)) return
+    const { error } = await createClient().from('team_roles').delete().eq('id', role.id)
+    if (error) { toast.error(error.message); return }
+    toast.success('Role deleted'); onSaved()
+  }
+
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
+      <DialogContent className="sm:max-w-2xl">
+        <DialogHeader><DialogTitle>{role ? `Edit role` : 'New role'}</DialogTitle></DialogHeader>
+        <div className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5"><Label htmlFor="r-n">Role name</Label><Input id="r-n" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Senior cashier" /></div>
+            <div className="space-y-1.5"><Label htmlFor="r-d">Description <span className="font-normal text-gray-400">(optional)</span></Label><Input id="r-d" value={description} onChange={(e) => setDescription(e.target.value)} /></div>
+          </div>
+          <div className="space-y-1.5">
+            <Label>Appointments they can see</Label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {([['all', 'All appointments in their locations', 'Front desk, cashiers, managers'], ['own', 'Only appointments assigned to them', 'Stylists with a login']] as const).map(([v, t, h]) => (
+                <button key={v} type="button" onClick={() => setScope(v)}
+                  className={`rounded-xl border p-3 text-left transition ${scope === v ? 'border-[#8a80d9] bg-[#f7f6fd] ring-2 ring-[#6a5fc9]/15 dark:bg-white/5' : 'border-[#e6e5ef] hover:border-[#cfcbf2] dark:border-white/10'}`}>
+                  <p className="text-sm font-semibold text-gray-900">{t}</p><p className="text-xs text-gray-500">{h}</p>
                 </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="mb-1.5 flex items-center justify-between">
+              <Label>Pages they can open</Label>
+              <div className="flex gap-2 text-xs">
+                <button type="button" className="text-primary hover:underline" onClick={() => setPerms(ACCESS_GROUPS.flatMap((g) => g.items.map((i) => i.key)))}>Select all</button>
+                <button type="button" className="text-gray-500 hover:underline" onClick={() => setPerms([])}>Clear</button>
               </div>
             </div>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => setResetMember(null)}
-                size="sm"
-              >
-                Cancel
-              </Button>
-              <Button
-                type="submit"
-                className="bg-primary hover:bg-primary/90"
-                size="sm"
-                disabled={resetting}
-              >
-                {resetting && <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />}
-                Reset Password
-              </Button>
-            </DialogFooter>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </div>
+            <div className="grid gap-3 rounded-xl border border-[#e6e5ef] p-3 sm:grid-cols-2 lg:grid-cols-3 dark:border-white/10">
+              {ACCESS_GROUPS.map((g) => (
+                <div key={g.group}>
+                  <p className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-gray-400">{g.group}</p>
+                  {g.items.map((i) => (
+                    <label key={i.key} className="flex cursor-pointer items-start gap-2 rounded-lg px-1.5 py-1 text-sm hover:bg-[#f7f6fd] dark:hover:bg-white/5" title={i.hint}>
+                      <input type="checkbox" className="mt-0.5 size-4" checked={perms.includes(i.key)} onChange={(e) => setPerms(e.target.checked ? [...perms, i.key] : perms.filter((p) => p !== i.key))} />
+                      <span>{i.label}{i.hint && <span className="block text-[11px] text-gray-400">{i.hint}</span>}</span>
+                    </label>
+                  ))}
+                </div>
+              ))}
+            </div>
+          </div>
+          <label className="flex cursor-pointer items-center gap-2 text-sm">
+            <input type="checkbox" className="size-4" checked={canDelete} onChange={(e) => setCanDelete(e.target.checked)} />
+            Can delete records, approve refunds and edit expenses <span className="text-gray-400">(managers)</span>
+          </label>
+        </div>
+        <DialogFooter className="sm:justify-between">
+          {role ? <Button variant="ghost" size="sm" className="text-red-600 hover:bg-red-50" onClick={remove}><Trash2 className="size-4" /> Delete role</Button> : <span />}
+          <div className="flex gap-2">
+            <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+            <Button size="sm" onClick={save} disabled={saving} className="gap-1.5">{saving && <Loader2 className="size-4 animate-spin" />} {role ? 'Save role' : 'Create role'}</Button>
+          </div>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function ResetDialog({ member, onClose }: { member: Member; onClose: () => void }) {
+  const [pw, setPw] = useState(() => genPassword())
+  const [saving, setSaving] = useState(false)
+  async function save() {
+    setSaving(true)
+    const res = await resetTeamMemberPassword(member.id, member.member_user_id ?? '', pw)
+    setSaving(false)
+    if (res.error) { toast.error(res.error); return }
+    void navigator.clipboard?.writeText(pw)
+    toast.success('Password changed and copied')
+    onClose()
+  }
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader><DialogTitle>Reset password</DialogTitle></DialogHeader>
+        <p className="text-sm text-gray-600">New password for {member.display_name || member.email}:</p>
+        <div className="flex gap-2"><Input value={pw} onChange={(e) => setPw(e.target.value)} className="font-mono" /><Button variant="outline" size="sm" onClick={() => setPw(genPassword())}>New</Button></div>
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={onClose}>Cancel</Button>
+          <Button size="sm" onClick={save} disabled={saving} className="gap-1.5">{saving && <Loader2 className="size-4 animate-spin" />} Set password</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

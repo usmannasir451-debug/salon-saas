@@ -6,7 +6,7 @@ export const ROLE_LABELS: Record<UserRole, string> = {
   manager: 'Manager',
   receptionist: 'Receptionist',
   cashier: 'Cashier',
-  staff: 'Staff',
+  staff: 'Stylist',
 }
 
 export const ROLE_COLORS: Record<UserRole, string> = {
@@ -19,9 +19,9 @@ export const ROLE_COLORS: Record<UserRole, string> = {
 }
 
 export const ROLE_NAV: Record<UserRole, string[]> = {
-  owner: ['/dashboard', '/appointments', '/calendar', '/walkin', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/team', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/pnl', '/reports', '/export', '/settings', '/settings/audit', '/settings/booking', '/onboarding', '/billing', '/support'],
-  regional_manager: ['/dashboard', '/branches', '/reports/pnl', '/reports', '/export'],
-  manager: ['/dashboard', '/appointments', '/calendar', '/walkin', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/pnl', '/reports', '/export'],
+  owner: ['/dashboard', '/appointments', '/calendar', '/walkin', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/team', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/pnl', '/reports/sales', '/reports', '/export', '/settings', '/settings/audit', '/settings/booking', '/onboarding', '/billing', '/support'],
+  regional_manager: ['/dashboard', '/branches', '/reports/pnl', '/reports/sales', '/reports', '/export'],
+  manager: ['/dashboard', '/appointments', '/calendar', '/walkin', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/pnl', '/reports/sales', '/reports', '/export'],
   receptionist: ['/appointments', '/calendar', '/walkin', '/clients', '/memberships'],
   cashier: ['/appointments', '/calendar', '/walkin', '/memberships'],
   staff: ['/appointments'],
@@ -40,11 +40,11 @@ export function canDelete(role: UserRole): boolean {
 }
 
 export function canMarkPayment(role: UserRole): boolean {
-  return ['owner', 'manager', 'cashier'].includes(role)
+  return ['owner', 'manager', 'receptionist', 'cashier'].includes(role)
 }
 
 export function canApplyDiscount(role: UserRole): boolean {
-  return ['owner', 'manager', 'cashier'].includes(role)
+  return ['owner', 'manager', 'receptionist', 'cashier'].includes(role)
 }
 
 export function canAccessSettings(role: UserRole): boolean {
