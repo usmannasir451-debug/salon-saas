@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import crypto from 'node:crypto'
 import { accessState } from '../lib/billing/access'
-import { savingsPct, priceFor, monthlyEquivalent, type Plan } from '../lib/billing/plans'
+import { savingsPct, priceFor, monthlyEquivalent, quote, recommend, type Plan } from '../lib/billing/plans'
 import { stripQuotedReply, htmlToText } from '../lib/support'
 import { syncSubscription } from '../lib/billing/stripe'
 import { templatesFor } from '../lib/onboarding-templates'
@@ -22,10 +22,14 @@ async function main() {
   console.log('access rules')
   await t('manual active account is ok', () => assert.deepEqual(accessState({ subscription_status: 'active', billing_mode: 'manual', trial_ends_at: null }, now), { kind: 'ok' }))
   await t('manual suspended is blocked', () => assert.equal(accessState({ subscription_status: 'suspended', billing_mode: 'manual', trial_ends_at: null }, now).kind, 'blocked'))
-  await t('trial with 3 days left', () => assert.deepEqual(accessState({ subscription_status: 'trialing', billing_mode: 'stripe', trial_ends_at: new Date(now.getTime() + 2.5 * day).toISOString() }, now), { kind: 'trial', daysLeft: 3 }))
+  await t('trial with 3 days left', () => assert.deepEqual(accessState({ subscription_status: 'trialing', billing_mode: 'stripe', trial_ends_at: new Date(now.getTime() + 2.5 * day).toISOString() }, now), { kind: 'trial', daysLeft: 3, card: false }))
   await t('expired trial is blocked → billing', () => assert.deepEqual(accessState({ subscription_status: 'trialing', billing_mode: 'stripe', trial_ends_at: new Date(now.getTime() - 1000).toISOString() }, now), { kind: 'blocked', reason: 'trial_expired' }))
   await t('past_due keeps access with banner', () => assert.equal(accessState({ subscription_status: 'past_due', billing_mode: 'stripe', trial_ends_at: null }, now).kind, 'past_due'))
   await t('canceled is blocked', () => assert.deepEqual(accessState({ subscription_status: 'canceled', billing_mode: 'stripe', trial_ends_at: null }, now), { kind: 'blocked', reason: 'canceled' }))
+  await t('card trial past its end keeps access briefly while Stripe charges', () => assert.deepEqual(accessState({ subscription_status: 'trialing', billing_mode: 'stripe', trial_ends_at: new Date(now.getTime() - 3600_000).toISOString(), has_subscription: true }, now), { kind: 'ok' }))
+  await t('…but not forever (3 days late → blocked)', () => assert.equal(accessState({ subscription_status: 'trialing', billing_mode: 'stripe', trial_ends_at: new Date(now.getTime() - 3 * day).toISOString(), has_subscription: true }, now).kind, 'blocked'))
+  await t('unpaid (retries exhausted) → billing page, not the suspended page', () => assert.deepEqual(accessState({ subscription_status: 'unpaid', billing_mode: 'stripe', trial_ends_at: null }, now), { kind: 'blocked', reason: 'payment_failed' }))
+  await t('new signup without a card → billing page', () => assert.deepEqual(accessState({ subscription_status: 'incomplete', billing_mode: 'stripe', trial_ends_at: null }, now), { kind: 'blocked', reason: 'incomplete' }))
 
   console.log('pricing math')
   const plan = { id: 'studio', plan_prices: [
@@ -36,6 +40,28 @@ async function main() {
   await t('6-month saves 10%', () => assert.equal(savingsPct(plan, 6), 10))
   await t('annual saves 20%', () => assert.equal(savingsPct(plan, 12), 20))
   await t('annual monthly equivalent $55.20', () => assert.equal(monthlyEquivalent(priceFor(plan, 12)!), 5520))
+
+  console.log('quotes & plan recommendation')
+  const mk = (id: string, o: Partial<Plan>, prices: [string, number, number][]) => ({
+    id, name: id, sort_order: 0, is_active: true, is_public: true, contact_sales: false, extra_branch_allowed: false, extra_staff_allowed: false,
+    recommend_min_branches: null, recommend_min_staff: null, features: [], trial_days: 7, max_branches: 1, max_staff: 3, ...o,
+    plan_prices: prices.map(([kind, months, cents]) => ({ kind, currency: 'usd', interval_months: months, amount_cents: cents, is_active: true })),
+  }) as unknown as Plan
+  const solo = mk('solo', { max_branches: 1, max_staff: 3, sort_order: 1 }, [['base', 1, 2900], ['base', 12, 27840]])
+  const studio = mk('studio', { max_branches: 1, max_staff: 12, extra_branch_allowed: true, extra_staff_allowed: true, sort_order: 2 },
+    [['base', 1, 6900], ['base', 12, 66240], ['extra_branch', 1, 3900], ['extra_branch', 12, 37440], ['extra_staff', 1, 900], ['extra_staff', 12, 8640]])
+  const growth = mk('growth', { contact_sales: true, recommend_min_branches: 3, recommend_min_staff: 31, sort_order: 3 }, [])
+  const all = [solo, studio, growth]
+  const rec = (l: number, st: number, m = 1) => recommend(all, m, l, st)
+  await t('1 location, 3 staff → Solo $29', () => { const r = rec(1, 3); assert.equal(r.kind, 'self_serve'); if (r.kind === 'self_serve') { assert.equal(r.quote.plan.id, 'solo'); assert.equal(r.quote.totalCents, 2900) } })
+  await t('1 location, 5 staff → Studio $69 (Solo can’t add staff)', () => { const r = rec(1, 5); assert.ok(r.kind === 'self_serve' && r.quote.plan.id === 'studio' && r.quote.totalCents === 6900) })
+  await t('1 location, 20 staff → Studio + 8 staff = $141', () => { const r = rec(1, 20); assert.ok(r.kind === 'self_serve' && r.quote.extraStaff === 8 && r.quote.totalCents === 6900 + 8 * 900) })
+  await t('2 locations, 10 staff → Studio + 1 location = $108', () => { const r = rec(2, 10); assert.ok(r.kind === 'self_serve' && r.quote.extraBranches === 1 && r.quote.totalCents === 10800) })
+  await t('3 locations, 25 staff → Growth (talk to sales)', () => { const r = rec(3, 25); assert.ok(r.kind === 'contact' && r.plan?.id === 'growth') })
+  await t('1 location, 31 staff → Growth', () => assert.equal(rec(1, 31).kind, 'contact'))
+  await t('annual: Studio + 1 location + 2 staff per year', () => { const q = quote(studio, 12, 2, 14); assert.equal(q.totalCents, 66240 + 37440 + 2 * 8640); assert.equal(q.perMonthCents, Math.round((66240 + 37440 + 17280) / 12)) })
+  await t('contact-sales plan never quotes a price', () => { const q = quote(growth, 1, 5, 50); assert.equal(q.fits, false); assert.equal(q.reason, 'contact_sales') })
+  await t('more than 50 add-ons → talk to sales', () => assert.equal(quote(studio, 1, 1, 70).reason, 'too_large'))
 
   console.log('stripe subscription sync (fake database)')
   const calls: { table: string; op: string; payload: unknown }[] = []
@@ -69,10 +95,22 @@ async function main() {
   await t('switches account to stripe billing', () => { assert.equal(prof.billing_mode, 'stripe'); assert.equal(prof.subscription_status, 'active') })
   calls.length = 0
   await syncSubscription({ ...sub, status: 'unpaid' } as never, fakeAdmin as never)
-  await t('unpaid → suspended, MRR 0', () => {
-    assert.equal((calls.find((c) => c.table === 'profiles')!.payload as Record<string, unknown>).subscription_status, 'suspended')
+  await t('unpaid → unpaid (billing page), MRR 0', () => {
+    assert.equal((calls.find((c) => c.table === 'profiles')!.payload as Record<string, unknown>).subscription_status, 'unpaid')
     assert.equal((calls.find((c) => c.table === 'subscriptions')!.payload as Record<string, unknown>).mrr_cents, 0)
   })
+
+  calls.length = 0
+  await syncSubscription({ ...sub, items: { data: [...sub.items.data, { quantity: 4, current_period_end: 1800000000, price: { unit_amount: 8640, currency: 'usd', recurring: { interval: 'month', interval_count: 12 }, metadata: { plan_id: 'studio', kind: 'extra_staff' } } }] } } as never, fakeAdmin as never)
+  await t('extra staff add to the plan’s staff limit (12 + 4)', () => {
+    assert.equal((calls.find((c) => c.table === 'profiles')!.payload as Record<string, unknown>).max_staff, 16)
+    assert.equal((calls.find((c) => c.table === 'subscriptions')!.payload as Record<string, unknown>).extra_staff, 4)
+  })
+  // a late "deleted" event for an OLD subscription must not overwrite the current one
+  const adminWithRow = { from(table: string) { const f = fakeAdmin.from(table); return { ...f, maybeSingle: async () => table === 'subscriptions' ? { data: { owner_id: 'owner-1', stripe_subscription_id: 'sub_NEW', status: 'active', trial_used: true } } : f.maybeSingle(), select() { return this }, eq() { return this } } } }
+  calls.length = 0
+  const stale = await syncSubscription({ ...sub, id: 'sub_OLD', status: 'canceled' } as never, adminWithRow as never)
+  await t('stale event for an old subscription is ignored', () => { assert.equal((stale as { ignored?: string }).ignored, 'stale'); assert.equal(calls.length, 0) })
 
   console.log('support email parsing')
   await t('strips Gmail quoted history', () => assert.equal(stripQuotedReply('Thanks, that fixed it!\n\nOn Tue, 3 Dec 2026 at 10:00, SnipForce <hello@x.com> wrote:\n> old text'), 'Thanks, that fixed it!'))

@@ -136,6 +136,8 @@ interface SidebarProps {
   enabledModules?: string[] | null
   displayName?: string | null
   roleName?: string | null
+  /** Owner hasn't finished setup: hide the workspace menu until they do. */
+  setupMode?: boolean
 }
 
 export default function Sidebar({
@@ -148,6 +150,7 @@ export default function Sidebar({
   enabledModules,
   displayName,
   roleName,
+  setupMode = false,
 }: SidebarProps) {
   const pathname = usePathname()
   const router = useRouter()
@@ -175,7 +178,7 @@ export default function Sidebar({
 
   const navItems = visibleNavItems(role, permissions, enabledModules)
   const groups = Array.from(new Set(navItems.map((i) => i.group)))
-  const home = navItems[0]?.href ?? '/appointments'
+  const home = setupMode ? '/onboarding' : navItems[0]?.href ?? '/appointments'
 
   async function handleLogout() {
     setLoggingOut(true)
@@ -218,7 +221,13 @@ export default function Sidebar({
 
       {/* Navigation */}
       <nav className="relative flex-1 space-y-5 overflow-y-auto px-3 pb-4 [scrollbar-color:rgb(255_255_255/0.15)_transparent]">
-        {groups.map((g) => (
+        {setupMode && (
+          <div className="mx-1 rounded-xl bg-white/[0.06] p-3.5 text-[13px] leading-relaxed text-white/75 ring-1 ring-white/[0.08]">
+            <p className="font-semibold text-white">Finish setup to unlock your workspace</p>
+            <p className="mt-1">Your calendar, checkout and reports appear here as soon as your plan is chosen and the four setup steps are done.</p>
+          </div>
+        )}
+        {!setupMode && groups.map((g) => (
           <div key={g}>
             <p className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-white/35">{g}</p>
             <div className="space-y-0.5">
@@ -239,7 +248,7 @@ export default function Sidebar({
         <div>
           <p className="px-3 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-white/35">Account</p>
           <div className="space-y-0.5">
-            {role === 'owner' && (
+            {role === 'owner' && !setupMode && (
               <Link href="/settings/booking" className={linkCls(pathname.startsWith('/settings/booking'))}>
                 <Globe className="size-[17px] shrink-0 text-white/50 group-hover:text-white/80" strokeWidth={1.9} /> Online booking
               </Link>

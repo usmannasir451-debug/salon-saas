@@ -134,15 +134,23 @@ export default function OnboardingPage() {
     return true
   }
 
+  async function markComplete() {
+    const { error } = await supabase.from('profiles').update({ onboarding_completed_at: new Date().toISOString(), onboarding_completed: true }).eq('id', ownerId)
+    if (error) { toast.error('Could not finish setup — please try again'); return false }
+    return true
+  }
+
+  /** Full page load: drops every page the router cached while setup was unfinished. */
+  function leaveTo(path: string) {
+    window.location.assign(path)
+  }
+
   async function next() {
     setSaving(true)
     const ok = await [saveBusiness, saveLocations, saveServices, saveTeam][step]()
     if (ok) {
       if (step < STEPS.length - 1) setStep(step + 1)
-      else {
-        await supabase.from('profiles').update({ onboarding_completed_at: new Date().toISOString(), onboarding_completed: true }).eq('id', ownerId)
-        setStep(STEPS.length)
-      }
+      else if (await markComplete()) setStep(STEPS.length)
     }
     setSaving(false)
   }
@@ -156,8 +164,8 @@ export default function OnboardingPage() {
         <h1 className="mt-5 text-2xl font-bold text-gray-900">{biz.salon_name} is ready</h1>
         <p className="mt-2 text-gray-500">Your locations, services and team are set up. Book your first appointment or ring up a walk-in.</p>
         <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:justify-center">
-          <button onClick={() => { router.push('/calendar'); router.refresh() }} className="h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90">Open the calendar</button>
-          <button onClick={() => { router.push('/dashboard'); router.refresh() }} className="h-11 rounded-lg border border-gray-200 px-5 text-sm font-semibold text-gray-700 hover:bg-gray-50">Go to dashboard</button>
+          <button onClick={() => leaveTo('/calendar')} className="h-11 rounded-lg bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90">Open the calendar</button>
+          <button onClick={() => leaveTo('/dashboard')} className="h-11 rounded-lg border border-gray-200 px-5 text-sm font-semibold text-gray-700 hover:bg-gray-50">Go to dashboard</button>
         </div>
       </div>
     )
@@ -270,7 +278,7 @@ export default function OnboardingPage() {
       <div className="mt-6 flex items-center justify-between">
         <button disabled={step === 0 || saving} onClick={() => setStep(step - 1)} className="h-10 rounded-lg px-4 text-sm font-medium text-gray-600 hover:bg-gray-100 disabled:invisible">Back</button>
         <div className="flex items-center gap-3">
-          {step === 3 && <button disabled={saving} onClick={async () => { setSaving(true); await supabase.from('profiles').update({ onboarding_completed_at: new Date().toISOString(), onboarding_completed: true }).eq('id', ownerId); setSaving(false); setStep(STEPS.length) }} className="h-10 rounded-lg px-4 text-sm font-medium text-gray-500 hover:text-gray-800">Skip for now</button>}
+          {step === 3 && <button disabled={saving} onClick={async () => { setSaving(true); const ok = await markComplete(); setSaving(false); if (ok) setStep(STEPS.length) }} className="h-10 rounded-lg px-4 text-sm font-medium text-gray-500 hover:text-gray-800">Skip for now</button>}
           <button onClick={next} disabled={saving} className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-5 text-sm font-semibold text-white hover:bg-primary/90 disabled:opacity-60">
             {saving && <Loader2 className="h-4 w-4 animate-spin" />}{step === 3 ? 'Finish setup' : 'Continue'}
           </button>

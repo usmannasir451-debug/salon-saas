@@ -2,13 +2,15 @@ import { NextResponse } from 'next/server'
 import { createClient as createSbClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { regionFor } from '@/lib/region'
-import { siteUrl } from '@/lib/billing/stripe'
+import { siteUrl, stripeConfigured } from '@/lib/billing/stripe'
 import { sendEmail, emailLayout, detailsTable, SUPPORT_EMAIL } from '@/lib/email'
 
 /**
  * Self-service signup. Creates the login (Supabase sends the confirmation
  * email), then pre-configures the new business with regional defaults.
- * The account starts on a 14-day trial — no card needed.
+ * The free trial itself is started in Stripe Checkout with a card (7 days, no charge
+ * until it ends), so new accounts wait at "incomplete" until that's done. If Stripe
+ * isn't configured yet, accounts fall back to a 7-day trial without a card.
  */
 export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as Record<string, string | number | undefined>
@@ -25,6 +27,8 @@ export async function POST(request: Request) {
   const country = str('country', 2).toUpperCase()
   const planId = str('planId', 40)
   const months = [1, 6, 12].includes(Number(body.months)) ? Number(body.months) : 1
+  const locations = Math.min(200, Math.max(1, Math.floor(Number(body.locations) || 1)))
+  const staff = Math.min(1000, Math.max(1, Math.floor(Number(body.staff) || 1)))
 
   const errors: Record<string, string> = {}
   if (!fullName) errors.fullName = 'Enter your name'
@@ -40,8 +44,8 @@ export async function POST(request: Request) {
     email,
     password,
     options: {
-      emailRedirectTo: `${siteUrl()}/auth/callback?next=/onboarding`,
-      data: { full_name: fullName, salon_name: businessName, intended_plan: planId || null, intended_months: months },
+      emailRedirectTo: `${siteUrl()}/auth/callback?next=/billing`,
+      data: { full_name: fullName, salon_name: businessName, intended_plan: planId || null, intended_months: months, intended_locations: locations, intended_staff: staff },
     },
   })
 
@@ -72,8 +76,9 @@ export async function POST(request: Request) {
       week_starts_on: region.weekStartsOn,
       tax_label: region.taxLabel,
       billing_mode: 'stripe',
-      subscription_status: 'trialing',
-      trial_ends_at: new Date(Date.now() + 14 * 86_400_000).toISOString(),
+      ...(stripeConfigured()
+        ? { subscription_status: 'incomplete', trial_ends_at: null }
+        : { subscription_status: 'trialing', trial_ends_at: new Date(Date.now() + 7 * 86_400_000).toISOString() }),
       max_branches: 1,
       max_staff: 3,
       signup_source: 'self_serve',
@@ -85,7 +90,7 @@ export async function POST(request: Request) {
       subject: `New SnipForce signup: ${businessName}`,
       html: emailLayout('New trial signup', detailsTable([
         ['Business', businessName], ['Type', businessType], ['Name', fullName], ['Email', email],
-        ['Country', region.name], ['Interested in', planId ? `${planId} (${months} mo)` : '—'],
+        ['Country', region.name], ['Interested in', planId ? `${planId} (${months} mo)` : '—'], ['Size', `${locations} location(s), ${staff} staff`],
       ])),
     }).catch(() => {})
   }

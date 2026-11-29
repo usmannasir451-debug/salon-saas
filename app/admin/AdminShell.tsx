@@ -528,7 +528,7 @@ function PlansTab({ plans, onChanged }: { plans: Plan[]; onChanged: () => void }
     if ('error' in r && r.error) return toast.error(r.error)
     toast.success('Plan saved'); onChanged()
   }
-  async function savePrice(planId: string, kind: 'base' | 'extra_branch', months: 1 | 6 | 12, value: string) {
+  async function savePrice(planId: string, kind: 'base' | 'extra_branch' | 'extra_staff', months: 1 | 6 | 12, value: string) {
     const cents = Math.round(Number(value) * 100)
     if (!Number.isFinite(cents)) return toast.error('Enter a number')
     const r = await savePlanPrice({ plan_id: planId, kind, currency: 'usd', interval_months: months, amount_cents: cents, is_active: true })
@@ -538,7 +538,7 @@ function PlansTab({ plans, onChanged }: { plans: Plan[]; onChanged: () => void }
   return (
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-bold text-sf-ink">Plans & pricing</h1>
-      <p className="text-sm text-sf-muted">Changes apply to the pricing page and new checkouts immediately. Stripe prices are created automatically. Enter the total charged per billing period (USD).</p>
+      <p className="text-sm text-sf-muted">Changes apply to the pricing page, the calculator and new checkouts immediately. Stripe prices are created automatically. Enter the total charged per billing period (USD). Existing subscribers keep the price they signed up with.</p>
       {plans.map((p) => (
         <div key={p.id} className="rounded-xl border border-sf-line bg-white p-5">
           <div className="grid gap-3 md:grid-cols-4">
@@ -546,14 +546,20 @@ function PlansTab({ plans, onChanged }: { plans: Plan[]; onChanged: () => void }
             <label className="text-xs text-sf-muted">Tagline<input defaultValue={p.tagline ?? ''} onBlur={(e) => e.target.value !== (p.tagline ?? '') && saveP(p, { tagline: e.target.value })} className="mt-1 h-9 w-full rounded-lg border border-sf-line px-2 text-sm text-sf-ink" /></label>
             <label className="text-xs text-sf-muted">Max locations (blank = unlimited)<input type="number" defaultValue={p.max_branches ?? ''} onBlur={(e) => saveP(p, { max_branches: e.target.value === '' ? null : Number(e.target.value) })} className="mt-1 h-9 w-full rounded-lg border border-sf-line px-2 text-sm text-sf-ink" /></label>
             <label className="text-xs text-sf-muted">Max staff (blank = unlimited)<input type="number" defaultValue={p.max_staff ?? ''} onBlur={(e) => saveP(p, { max_staff: e.target.value === '' ? null : Number(e.target.value) })} className="mt-1 h-9 w-full rounded-lg border border-sf-line px-2 text-sm text-sf-ink" /></label>
+            <label className="text-xs text-sf-muted">Free trial (days)<input type="number" min={0} max={30} defaultValue={p.trial_days} onBlur={(e) => Number(e.target.value) !== p.trial_days && saveP(p, { trial_days: Number(e.target.value) })} className="mt-1 h-9 w-full rounded-lg border border-sf-line px-2 text-sm text-sf-ink" /></label>
+            {p.contact_sales && <>
+              <label className="text-xs text-sf-muted">Calculator: recommend from N locations<input type="number" defaultValue={p.recommend_min_branches ?? ''} onBlur={(e) => saveP(p, { recommend_min_branches: e.target.value === '' ? null : Number(e.target.value) })} className="mt-1 h-9 w-full rounded-lg border border-sf-line px-2 text-sm text-sf-ink" /></label>
+              <label className="text-xs text-sf-muted">… or from N staff<input type="number" defaultValue={p.recommend_min_staff ?? ''} onBlur={(e) => saveP(p, { recommend_min_staff: e.target.value === '' ? null : Number(e.target.value) })} className="mt-1 h-9 w-full rounded-lg border border-sf-line px-2 text-sm text-sf-ink" /></label>
+            </>}
           </div>
+          {p.contact_sales && <p className="mt-3 text-xs text-sf-muted">“Talk to sales” plan: no price is shown and it can’t be bought online. Set a customer up on it with Assign plan (manual billing) in Accounts.</p>}
           <div className="mt-4 overflow-x-auto">
             <table className="text-sm">
               <thead className="text-left text-xs text-sf-muted"><tr><th className="pr-4 font-medium" />{([1, 6, 12] as const).map((mo) => <th key={mo} className="pr-4 font-medium">{mo === 1 ? 'Monthly' : `${mo} months`}</th>)}</tr></thead>
               <tbody>
-                {(['base', ...(p.extra_branch_allowed ? ['extra_branch'] : [])] as ('base' | 'extra_branch')[]).map((kind) => (
+                {(p.contact_sales ? [] : ['base', ...(p.extra_branch_allowed ? ['extra_branch'] : []), ...(p.extra_staff_allowed ? ['extra_staff'] : [])] as ('base' | 'extra_branch' | 'extra_staff')[]).map((kind) => (
                   <tr key={kind}>
-                    <td className="py-1 pr-4 text-xs text-sf-muted">{kind === 'base' ? 'Plan price' : 'Each extra location'}</td>
+                    <td className="py-1 pr-4 text-xs text-sf-muted">{kind === 'base' ? 'Plan price' : kind === 'extra_branch' ? 'Each extra location' : 'Each extra staff member'}</td>
                     {([1, 6, 12] as const).map((mo) => {
                       const pr = p.plan_prices.find((x) => x.kind === kind && x.interval_months === mo && x.currency === 'usd')
                       return (
@@ -572,7 +578,7 @@ function PlansTab({ plans, onChanged }: { plans: Plan[]; onChanged: () => void }
             <textarea defaultValue={p.features.join('\n')} rows={4} onBlur={(e) => { const f = e.target.value.split('\n').map((x) => x.trim()).filter(Boolean); if (f.join('|') !== p.features.join('|')) saveP(p, { features: f }) }} className="mt-1 w-full rounded-lg border border-sf-line px-2 py-1.5 text-sm text-sf-ink" />
           </label>
           <div className="mt-3 flex flex-wrap gap-4 text-sm">
-            {([['highlight', 'Highlight as most popular'], ['extra_branch_allowed', 'Allow extra locations'], ['is_public', 'Show on pricing page'], ['is_active', 'Available for purchase']] as [keyof Plan, string][]).map(([k, l]) => (
+            {([['highlight', 'Highlight as most popular'], ['contact_sales', 'Talk to sales (no online price)'], ['extra_branch_allowed', 'Allow extra locations'], ['extra_staff_allowed', 'Allow extra staff'], ['is_public', 'Show on pricing page'], ['is_active', 'Available for purchase']] as [keyof Plan, string][]).map(([k, l]) => (
               <label key={k} className="flex items-center gap-1.5"><input type="checkbox" defaultChecked={!!p[k]} onChange={(e) => saveP(p, { [k]: e.target.checked } as Partial<Plan>)} /> {l}</label>
             ))}
             {busy === p.id && <Loader2 className="h-4 w-4 animate-spin text-sf-muted" />}

@@ -24,7 +24,7 @@ export default function DemoPage() {
             'Reports and multi-location setup',
             'Setting up your services, team and locations',
           ]} />
-          <p className="mt-8 text-sm text-sf-muted">Prefer to explore on your own? <a href="/signup" className="font-semibold text-sf-blue hover:underline">Start a free trial</a> — no card required.</p>
+          <p className="mt-8 text-sm text-sf-muted">Prefer to explore on your own? <a href="/signup" className="font-semibold text-sf-blue hover:underline">Start a free trial</a> — free for 7 days.</p>
         </div>
         <LeadForm kind="demo" />
       </div>

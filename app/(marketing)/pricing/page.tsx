@@ -5,18 +5,21 @@ import PricingTable from './PricingTable'
 
 export const metadata: Metadata = {
   title: 'Pricing',
-  description: 'Simple SnipForce pricing for salons and spas. Monthly, six-month and annual plans with a 14-day free trial and no contract.',
+  description: 'Simple SnipForce pricing for salons and spas. Monthly, six-month and annual plans with a 7-day free trial and no contract. Add locations and staff as you grow.',
   alternates: { canonical: '/pricing' },
 }
 
 export const revalidate = 300 // plans are edited in /admin; refresh every 5 minutes
 
 const FAQ = [
-  ['What counts as a staff member?', 'Active team members you schedule or pay in SnipForce. Inactive staff don’t count, so seasonal team members are free when they’re not working.'],
-  ['Can I change plans later?', 'Yes. Upgrade or downgrade from your billing page at any time. Stripe prorates the difference automatically.'],
-  ['Is there a setup fee?', 'No. The guided setup is free, and there are no hidden fees.'],
-  ['Which payment methods do you accept?', 'All major credit and debit cards, processed securely by Stripe.'],
-  ['Do you offer discounts for longer terms?', 'Yes — pay every six months or annually and save compared with monthly billing. The saving is shown on each plan.'],
+  ['How does the free trial work?', 'Pick a plan and add a card. You get the full product for 7 days and pay nothing. We email you before the trial ends; your plan then starts automatically. Cancel any time before the trial ends in Plan & billing and you won’t be charged.'],
+  ['What counts as a staff member?', 'Active team members who take appointments. Inactive staff don’t count, so seasonal team members are free when they’re not working. Logins for your front desk, cashiers and managers are unlimited and free.'],
+  ['What if my salon has more staff than my plan includes?', 'Add staff one at a time for a small monthly amount — you never have to move to a bigger plan just because one location is busy. Staff are shared across all your locations.'],
+  ['Can I add locations later?', 'Yes. Add a location from Plan & billing whenever you open one. You pay a prorated amount for the rest of your billing period, then the regular price.'],
+  ['Can I change plans later?', 'Yes, from Plan & billing. Upgrades take effect straight away and you’re charged only the prorated difference; downgrades leave a credit on your next invoice. You’ll see the exact amount before you confirm.'],
+  ['What happens if a payment fails?', 'Your account stays open while we automatically retry over the next few days, and we email you a secure link to update your card. If payment still doesn’t go through, your data is kept safe until you’re back.'],
+  ['Is there a contract or setup fee?', 'No contract and no setup fee. Pay monthly, every six months or annually — longer terms are discounted.'],
+  ['Which payment methods do you accept?', 'All major credit and debit cards, processed securely by Stripe. Taxes such as VAT or GST are added where they apply.'],
 ]
 
 export default async function PricingPage() {
@@ -27,7 +30,7 @@ export default async function PricingPage() {
         <div className="sf-container py-16 text-center sm:py-20">
           <p className="sf-eyebrow">Pricing</p>
           <h1 className="mx-auto mt-3 max-w-3xl font-display text-4xl font-extrabold tracking-tight text-sf-ink sm:text-5xl">Straightforward pricing. Everything included.</h1>
-          <p className="mx-auto mt-5 max-w-2xl text-lg leading-8 text-sf-muted">Pick the plan that fits your team size. Every plan includes appointments, calendar, walk-ins, point of sale, clients and loyalty. Try it free for 14 days — no card required.</p>
+          <p className="mx-auto mt-5 max-w-2xl text-lg leading-8 text-sf-muted">Pick the plan that fits your business, and add locations and staff as you grow. Every plan includes appointments, calendar, walk-ins, point of sale, clients and loyalty. Try it free for 7 days — you won’t be charged until your trial ends.</p>
         </div>
       </section>
       <section className="sf-container py-14">
@@ -50,7 +53,7 @@ export default async function PricingPage() {
           </dl>
         </div>
       </section>
-      <CtaBand title="Not sure which plan fits?" body="Start on any plan during your free trial and switch before you’re charged — or talk it through with us." />
+      <CtaBand title="Not sure which plan fits?" body="Start your 7-day free trial and change plan before you’re charged — or talk it through with us." />
     </>
   )
 }

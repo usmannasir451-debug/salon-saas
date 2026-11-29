@@ -38,7 +38,7 @@ export default function HomePage() {
               <PrimaryCta>Start free trial</PrimaryCta>
               <SecondaryCta>Book a demo</SecondaryCta>
             </div>
-            <p className="mt-4 text-sm text-sf-muted">14-day free trial · No credit card · Cancel anytime</p>
+            <p className="mt-4 text-sm text-sf-muted">7-day free trial · No charge until it ends · Cancel anytime</p>
           </div>
           <div className="relative">
             <div aria-hidden className="absolute -inset-6 rounded-[2rem] bg-white/40 blur-2xl" />

@@ -27,7 +27,7 @@ export function SecondaryCta({ href = '/demo', children = 'Book a demo', classNa
   return <Link href={href} className={cn('inline-flex h-12 items-center justify-center rounded-xl border px-6 text-base font-semibold transition-colors', inverted ? 'border-white/30 text-white hover:bg-white/10' : 'border-sf-line bg-white/80 text-sf-ink backdrop-blur hover:border-sf-ink-2', className)}>{children}</Link>
 }
 
-export function CtaBand({ title = 'See SnipForce with your own services and team', body = 'Start a 14-day free trial — no card required — or book a 30-minute walkthrough with our team.' }: { title?: string; body?: string }) {
+export function CtaBand({ title = 'See SnipForce with your own services and team', body = 'Start a 7-day free trial — no charge until it ends — or book a 30-minute walkthrough with our team.' }: { title?: string; body?: string }) {
   return (
     <section className="bg-sf-navy">
       <div className="sf-container flex flex-col items-start justify-between gap-8 py-16 md:flex-row md:items-center">

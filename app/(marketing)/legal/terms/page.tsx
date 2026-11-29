@@ -15,7 +15,7 @@ export default function TermsPage() {
       </ul>
       <h2>Free trial and subscriptions</h2>
       <ul>
-        <li>New accounts include a 14-day free trial. No payment details are required to start.</li>
+        <li>New accounts include a 7-day free trial. A valid payment card is required to start it. You will not be charged during the trial; your subscription begins automatically when it ends unless you cancel beforehand in Plan &amp; billing. Each business may use one free trial.</li>
         <li>Paid plans are billed in advance for the period you choose (monthly, six-monthly or annually) and renew automatically until cancelled.</li>
         <li>You can change or cancel your plan at any time from your billing page. Cancellation takes effect at the end of the current billing period; we do not provide refunds for partial periods unless required by law.</li>
         <li>If a payment fails, we will retry and notify you. Access may be paused if payment is not received.</li>

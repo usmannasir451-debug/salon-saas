@@ -54,16 +54,18 @@ Redeploy after adding variables.
 1. **Prices** — nothing to create by hand. Plans and prices live in the `plans` / `plan_prices` tables (edit them in **/admin → Plans & pricing**). The matching Stripe Product/Price is created automatically on the first checkout and its id saved back.
 2. **Webhook** — Stripe → Developers → Webhooks → **Add endpoint**
    - URL: `https://snip-force.com/api/stripe/webhook`
-   - Events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `invoice.paid`, `invoice.payment_failed`
+   - Events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `customer.subscription.paused`, `customer.subscription.resumed`, `invoice.paid`, `invoice.finalized`, `invoice.payment_failed`, `invoice.payment_action_required`, `charge.refunded`
    - Copy the signing secret into `STRIPE_WEBHOOK_SECRET`.
-3. **Customer portal** — Stripe → Settings → Billing → **Customer portal**: enable *update payment method*, *view invoices*, *cancel subscription* (at period end), and *switch plans* (add the SnipForce products once they exist after the first checkout). Proration: on.
-4. **Failed payments** — Settings → Billing → Subscriptions and emails → Smart Retries on; after all retries fail, **mark subscription unpaid** (SnipForce then pauses access and shows the billing page).
-5. Test end-to-end in **test mode** first (card `4242 4242 4242 4242`), then switch keys to live.
+3. **Customer portal** — nothing to set up: SnipForce creates its own portal configuration (card, billing details, invoices, cancel at period end; plan changes stay inside SnipForce where usage is checked and the charge previewed).
+4. **Failed payments** — Settings → Billing → Subscriptions and emails → **Smart Retries** on (recommended: 4 retries within 2 weeks); when all retries fail → **mark the subscription as unpaid**. Also turn on Stripe's emails for *successful payments* and *refunds* (receipts).
+5. **Taxes (UK, UAE, Canada, EU, US states)** — optional: turn on **Stripe Tax**, add your tax registrations, then add `STRIPE_AUTOMATIC_TAX=true` in Vercel. Prices are tax-exclusive; Checkout also collects business tax IDs.
+6. Test end-to-end in **test mode** first (card `4242 4242 4242 4242`; `4000 0000 0000 0341` to test a card that fails later), then switch keys to live.
 
 How access works:
-- New signup → 14-day trial, no card. Trial end → billing page until they subscribe.
-- Subscribing during the trial carries the remaining trial over (no early charge).
-- `past_due` keeps access with a red banner while Stripe retries. `unpaid`/`canceled` → billing page.
+- New signup → picks a plan and adds a card → **7-day free trial** (no charge). Stripe charges automatically when it ends; we email 3 days before. Cancel before the end = never charged. One trial per business.
+- Plan changes from Plan & billing: trial → no charge; upgrades → prorated charge now (if the card fails, nothing changes); downgrades → credit on the next invoice. Usage must fit.
+- `past_due` keeps access with a red banner while Stripe retries. `unpaid`/`canceled` → billing page. Team members of a lapsed account see an explanation page.
+- A second subscription for the same business is cancelled and refunded automatically. A daily job re-checks every subscription with Stripe in case a webhook was missed (§11).
 - Plan limits (locations, staff, modules) are applied automatically from the plan, and enforced in the database.
 
 ---
@@ -155,3 +157,27 @@ Salons control reminders in **Settings → Online booking & reminders** (on by d
 2. **Deploy:** push to GitHub as usual — nothing new in Vercel.
 3. **Check your logins:** Users & roles → Users. Each login now has a role and its locations. Adjust roles under the Roles tab.
 4. **Retail products:** Inventory → edit a product → turn on "Sell to clients at checkout" and enter the selling price. It appears under Products at checkout.
+
+## 11. Billing v2: 7-day card trial, extra staff, Talk-to-sales, calculator (29 Nov 2026)
+
+1. **Database:** open `supabase/migrations/20261129f_billing_trial_addons.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run.
+2. **Stripe webhook events:** Stripe → Developers → Webhooks → your SnipForce endpoint → *Select events* → make sure all events listed in §3 step 2 are ticked (new ones: `customer.subscription.paused`, `customer.subscription.resumed`, `invoice.finalized`, `invoice.payment_action_required`, `charge.refunded`).
+3. **Stripe retries:** do §3 step 4 if you haven't (Smart Retries on, then *mark subscription as unpaid*).
+4. **Daily safety check** (SQL Editor, replace `YOUR_CRON_SECRET` — the same secret as the reminders job):
+
+```sql
+select cron.schedule(
+  'snipforce-billing-sync',
+  '17 3 * * *',
+  $$ select net.http_post(
+       url     := 'https://snip-force.com/api/cron/billing-sync',
+       headers := jsonb_build_object('Authorization', 'Bearer YOUR_CRON_SECRET', 'Content-Type', 'application/json'),
+       body    := '{}'::jsonb
+     ) $$
+);
+```
+
+5. **Deploy:** push to GitHub as usual.
+6. **Check prices** in /admin → Plans & pricing: Studio now shows an *Each extra staff member* row ($9/mo), Growth is marked *Talk to sales*. Everything there is editable.
+
+Existing customers are not affected: current subscribers keep their price, and accounts still on an old no-card trial keep their remaining days.

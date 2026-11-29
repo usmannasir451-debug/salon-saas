@@ -68,11 +68,13 @@ export async function openTicketForCustomer(input: { ownerId: string | null; ema
 // ─── Plans & pricing ───────────────────────────────────────────────────────
 export async function savePlan(plan: {
   id: string; name: string; tagline: string | null; description: string | null
-  max_branches: number | null; max_staff: number | null; extra_branch_allowed: boolean
+  max_branches: number | null; max_staff: number | null; extra_branch_allowed: boolean; extra_staff_allowed?: boolean
+  contact_sales?: boolean; recommend_min_branches?: number | null; recommend_min_staff?: number | null
   features: string[]; modules: string[]; highlight: boolean; is_public: boolean; is_active: boolean; sort_order: number; trial_days: number
 }, isNew = false) {
   if (!(await getAdminUser())) return DENIED
   if (!/^[a-z0-9_-]{2,30}$/.test(plan.id)) return { error: 'Plan id must be 2–30 lowercase letters, numbers, - or _' }
+  if (!Number.isInteger(plan.trial_days) || plan.trial_days < 0 || plan.trial_days > 30) return { error: 'Trial days must be between 0 and 30' }
   const admin = createAdminClient()
   const row = { ...plan, updated_at: new Date().toISOString() }
   const { error } = isNew ? await admin.from('plans').insert(row) : await admin.from('plans').update(row).eq('id', plan.id)
@@ -85,7 +87,7 @@ export async function savePlan(plan: {
  * stored Stripe price id; a new Stripe price is created on the next checkout.
  * Existing subscribers stay on what they signed up for.
  */
-export async function savePlanPrice(input: { plan_id: string; kind: 'base' | 'extra_branch'; currency: string; interval_months: 1 | 6 | 12; amount_cents: number; is_active: boolean }) {
+export async function savePlanPrice(input: { plan_id: string; kind: 'base' | 'extra_branch' | 'extra_staff'; currency: string; interval_months: 1 | 6 | 12; amount_cents: number; is_active: boolean }) {
   if (!(await getAdminUser())) return DENIED
   if (!Number.isInteger(input.amount_cents) || input.amount_cents < 0) return { error: 'Invalid amount' }
   const admin = createAdminClient()

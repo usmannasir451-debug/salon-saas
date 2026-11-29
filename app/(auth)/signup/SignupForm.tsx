@@ -22,7 +22,7 @@ function guessCountry(): string {
   return 'US'
 }
 
-export default function SignupForm({ planId, months, initialEmail }: { planId: string; months: number; initialEmail: string }) {
+export default function SignupForm({ planId, months, initialEmail, locations, staff }: { planId: string; months: number; initialEmail: string; locations: number; staff: number }) {
   const [form, setForm] = useState({
     fullName: '', email: initialEmail, password: '', businessName: '', businessType: 'salon', country: 'US', company_website: '',
   })
@@ -46,7 +46,7 @@ export default function SignupForm({ planId, months, initialEmail }: { planId: s
       const res = await fetch('/api/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...form, planId, months }),
+        body: JSON.stringify({ ...form, planId, months, locations, staff }),
       })
       const json = await res.json()
       if (!res.ok) {
@@ -54,6 +54,8 @@ export default function SignupForm({ planId, months, initialEmail }: { planId: s
         else setFormError(json.error || 'Something went wrong. Please try again.')
         return
       }
+      // Email confirmation off: straight to choosing a plan and adding a card
+      if (!json.needsConfirmation) { window.location.assign('/billing'); return }
       setSentTo(form.email)
     } catch {
       setFormError('Network error. Please check your connection and try again.')
@@ -67,7 +69,7 @@ export default function SignupForm({ planId, months, initialEmail }: { planId: s
       <AuthCard title="Check your inbox" subtitle={<>We sent a confirmation link to <strong className="text-sf-ink">{sentTo}</strong>.</>}>
         <div className="flex items-start gap-3 rounded-lg bg-sf-blue-tint p-4 text-sm text-sf-ink-2">
           <MailCheck className="mt-0.5 h-5 w-5 shrink-0 text-sf-blue" />
-          <p>Click the link to confirm your email. You’ll go straight into a short setup — about five minutes — and then your dashboard.</p>
+          <p>Click the link to confirm your email. Next you’ll pick your plan and add a card (no charge during the 7-day trial), then a five-minute setup.</p>
         </div>
         <p className="mt-5 text-sm text-sf-muted">
           Didn’t get it? Check spam, or <button type="button" className="font-medium text-sf-blue hover:underline" onClick={() => setSentTo(null)}>try a different email</button>.
@@ -78,7 +80,7 @@ export default function SignupForm({ planId, months, initialEmail }: { planId: s
 
   const pwStrong = form.password.length >= 8
   return (
-    <AuthCard wide title="Start your free trial" subtitle="14 days free. No credit card required. Cancel anytime.">
+    <AuthCard wide title="Start your free trial" subtitle="7 days free. Add a card to start — you won’t be charged until your trial ends, and you can cancel any time before.">
       <form onSubmit={submit} className="space-y-4" noValidate>
         {formError && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2.5 text-sm text-red-800">{formError}</div>}
         <div className="grid gap-4 sm:grid-cols-2">
@@ -120,7 +122,7 @@ export default function SignupForm({ planId, months, initialEmail }: { planId: s
           {loading && <Loader2 className="h-4 w-4 animate-spin" />} {loading ? 'Creating your account…' : 'Create account'}
         </button>
         <ul className="grid gap-1.5 pt-1 text-xs text-sf-muted sm:grid-cols-3">
-          {['Full access during trial', 'Set up in minutes', 'Your data stays yours'].map((t) => (
+          {['No charge for 7 days', 'Cancel any time', 'Your data stays yours'].map((t) => (
             <li key={t} className="flex items-center gap-1.5"><Check className="h-3.5 w-3.5 text-sf-green" />{t}</li>
           ))}
         </ul>

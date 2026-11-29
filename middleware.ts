@@ -56,13 +56,25 @@ export async function middleware(request: NextRequest) {
     return response
   }
 
+  // Background prefetches (Next <Link> warms pages before they're clicked) must never
+  // receive an access redirect: the router caches it and replays it later. That made
+  // every sidebar link and the "Open the calendar" button bounce back to /onboarding
+  // after setup was finished. Answer prefetches with an empty, uncached response instead;
+  // the real click is checked again here.
+  const isPrefetch =
+    request.headers.get('next-router-prefetch') === '1' ||
+    request.headers.get('purpose') === 'prefetch' ||
+    (request.headers.get('sec-purpose') ?? '').includes('prefetch')
+
   const redirect = (to: string) => {
+    if (isPrefetch) return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
     const r = NextResponse.redirect(new URL(to, request.url))
     response.cookies.getAll().forEach((c) => r.cookies.set(c))
     return r
   }
 
   if (!user && (isAppRoute || isAdminRoute)) {
+    if (isPrefetch) return new NextResponse(null, { status: 204, headers: { 'Cache-Control': 'no-store' } })
     const login = new URL('/login', request.url)
     login.searchParams.set('next', pathname)
     return NextResponse.redirect(login)
@@ -83,7 +95,13 @@ export async function middleware(request: NextRequest) {
       if (data) {
         const state = accessState(data)
         if (state.kind === 'blocked' && !startsWithAny(pathname, ALWAYS_ALLOWED)) {
-          return redirect(state.reason === 'suspended' ? '/suspended' : '/billing')
+          // Only the owner can fix billing; team members get an explanation page
+          // (sending them to /billing, which is owner-only, looped forever).
+          if (state.reason === 'suspended' || !data.is_owner) return redirect('/suspended')
+          return redirect('/billing')
+        }
+        if (state.kind === 'blocked' && !data.is_owner && startsWithAny(pathname, ['/billing'])) {
+          return redirect('/suspended')
         }
         if (
           data.is_owner && !data.onboarding_completed_at && state.kind !== 'blocked' &&

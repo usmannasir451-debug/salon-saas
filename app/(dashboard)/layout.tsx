@@ -55,6 +55,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
   ])
   const state = access ? accessState(access) : { kind: 'ok' as const }
 
+  const setupMode = isOwner && !!access && !access.onboarding_completed_at
+
   const ctx: UserCtx = { role, ownerId, staffId, permissions, enabledModules, isOwner, displayName, branchIds }
 
   return (
@@ -70,6 +72,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           enabledModules={enabledModules}
           displayName={displayName ?? (isOwner ? profile?.full_name ?? null : null)}
           roleName={roleName}
+          setupMode={setupMode}
         />
         <div className="lg:pl-[248px]">
           <main className="sf-main min-h-screen pt-14">
@@ -80,7 +83,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
             SnipForce · a Mettle Technologies product
           </footer>
         </div>
-        <FloatingWalkIn />
+        {!setupMode && <FloatingWalkIn />}
       </RoleProvider>
     </div>
   )

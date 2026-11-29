@@ -237,12 +237,12 @@ export const INDUSTRIES: Industry[] = [
 
 export const FAQ: { q: string; a: string }[] = [
   { q: 'How long does it take to get started?', a: 'A guided setup walks you through your business details, locations, a starter service menu and your team — and everything can be changed later.' },
-  { q: 'Do I need a credit card for the free trial?', a: 'No. The 14-day trial includes the full product. Choose a plan any time during the trial — you won’t be charged until it ends.' },
+  { q: 'Do I need a card for the free trial?', a: 'Yes — you add a card when you start, but you’re not charged for 7 days. You get the full product during the trial, we email you before it ends, and if you cancel before the trial ends you pay nothing.' },
   { q: 'Can I use SnipForce in my country and currency?', a: 'Yes. Currency, time zone, tax rate and date format are all settings. Choose your country during signup and SnipForce sets sensible defaults.' },
   { q: 'Does SnipForce process card payments?', a: 'SnipForce records payments by method — cash, card terminal, bank transfer, wallets or anything you configure — and works alongside your existing card terminal. Your subscription to SnipForce is billed securely through Stripe.' },
   { q: 'What happens to my data if I cancel?', a: 'Your data stays yours. You can export clients, appointments, expenses and payroll to CSV at any time — even after your subscription ends.' },
   { q: 'Can clients book online?', a: 'Yes. Every plan includes an online booking page with your logo and colours. Clients only see times that are genuinely free, and bookings go straight into your calendar.' },
   { q: 'Does SnipForce send appointment reminders?', a: 'Yes — automatic email reminders before each appointment, sent from your salon’s name, whenever the client’s email is known. You choose how far ahead (2 hours to 2 days). Text and WhatsApp reminders are not available yet.' },
-  { q: 'Can my staff have their own logins?', a: 'Yes. Invite your team with one of six roles, customise each person’s permissions, and restrict access to a single location if needed.' },
+  { q: 'Can my staff have their own logins?', a: 'Yes — as many logins as you need, at no extra cost. Create your own roles (cashier, receptionist, manager…), choose exactly which pages each role can open, and limit each login to one or more locations.' },
   { q: 'Is there a contract?', a: 'No. Pay monthly, every six months or annually. Longer terms are discounted, and you can cancel any time from your billing page.' },
 ]

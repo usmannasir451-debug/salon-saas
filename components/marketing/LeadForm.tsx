@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { CheckCircle2, Loader2 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { COUNTRIES } from '@/lib/region'
@@ -12,6 +12,15 @@ export function LeadForm({ kind }: { kind: 'demo' | 'contact' }) {
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [status, setStatus] = useState<'idle' | 'sending' | 'done' | 'error'>('idle')
   const [message, setMessage] = useState('')
+
+  // Prefill size from the pricing calculator (/demo?locations=3&staff=25)
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search)
+    const loc = Number(q.get('locations')), st = Number(q.get('staff'))
+    const locB = !loc ? null : loc <= 3 ? String(loc) : loc <= 5 ? '4-5' : loc <= 10 ? '6-10' : '10+'
+    const stB = !st ? null : st <= 1 ? '1' : st <= 5 ? '2-5' : st <= 12 ? '6-12' : st <= 25 ? '13-25' : st <= 50 ? '26-50' : '50+'
+    if (locB || stB) setForm((f) => ({ ...f, ...(locB ? { branches: locB } : {}), ...(stB ? { staff_count: stB } : {}) }))
+  }, [])
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [k]: e.target.value }))
 
   async function submit(e: React.FormEvent) {
