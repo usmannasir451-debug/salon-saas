@@ -2,21 +2,30 @@ import Link from 'next/link'
 import { cn } from '@/lib/utils'
 
 /**
- * SnipForce mark: two offset blades forming an abstract "S" — reads as
- * precision/cutting without the clip-art scissors icon.
+ * SnipForce brand (Nov 2026): the "Split S" mark — two halves of an S, slightly
+ * apart (the snip) — and a lowercase Space Grotesk wordmark with an accent full stop.
+ * The wordmark is outlined to paths so it looks identical everywhere, with no font to load.
+ * Static copies for emails, decks and social live in /public/brand.
  */
-export function LogoMark({ className }: { className?: string }) {
+export function LogoMark({ className, inverted = false }: { className?: string; inverted?: boolean }) {
   return (
-    <svg viewBox="0 0 32 32" aria-hidden="true" className={cn('h-7 w-7', className)}>
-      <defs>
-        <linearGradient id="sf-logo-g" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
-          <stop offset="0" stopColor="#4a41b0" />
-          <stop offset="1" stopColor="#1f1d4f" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="8" fill="url(#sf-logo-g)" />
-      <path d="M9 11.5c0-1.9 1.6-3.5 3.5-3.5H23l-2.6 4H12.6a.6.6 0 0 0 0 1.2h6.9c2 0 3.5 1.6 3.5 3.5" fill="none" stroke="#fff" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M23 20.5c0 1.9-1.6 3.5-3.5 3.5H9l2.6-4h7.8a.6.6 0 0 0 0-1.2h-6.9C10.6 18.8 9 17.2 9 15.3" fill="none" stroke="#f2a7c9" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" />
+    <svg viewBox="0 0 100 100" aria-hidden="true" className={cn('h-7 w-7 shrink-0', className)}>
+      <rect width="100" height="100" rx="24" fill={inverted ? '#ffffff' : '#1f1d4f'} />
+      <path d="M70 21H45a12.5 12.5 0 0 0 0 25h25z" fill={inverted ? '#1f1d4f' : '#ffffff'} />
+      <path d="M30 54h25a12.5 12.5 0 0 1 0 25H30z" fill={inverted ? '#6a5fc9' : '#f2a7c9'} />
+    </svg>
+  )
+}
+
+const WORD = 'M276 14Q179 14 117 -28Q55 -70 42 -148L158 -178Q165 -143 181.5 -123Q198 -103 222.5 -94.5Q247 -86 276 -86Q320 -86 341 -101.5Q362 -117 362 -140Q362 -163 342 -175.5Q322 -188 278 -196L250 -201Q198 -211 155 -228.5Q112 -246 86 -277Q60 -308 60 -357Q60 -431 114 -470.5Q168 -510 256 -510Q339 -510 394 -473Q449 -436 466 -376L349 -340Q341 -378 316.5 -394Q292 -410 256 -410Q220 -410 201 -397.5Q182 -385 182 -363Q182 -339 202 -327.5Q222 -316 256 -310L284 -305Q340 -295 385.5 -278.5Q431 -262 457.5 -231.5Q484 -201 484 -149Q484 -71 427.5 -28.5Q371 14 276 14ZM559 0V-496H683V-431H701Q713 -457 746 -480.5Q779 -504 846 -504Q904 -504 947.5 -477.5Q991 -451 1015 -404.5Q1039 -358 1039 -296V0H913V-286Q913 -342 885.5 -370Q858 -398 807 -398Q749 -398 717 -359.5Q685 -321 685 -252V0ZM1140 0V-496H1266V0ZM1203 -554Q1169 -554 1145.5 -576Q1122 -598 1122 -634Q1122 -670 1145.5 -692Q1169 -714 1203 -714Q1238 -714 1261 -692Q1284 -670 1284 -634Q1284 -598 1261 -576Q1238 -554 1203 -554ZM1371 200V-496H1495V-436H1513Q1530 -465 1566 -487.5Q1602 -510 1669 -510Q1729 -510 1780 -480.5Q1831 -451 1862 -394Q1893 -337 1893 -256V-240Q1893 -159 1862 -102Q1831 -45 1780 -15.5Q1729 14 1669 14Q1624 14 1593.5 3.5Q1563 -7 1544.5 -23.5Q1526 -40 1515 -57H1497V200ZM1631 -96Q1690 -96 1728.5 -133.5Q1767 -171 1767 -243V-253Q1767 -325 1728 -362.5Q1689 -400 1631 -400Q1573 -400 1534 -362.5Q1495 -325 1495 -253V-243Q1495 -171 1534 -133.5Q1573 -96 1631 -96ZM2056 0V-392H1930V-496H2056V-588Q2056 -639 2086.5 -669.5Q2117 -700 2166 -700H2296V-596H2210Q2182 -596 2182 -566V-496H2312V-392H2182V0ZM2611 14Q2537 14 2478 -16Q2419 -46 2385 -103Q2351 -160 2351 -240V-256Q2351 -336 2385 -393Q2419 -450 2478 -480Q2537 -510 2611 -510Q2685 -510 2744 -480Q2803 -450 2837 -393Q2871 -336 2871 -256V-240Q2871 -160 2837 -103Q2803 -46 2744 -16Q2685 14 2611 14ZM2611 -98Q2669 -98 2707 -135.5Q2745 -173 2745 -243V-253Q2745 -323 2707.5 -360.5Q2670 -398 2611 -398Q2553 -398 2515 -360.5Q2477 -323 2477 -253V-243Q2477 -173 2515 -135.5Q2553 -98 2611 -98ZM2952 0V-496H3076V-440H3094Q3105 -470 3130.5 -484Q3156 -498 3190 -498H3250V-386H3188Q3140 -386 3109 -360.5Q3078 -335 3078 -282V0ZM3546 14Q3474 14 3415.5 -16Q3357 -46 3323 -103Q3289 -160 3289 -241V-255Q3289 -336 3323 -393Q3357 -450 3415.5 -480Q3474 -510 3546 -510Q3617 -510 3668 -485Q3719 -460 3750.5 -416.5Q3782 -373 3792 -318L3670 -292Q3666 -322 3652 -346Q3638 -370 3612.5 -384Q3587 -398 3549 -398Q3511 -398 3480.5 -381.5Q3450 -365 3432.5 -332.5Q3415 -300 3415 -253V-243Q3415 -196 3432.5 -163.5Q3450 -131 3480.5 -114.5Q3511 -98 3549 -98Q3606 -98 3635.5 -127.5Q3665 -157 3673 -205L3795 -176Q3782 -123 3750.5 -79.5Q3719 -36 3668 -11Q3617 14 3546 14ZM4090 14Q4016 14 3959.5 -17.5Q3903 -49 3871.5 -106.5Q3840 -164 3840 -242V-254Q3840 -332 3871 -389.5Q3902 -447 3958 -478.5Q4014 -510 4088 -510Q4161 -510 4215 -477.5Q4269 -445 4299 -387.5Q4329 -330 4329 -254V-211H3968Q3970 -160 4006 -128Q4042 -96 4094 -96Q4147 -96 4172 -119Q4197 -142 4210 -170L4313 -116Q4299 -90 4272.5 -59.5Q4246 -29 4202 -7.5Q4158 14 4090 14ZM3969 -305H4201Q4197 -348 4166.5 -374Q4136 -400 4087 -400Q4036 -400 4006 -374Q3976 -348 3969 -305Z'
+const DOT = 'M4486 14Q4445 14 4417.5 -12.5Q4390 -39 4390 -81Q4390 -123 4417.5 -149.5Q4445 -176 4486 -176Q4526 -176 4553 -149.5Q4580 -123 4580 -81Q4580 -39 4553 -12.5Q4526 14 4486 14Z'
+
+/** "snipforce." — height sets the size; width follows. */
+export function Wordmark({ className, inverted = false }: { className?: string; inverted?: boolean }) {
+  return (
+    <svg viewBox="30 -714 4604 914" role="img" aria-label="SnipForce" className={cn('h-[22px] w-auto', className)}>
+      <path d={WORD} fill={inverted ? '#ffffff' : '#1f1d4f'} />
+      <path d={DOT} fill={inverted ? '#f2a7c9' : '#6a5fc9'} />
     </svg>
   )
 }
@@ -25,9 +34,7 @@ export function Logo({ className, href = '/', inverted = false }: { className?: 
   const content = (
     <span className={cn('inline-flex items-center gap-2', className)}>
       <LogoMark />
-      <span className={cn('font-display text-[17px] font-bold tracking-tight', inverted ? 'text-white' : 'text-sf-ink')}>
-        SnipForce
-      </span>
+      <Wordmark inverted={inverted} className="mt-[2px]" />
     </span>
   )
   if (!href) return content
