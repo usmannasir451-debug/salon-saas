@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
+import { useCurrency } from '@/hooks/useCurrency'
 import type { StaffMember, SalaryType } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -13,7 +14,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
-import { Users, Plus, Pencil, Trash2, Loader2, Phone, CalendarDays, UserCheck, UserX, DollarSign, Percent } from 'lucide-react'
+import { Users, Plus, Pencil, Trash2, Loader2, Phone, CalendarDays, UserCheck, UserX, Wallet, Percent } from 'lucide-react'
 
 const SALARY_TYPES: { value: SalaryType; label: string; color: string }[] = [
   { value: 'fixed',      label: 'Fixed',      color: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -33,10 +34,13 @@ const emptyForm = {
   fixed_amount:            '',
   commission_percentage:   '',
   is_active:               true,
+  provides_services:       true,
+  level_id:                '',
 }
 
 export default function StaffPage() {
   const { role, ownerId, isOwner } = useUserContext()
+  const { currency, formatAmount } = useCurrency()
   const router = useRouter()
 
   const [staff, setStaff] = useState<StaffMember[]>([])
@@ -48,6 +52,8 @@ export default function StaffPage() {
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState(emptyForm)
   const [showInactive, setShowInactive] = useState(false)
+  const [levels, setLevels] = useState<{ id: string; name: string }[]>([])
+  const [levelPricing, setLevelPricing] = useState(false)
   useEffect(() => {
     if (!['owner', 'manager'].includes(role)) { router.replace('/appointments'); return }
     loadStaff()
@@ -63,6 +69,13 @@ export default function StaffPage() {
     ])
     setStaff((staffRes.data as StaffMember[]) ?? [])
     setStaffLimit(profileRes.data?.max_staff ?? null)
+    // stylist levels (optional; missing before the 20261130 update)
+    const [lv, lp] = await Promise.all([
+      supabase.from('staff_levels').select('id, name').eq('owner_id', ownerId).order('sort'),
+      supabase.from('profiles').select('level_pricing_enabled').eq('id', ownerId).single(),
+    ])
+    setLevels(lv.error ? [] : (lv.data ?? []))
+    setLevelPricing(!lp.error && !!lp.data?.level_pricing_enabled)
     setLoading(false)
   }
 
@@ -86,6 +99,8 @@ export default function StaffPage() {
       fixed_amount:            member.fixed_amount != null ? String(member.fixed_amount) : '',
       commission_percentage:   member.commission_percentage != null ? String(member.commission_percentage) : '',
       is_active:               member.is_active,
+      provides_services:       member.provides_services !== false,
+      level_id:                member.level_id ?? '',
     })
     setDialogOpen(true)
   }
@@ -114,21 +129,29 @@ export default function StaffPage() {
         ? parseFloat(form.commission_percentage) : 0,
       is_active:               form.is_active,
       user_id:                 ownerId,
+      provides_services:       form.provides_services,
+      ...(levels.length ? { level_id: form.provides_services && form.level_id ? form.level_id : null } : {}),
     }
+    // Databases without the 20261130 update don't have these columns yet — save without them.
+    const legacy = (msg: string) => /provides_services|level_id/.test(msg)
+    const { provides_services: _ps, level_id: _lv, ...legacyPayload } = payload as typeof payload & { level_id?: string | null }
+    void _ps; void _lv
 
     if (editingId) {
-      const { error } = await supabase.from('staff').update(payload).eq('id', editingId)
+      let { error } = await supabase.from('staff').update(payload).eq('id', editingId)
+      if (error && legacy(error.message)) ({ error } = await supabase.from('staff').update(legacyPayload).eq('id', editingId))
       if (error) { toast.error(error.message); setSaving(false); return }
       toast.success('Staff member updated')
     } else {
-      const activeCount = staff.filter(s => s.is_active).length
+      const activeCount = staff.filter(s => s.is_active && s.provides_services !== false).length
       const limit = staffLimit ?? 999
-      if (activeCount >= limit) {
+      if (form.provides_services && activeCount >= limit) {
         toast.error(`You have reached your staff limit (${activeCount}/${limit}). Please contact support to upgrade your plan.`)
         setSaving(false)
         return
       }
-      const { error } = await supabase.from('staff').insert(payload)
+      let { error } = await supabase.from('staff').insert(payload)
+      if (error && legacy(error.message)) ({ error } = await supabase.from('staff').insert(legacyPayload))
       if (error) { toast.error(error.message); setSaving(false); return }
       toast.success('Staff member added')
     }
@@ -165,11 +188,11 @@ export default function StaffPage() {
     const type = member.salary_type ?? 'fixed'
     const fixed = Number(member.fixed_amount ?? 0)
     const pct   = Number(member.commission_percentage ?? 0)
-    if (type === 'fixed')      return fixed > 0 ? `${fixed.toLocaleString()}/mo` : ''
+    if (type === 'fixed')      return fixed > 0 ? `${formatAmount(fixed)}/mo` : ''
     if (type === 'commission') return pct > 0 ? `${pct}% commission` : ''
     if (type === 'both') {
       const parts = []
-      if (fixed > 0) parts.push(`${fixed.toLocaleString()}/mo`)
+      if (fixed > 0) parts.push(`${formatAmount(fixed)}/mo`)
       if (pct > 0)   parts.push(`${pct}%`)
       return parts.join(' + ')
     }
@@ -196,15 +219,15 @@ export default function StaffPage() {
           <h1 className="text-2xl font-bold text-gray-900 flex items-center gap-2">
             <Users className="w-6 h-6 text-primary" /> Staff
           </h1>
-          <p className="text-sm text-gray-500 mt-0.5">The people who do the services — for booking, commission and performance. They don’t need a login; give sign-in access in <a href="/team" className="text-primary hover:underline">Users &amp; roles</a>.</p>
+          <p className="text-sm text-gray-500 mt-0.5">Everyone on your team — stylists and therapists who take appointments, plus front desk and admin staff for attendance and payroll. They don’t need a login; give sign-in access in <a href="/team" className="text-primary hover:underline">Users &amp; roles</a>.</p>
           {staffLimit != null && (() => {
-            const activeCount = staff.filter(s => s.is_active).length
+            const activeCount = staff.filter(s => s.is_active && s.provides_services !== false).length
             const isAtLimit = activeCount >= staffLimit
             const isNearLimit = activeCount >= staffLimit * 0.8
             return (
               <div className="flex items-center gap-1.5 mt-1">
                 <span className={`text-xs font-medium px-2 py-0.5 rounded-full border ${isAtLimit ? 'bg-red-50 text-red-600 border-red-200' : isNearLimit ? 'bg-yellow-50 text-yellow-700 border-yellow-200' : 'bg-gray-50 text-gray-600 border-gray-200'}`}>
-                  {activeCount}/{staffLimit} staff
+                  {activeCount}/{staffLimit} service staff
                 </span>
                 {isNearLimit && !isAtLimit && <span className="text-xs text-yellow-600">Approaching limit</span>}
                 {isAtLimit && <span className="text-xs text-red-600">Limit reached</span>}
@@ -270,6 +293,9 @@ export default function StaffPage() {
                   </div>
                   <CardTitle className="text-sm mt-3 text-gray-900">{member.name}</CardTitle>
                   {member.designation && <p className="text-xs text-gray-500 -mt-1">{member.designation}</p>}
+                  {member.provides_services === false
+                    ? <p className="text-[10.5px] font-medium text-gray-400 mt-0.5">Team member · not bookable</p>
+                    : levelPricing && member.level_id && <p className="text-[10.5px] font-medium text-primary mt-0.5">{levels.find(l => l.id === member.level_id)?.name}</p>}
                 </CardHeader>
                 <CardContent className="pt-0 space-y-2">
                   <div className="flex items-center gap-1.5 text-xs text-gray-500">
@@ -331,6 +357,29 @@ export default function StaffPage() {
               </div>
             </div>
 
+            <div className="rounded-xl border border-gray-100 p-3 space-y-2">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input type="checkbox" checked={form.provides_services} className="mt-0.5 size-4 accent-[var(--primary)]"
+                  onChange={(e) => setForm({ ...form, provides_services: e.target.checked })} />
+                <span>
+                  <span className="block text-sm font-medium text-gray-900">Takes appointments</span>
+                  <span className="block text-xs text-gray-500">Turn off for cashiers, receptionists, managers and admin. They still get attendance and payroll, but won’t appear in online booking, the calendar or checkout, and don’t count towards your plan’s staff limit.</span>
+                </span>
+              </label>
+              {form.provides_services && levelPricing && levels.length > 0 && (
+                <div className="space-y-1.5 pl-6">
+                  <Label>Level (sets their service prices)</Label>
+                  <Select value={form.level_id || 'none'} onValueChange={(v) => setForm({ ...form, level_id: !v || v === 'none' ? '' : v })}>
+                    <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">No level (normal prices)</SelectItem>
+                      {levels.map((l) => <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </div>
+              )}
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Designation / Title</Label>
@@ -360,7 +409,7 @@ export default function StaffPage() {
             {/* Salary section */}
             <div className="rounded-xl bg-gray-50 border border-gray-100 p-3 space-y-3">
               <p className="text-xs font-semibold text-gray-600 flex items-center gap-1.5">
-                <DollarSign className="w-3.5 h-3.5 text-primary" /> Salary Configuration
+                <Wallet className="w-3.5 h-3.5 text-primary" /> Salary Configuration
               </p>
               <div className="space-y-1.5">
                 <Label>Salary Type</Label>
@@ -377,10 +426,10 @@ export default function StaffPage() {
                 <div className="space-y-1.5">
                   <Label>Fixed Monthly Amount</Label>
                   <div className="relative">
-                    <DollarSign className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
                     <Input type="number" step="0.01" min="0" value={form.fixed_amount}
                       onChange={(e) => setForm({ ...form, fixed_amount: e.target.value })}
-                      placeholder="0.00" className="h-9 pl-7" />
+                      placeholder="0.00" className="h-9 pr-14" />
+                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-medium text-gray-400">{currency}</span>
                   </div>
                 </div>
               )}

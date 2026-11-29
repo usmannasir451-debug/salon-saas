@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { ensureCustomer, ensureStripePrice, getStripe, siteUrl, stripeConfigured, LIVE_STATUSES } from '@/lib/billing/stripe'
 import { formatCents, priceFor, quote, type Plan } from '@/lib/billing/plans'
+import { countServiceStaff } from '@/lib/staff-count'
 
 /**
  * POST { planId, months, locations, staff }
@@ -40,7 +41,7 @@ export async function POST(request: Request) {
     admin.from('profiles').select('email, salon_name, salon_currency, trial_ends_at, subscription_status').eq('id', user.id).single(),
     admin.from('subscriptions').select('stripe_subscription_id, stripe_customer_id, status, trial_used').eq('owner_id', user.id).maybeSingle(),
     admin.from('branches').select('id', { count: 'exact', head: true }).eq('user_id', user.id),
-    admin.from('staff').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('is_active', true),
+    countServiceStaff(admin, user.id),
   ])
 
   if (row?.stripe_subscription_id && (LIVE_STATUSES as readonly string[]).includes(row.status)) {

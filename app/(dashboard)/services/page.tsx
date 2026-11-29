@@ -14,7 +14,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Scissors, Plus, Pencil, Trash2, Loader2, Clock, Banknote, Tag, Gift } from 'lucide-react'
+import { Scissors, Plus, Pencil, Trash2, Loader2, Clock, Banknote, Tag, Gift, ListChecks, Layers } from 'lucide-react'
+import { LevelPricingPanel } from '@/components/services/LevelPricingPanel'
+import { ServiceOptionsDialog } from '@/components/services/ServiceOptionsDialog'
 
 const emptyServiceForm = { name: '', duration: '', price: '' }
 const emptyDealForm = { name: '', description: '', price: '', validity_days: '', service_ids: [] as string[] }
@@ -40,6 +42,10 @@ export default function ServicesPage() {
   const [editingDealId, setEditingDealId] = useState<string | null>(null)
   const [dealForm, setDealForm] = useState(emptyDealForm)
 
+  // Options (customizations) dialog
+  const [optionsFor, setOptionsFor] = useState<Service | null>(null)
+  const [optionCounts, setOptionCounts] = useState<Record<string, number>>({})
+
   useEffect(() => {
     if (!['owner', 'manager'].includes(role)) { router.replace('/appointments'); return }
     loadAll()
@@ -54,6 +60,10 @@ export default function ServicesPage() {
       supabase.from('deals').select('*, deal_services(services(*))').eq('user_id', ownerId).order('name'),
     ])
     setServices(svcRes.data ?? [])
+    const oq = await supabase.from('service_questions').select('service_id').eq('owner_id', ownerId)
+    const counts: Record<string, number> = {}
+    for (const q of (oq.error ? [] : oq.data ?? []) as { service_id: string }[]) counts[q.service_id] = (counts[q.service_id] ?? 0) + 1
+    setOptionCounts(counts)
     setDeals((dealRes.data as unknown as (Deal & { deal_services: { services: Service }[] })[]) ?? [])
     setLoading(false)
   }
@@ -215,6 +225,9 @@ export default function ServicesPage() {
           <TabsTrigger value="deals" className="gap-2">
             <Gift className="w-4 h-4" /> Deals & Packages ({deals.length})
           </TabsTrigger>
+          <TabsTrigger value="levels" className="gap-2">
+            <Layers className="w-4 h-4" /> Stylist levels
+          </TabsTrigger>
         </TabsList>
 
         {/* ── SERVICES TAB ── */}
@@ -273,6 +286,11 @@ export default function ServicesPage() {
                       <Clock className="w-3.5 h-3.5 text-gray-400" />
                       {service.duration} minutes
                     </div>
+                    <button type="button" onClick={() => setOptionsFor(service)}
+                      className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
+                      <ListChecks className="w-3.5 h-3.5" />
+                      {optionCounts[service.id] ? `${optionCounts[service.id]} question${optionCounts[service.id] === 1 ? '' : 's'} · edit options` : 'Add options'}
+                    </button>
                   </CardContent>
                 </Card>
               ))}
@@ -360,7 +378,15 @@ export default function ServicesPage() {
             </div>
           )}
         </TabsContent>
+
+        <TabsContent value="levels">
+          <LevelPricingPanel ownerId={ownerId} isOwner={isOwner} services={services} money={formatAmount} currency={currency} />
+        </TabsContent>
       </Tabs>
+
+      <ServiceOptionsDialog open={!!optionsFor} onOpenChange={(o) => { if (!o) setOptionsFor(null) }} ownerId={ownerId}
+        service={optionsFor} currency={currency}
+        onSaved={(n) => optionsFor && setOptionCounts((c) => ({ ...c, [optionsFor.id]: n }))} />
 
       {/* Service Add/Edit Dialog */}
       <Dialog open={serviceDialogOpen} onOpenChange={setServiceDialogOpen}>

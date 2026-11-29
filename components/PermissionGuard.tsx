@@ -99,7 +99,7 @@ export function PermissionGuard({ children }: { children: React.ReactNode }) {
       allowed = Object.entries(PERM_TO_HREF)
         .filter(([key]) => permSet.has(key) && !OWNER_ONLY_PERM_KEYS.has(key))
         .map(([, href]) => href)
-      if (allowed.includes('/reports/pnl')) allowed.push('/reports/sales')
+      if (allowed.includes('/reports/pnl')) allowed.push('/reports/sales', '/reports/insights')
     } else {
       allowed = (ROLE_NAV[role] ?? []).filter(
         (p) => !OWNER_ONLY_PATHS.some((op) => p === op || p.startsWith(op + '/'))

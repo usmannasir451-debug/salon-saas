@@ -11,8 +11,8 @@ import type { UserRole } from '@/lib/types'
 import { ROLE_LABELS, ROLE_NAV } from '@/lib/roles'
 import {
   LayoutDashboard, CalendarDays, CalendarRange, Scissors, Users, LogOut, Menu, X, UserSearch, Building2,
-  UserCog, Settings, Zap, DollarSign, Package, Wallet, BarChart2, TrendingUp, Star, Download, Sun, Moon,
-  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown,
+  UserCog, Settings, Zap, Receipt, Package, Wallet, BarChart2, TrendingUp, Star, Download, Sun, Moon,
+  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown, Sparkles,
 } from 'lucide-react'
 import NotificationBell from '@/components/NotificationBell'
 import Topbar from '@/components/Topbar'
@@ -55,7 +55,7 @@ const MODULE_HREFS: Record<string, string[]> = {
   expenses: ['/expenses'],
   payroll: ['/payroll'],
   attendance: ['/attendance'],
-  reports_pnl: ['/reports/pnl', '/reports/sales'],
+  reports_pnl: ['/reports/pnl', '/reports/sales', '/reports/insights'],
   branches: ['/branches'],
   team_members: ['/team'],
   settings: ['/settings', '/settings/audit'],
@@ -79,10 +79,11 @@ export const allNavItems: NavItem[] = [
   { href: '/attendance', label: 'Attendance', icon: ClipboardList, group: 'Team' },
   { href: '/payroll', label: 'Payroll', icon: Wallet, group: 'Team' },
   { href: '/team', label: 'Users & roles', icon: UserCog, group: 'Team' },
+  { href: '/reports/insights', label: 'Insights', icon: Sparkles, group: 'Business' },
   { href: '/reports/sales', label: 'Sales', icon: TrendingUp, group: 'Business' },
   { href: '/reports/pnl', label: 'Profit & loss', icon: BarChart2, group: 'Business' },
   { href: '/reports', label: 'Reports', icon: Download, group: 'Business' },
-  { href: '/expenses', label: 'Expenses', icon: DollarSign, group: 'Business' },
+  { href: '/expenses', label: 'Expenses', icon: Receipt, group: 'Business' },
   { href: '/branches', label: 'Locations', icon: Building2, group: 'Business' },
   { href: '/settings', label: 'Settings', icon: Settings, group: 'Business' },
 ]
@@ -107,7 +108,7 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
   } else if (permissions && permissions.length > 0) {
     const permSet = new Set(permissions)
     allowedPaths = Object.entries(PERM_TO_HREF).filter(([key]) => permSet.has(key)).map(([, href]) => href)
-    if (allowedPaths.includes('/reports/pnl')) allowedPaths.push('/reports/sales')
+    if (allowedPaths.includes('/reports/pnl')) allowedPaths.push('/reports/sales', '/reports/insights')
   } else {
     allowedPaths = ROLE_NAV[role]
   }

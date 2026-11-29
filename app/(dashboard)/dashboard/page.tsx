@@ -12,6 +12,9 @@ import { useUserContext } from '@/components/RoleContext'
 import { usePhonePrefix } from '@/hooks/usePhonePrefix'
 import { whatsappUrl as whatsappLinkFor } from '@/lib/clients'
 import { useCurrency } from '@/hooks/useCurrency'
+import { loadInsights } from '@/lib/insights-load'
+import type { Insight } from '@/lib/insights'
+import { formatMoney } from '@/lib/region'
 import type { Branch } from '@/lib/types'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -272,7 +275,7 @@ function EmptyState({ icon: Icon, message }: { icon: React.ElementType; message:
 export default function DashboardPage() {
   const phonePrefix = usePhonePrefix()
   const { role, ownerId, enabledModules, branchIds } = useUserContext()
-  const { formatAmount } = useCurrency()
+  const { formatAmount, currency } = useCurrency()
   const router = useRouter()
   const modOn = useCallback(
     (mod: string) => !enabledModules || enabledModules.includes(mod),
@@ -283,6 +286,7 @@ export default function DashboardPage() {
   const [salonName, setSalonName]           = useState('')
   const [branches, setBranches]             = useState<Branch[]>([])
   const [lowStockItems, setLowStockItems]   = useState<LowStockItem[]>([])
+  const [stockSummary, setStockSummary]     = useState<{ value: number; items: number; used30: number } | null>(null)
   const [birthdayClients, setBirthdayClients] = useState<{ name: string; phone: string | null }[]>([])
   const [avgRating, setAvgRating]           = useState(0)
   const [totalReviews, setTotalReviews]     = useState(0)
@@ -304,6 +308,8 @@ export default function DashboardPage() {
   const [customTo, setCustomTo]             = useState('')
   const [showCustomPicker, setShowCustomPicker] = useState(false)
   const [activeBranch, setActiveBranch]     = useState('all')
+  // Business insights tile (last 30 days, from the insights engine); null = not available → simple checks below
+  const [smartInsights, setSmartInsights] = useState<Insight[] | null>(null)
   const [pnlNet, setPnlNet]                 = useState<number | null>(null)
   const [trendYear, setTrendYear]           = useState(() => new Date().getFullYear())
   const [liveTime, setLiveTime]             = useState(() => format(new Date(), 'h:mm a'))
@@ -412,7 +418,7 @@ export default function DashboardPage() {
       ] = await Promise.all([
         supabase.from('profiles').select('salon_name').eq('id', ownerId).single(),
         supabase.from('branches').select('*').eq('user_id', ownerId).order('name'),
-        supabase.from('inventory_items').select('id, name, quantity, reorder_level, unit').eq('user_id', ownerId),
+        supabase.from('inventory_items').select('id, name, quantity, reorder_level, unit, cost_price').eq('user_id', ownerId),
         supabase.from('reviews').select('rating').eq('user_id', ownerId),
         supabase.from('clients').select('name, phone, birthday').eq('user_id', ownerId).not('birthday', 'is', null),
         supabase.from('appointments')
@@ -460,6 +466,16 @@ export default function DashboardPage() {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const low = (inventoryRes.data ?? []).filter((i: any) => Number(i.quantity) <= Number(i.reorder_level))
       setLowStockItems(low as LowStockItem[])
+      {
+        const items = (inventoryRes.data ?? []) as { id: string; quantity: number; cost_price: number | null }[]
+        const cost = new Map(items.map((i) => [i.id, Number(i.cost_price ?? 0)]))
+        const since = new Date(); since.setDate(since.getDate() - 30)
+        const { data: moves } = await supabase.from('stock_adjustments').select('item_id, adjustment, unit_cost, kind')
+          .eq('user_id', ownerId).in('kind', ['service', 'sold', 'used']).gte('created_at', since.toISOString()).limit(5000)
+        const used30 = ((moves ?? []) as { item_id: string; adjustment: number; unit_cost: number | null }[])
+          .reduce((a, m) => a + -Number(m.adjustment) * Number(m.unit_cost ?? cost.get(m.item_id) ?? 0), 0)
+        setStockSummary({ items: items.length, used30, value: items.reduce((a, i) => a + Math.max(Number(i.quantity) || 0, 0) * Number(i.cost_price ?? 0), 0) })
+      }
 
       const reviews = (reviewRes.data ?? []) as { rating: number }[]
       setTotalReviews(reviews.length)
@@ -865,6 +881,23 @@ export default function DashboardPage() {
     return insights.slice(0, 4)
   }, [metrics, prevMetrics, lowStockItems.length, expiringItems.length])
 
+  useEffect(() => {
+    if (!ownerId) return
+    let alive = true
+    const to = new Date(), from = new Date(); from.setDate(from.getDate() - 29)
+    const iso = (d: Date) => d.toLocaleDateString('en-CA')
+    loadInsights(createClient(), { from: iso(from), to: iso(to), branch: activeBranch === 'all' ? null : activeBranch },
+      (n) => formatMoney(n, currency, typeof navigator !== 'undefined' ? navigator.language : 'en-US'))
+      .then((r) => {
+        if (!alive) return
+        if ('error' in r || !r.report.enoughData) { setSmartInsights(null); return }
+        const top = r.report.priorities.length ? r.report.priorities : r.report.insights.slice(0, 3)
+        setSmartInsights(top.slice(0, 3))
+      })
+      .catch(() => { if (alive) setSmartInsights(null) })
+    return () => { alive = false }
+  }, [ownerId, activeBranch, currency])
+
   // ── Busy hours heatmap ────────────────────────────────────────────────────
   const peakHeatmap = useMemo(() => {
     if (!currentPeriod) return { map: {} as Record<string, number>, max: 1 }
@@ -1146,12 +1179,16 @@ export default function DashboardPage() {
         <Card className="border-gray-100">
           <CardHeader className="pb-2 border-b border-gray-50">
             <CardTitle className="text-base flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-primary" /> Owner Recommendations
+              <Sparkles className="w-4 h-4 text-primary" /> Business insights
+              <Link href="/reports/insights" className="ml-auto text-[11px] font-semibold text-primary hover:underline">See all</Link>
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-4">
             <div className="space-y-3">
-              {businessInsights.map((insight) => (
+              {smartInsights && smartInsights.length > 0 && <p className="text-[11px] text-gray-500 -mt-1">Your top priorities from the last 30 days</p>}
+              {(smartInsights && smartInsights.length > 0
+                ? smartInsights.map((i) => ({ title: i.title, body: i.detail, tone: (i.kind === 'good' ? 'good' : i.kind === 'growth' ? 'info' : 'warn') as 'good' | 'warn' | 'info', href: i.action?.href }))
+                : businessInsights).map((insight) => (
                 <div key={insight.title} className={`rounded-xl border px-3 py-3 ${
                   insight.tone === 'good'
                     ? 'border-green-100 bg-green-50'
@@ -1680,7 +1717,7 @@ export default function DashboardPage() {
             <CardHeader className="pb-2 border-b border-gray-50">
               <div className="flex items-center justify-between">
                 <CardTitle className="text-base flex items-center gap-2">
-                  <Package className="w-4 h-4 text-amber-500" /> Low Stock
+                  <Package className="w-4 h-4 text-amber-500" /> Stock
                 </CardTitle>
                 {lowStockItems.length > 0 && (
                   <Badge className="bg-amber-50 text-amber-700 border-amber-200 text-xs">{lowStockItems.length}</Badge>
@@ -1688,6 +1725,13 @@ export default function DashboardPage() {
               </div>
             </CardHeader>
             <CardContent className="pt-3">
+              {stockSummary && stockSummary.items > 0 && (
+                <div className="grid grid-cols-3 gap-2 mb-3 text-center">
+                  <div className="rounded-lg bg-gray-50 dark:bg-white/5 py-2"><p className="text-sm font-bold text-gray-900">{formatAmount(stockSummary.value)}</p><p className="text-[10px] text-gray-500">on the shelf</p></div>
+                  <div className="rounded-lg bg-gray-50 dark:bg-white/5 py-2"><p className="text-sm font-bold text-gray-900">{formatAmount(stockSummary.used30)}</p><p className="text-[10px] text-gray-500">used · 30 days</p></div>
+                  <div className={`rounded-lg py-2 ${lowStockItems.length ? 'bg-amber-50 dark:bg-amber-500/10' : 'bg-gray-50 dark:bg-white/5'}`}><p className={`text-sm font-bold ${lowStockItems.length ? 'text-amber-700' : 'text-gray-900'}`}>{lowStockItems.length}</p><p className="text-[10px] text-gray-500">low</p></div>
+                </div>
+              )}
               {lowStockItems.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-6 text-gray-400">
                   <Package className="w-7 h-7 mb-2 opacity-30" />

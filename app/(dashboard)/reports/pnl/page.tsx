@@ -23,16 +23,18 @@ type Pnl = {
   stock_purchases: number
   stock_value: number
   pending_expenses: number
+  basis?: 'usage' | 'purchase'
+  stock_purchase_expenses?: number
 }
 
 const CATEGORY_LABEL: Record<string, string> = {
   rent: 'Rent', utilities: 'Utilities', salon_materials: 'Salon supplies', marketing: 'Marketing',
-  staff_refreshments: 'Staff refreshments', miscellaneous: 'Miscellaneous', maintenance: 'Repairs & maintenance', inventory: 'Stock purchases',
+  staff_refreshments: 'Staff refreshments', miscellaneous: 'Miscellaneous', maintenance: 'Repairs & maintenance', inventory: 'Stock purchases', stock_received: 'Stock received (no expense recorded)',
 }
 const catLabel = (c: string) => CATEGORY_LABEL[c] ?? c.replace(/_/g, ' ').replace(/^\w/, (x) => x.toUpperCase())
 
 export default function PnLPage() {
-  const { ownerId } = useUserContext()
+  const { ownerId, isOwner } = useUserContext()
   const { formatAmount } = useCurrency()
   const [range, setRange] = useState<ReportRange>(() => ({ ...rangeFor('month', { from: '', to: '' }), branch: null }))
   const [data, setData] = useState<Pnl | null>(null)
@@ -40,20 +42,21 @@ export default function PnLPage() {
   const [error, setError] = useState<string | null>(null)
   const [salonName, setSalonName] = useState('')
   const [pdf, setPdf] = useState(false)
+  const [basis, setBasis] = useState<'usage' | 'purchase' | null>(null)   // null = the salon's saved choice
 
   const load = useCallback(async () => {
     if (!ownerId) return
     setLoading(true)
     const supabase = createClient()
     const [{ data: d, error: e }, prof] = await Promise.all([
-      supabase.rpc('pnl_report', { p_from: range.from, p_to: range.to, p_branch: range.branch }),
+      supabase.rpc('pnl_report', { p_from: range.from, p_to: range.to, p_branch: range.branch, ...(basis ? { p_basis: basis } : {}) }),
       supabase.from('profiles').select('salon_name').eq('id', ownerId).single(),
     ])
     setSalonName(prof.data?.salon_name ?? '')
     if (e) setError(/pnl_report/.test(e.message) ? 'Run the 20261129e database update in Supabase to enable this report.' : e.message)
     else { setError(null); setData(d as Pnl) }
     setLoading(false)
-  }, [ownerId, range])
+  }, [ownerId, range, basis])
 
    
   useEffect(() => { void load() }, [load])
@@ -64,11 +67,11 @@ export default function PnLPage() {
       { label: 'Products', value: data.sales.products },
       ...(data.sales.memberships ? [{ label: 'Memberships & packages sold', value: data.sales.memberships }] : []),
     ], total: { label: 'Total revenue', value: data.revenue } },
-    { section: 'Cost of products used and sold', rows: [
+    ...(data.basis === 'purchase' ? [] : [{ section: 'Cost of products used and sold', rows: [
       { label: 'Used in services', value: -data.cogs.services },
       { label: 'Products sold (cost)', value: -data.cogs.products_sold },
       ...(data.cogs.salon_use ? [{ label: 'Other salon use', value: -data.cogs.salon_use }] : []),
-    ], total: { label: 'Gross profit', value: data.gross_profit } },
+    ], total: { label: 'Gross profit', value: data.gross_profit } }]),
     { section: 'Operating costs', rows: [
       ...data.expenses.map((e) => ({ label: catLabel(e.category), value: -e.amount })),
       ...(data.payroll ? [{ label: 'Payroll', value: -data.payroll }] : []),
@@ -105,6 +108,18 @@ export default function PnLPage() {
     setPdf(false)
   }
 
+  async function chooseBasis(b: 'usage' | 'purchase') {
+    setBasis(b)
+    if (isOwner) {
+      const { error: e } = await createClient().from('profiles').update({ pnl_stock_basis: b }).eq('id', ownerId)
+      if (e) toast.error(/pnl_stock_basis/.test(e.message) ? 'Run the 20261130 database update in Supabase to save this choice.' : e.message)
+    }
+  }
+  const activeBasis = data?.basis ?? 'usage'
+  const stockBought = data ? Math.max(Number(data.stock_purchases) || 0, Number(data.stock_purchase_expenses) || 0) : 0
+  const otherExpenses = data ? data.expenses.filter((e) => e.category !== 'inventory' && e.category !== 'stock_received').reduce((a, e) => a + Number(e.amount), 0) : 0
+  const cashOut = otherExpenses + stockBought + (data?.payroll ?? 0)
+
   const margin = data && data.revenue > 0 ? Math.round((data.net_profit / data.revenue) * 100) : null
 
   return (
@@ -112,7 +127,7 @@ export default function PnLPage() {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900"><BarChart2 className="h-5 w-5 text-primary" /> Profit &amp; loss</h1>
-          <p className="mt-1 max-w-2xl text-sm text-gray-500">Revenue minus the cost of products used and sold, expenses and payroll. Stock you buy counts as cost when it’s used or sold — unused stock stays on the shelf as stock value.</p>
+          <p className="mt-1 max-w-2xl text-sm text-gray-500">Revenue minus product costs, expenses and payroll.</p>
         </div>
         <div className="flex gap-2">
           <Button variant="outline" size="sm" onClick={csv} disabled={!data} className="gap-1.5"><Download className="size-4" /> CSV</Button>
@@ -121,6 +136,19 @@ export default function PnLPage() {
       </div>
 
       <ReportFilters value={range} onChange={setRange} />
+
+      {data && (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-gray-600">Count stock as a cost</span>
+          <div className="inline-flex rounded-lg bg-gray-100 p-0.5 dark:bg-white/5">
+            {([['usage', 'When used or sold'], ['purchase', 'When bought']] as const).map(([k, l]) => (
+              <button key={k} type="button" onClick={() => chooseBasis(k)}
+                className={`rounded-md px-3 py-1 text-[13px] font-medium ${activeBasis === k ? 'bg-white text-gray-900 shadow-sm dark:bg-white/15' : 'text-gray-500'}`}>{l}{k === 'usage' ? ' (recommended)' : ''}</button>
+            ))}
+          </div>
+          <span className="text-xs text-gray-500">{activeBasis === 'usage' ? 'True profit: stock on the shelf is still worth money.' : 'Simple cash view: everything bought this period is a cost now.'}</span>
+        </div>
+      )}
 
       {error && <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">{error}</div>}
 
@@ -168,13 +196,32 @@ export default function PnLPage() {
 
             <div className="space-y-4">
               <div className="rounded-2xl bg-card p-4 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+                <p className="text-sm font-semibold text-gray-900">Money in &amp; out</p>
+                <div className="mt-2 space-y-1.5 text-sm">
+                  <div className="flex justify-between"><span className="text-gray-600">Sales (excl. tax)</span><span className="tabular-nums">{formatAmount(data.revenue)}</span></div>
+                  <div className="flex justify-between"><span className="text-gray-600">Stock bought</span><span className="tabular-nums">−{formatAmount(stockBought)}</span></div>
+                  <div className="flex justify-between"><span className="text-gray-600">Other expenses</span><span className="tabular-nums">−{formatAmount(otherExpenses)}</span></div>
+                  {data.payroll > 0 && <div className="flex justify-between"><span className="text-gray-600">Payroll</span><span className="tabular-nums">−{formatAmount(data.payroll)}</span></div>}
+                  <div className="flex justify-between font-semibold"><span>Left over</span><span className={`tabular-nums ${data.revenue - cashOut < 0 ? 'text-red-600' : ''}`}>{formatAmount(data.revenue - cashOut)}</span></div>
+                </div>
+                <p className="mt-2 text-[12px] text-gray-500">Roughly what came in and went out this period. It can differ from profit when you stock up or use stock bought earlier.</p>
+              </div>
+              {Number(data.stock_purchase_expenses) > 0 && data.stock_purchases === 0 && (
+                <div className="flex gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3 text-[13px] text-amber-900">
+                  <Info className="mt-0.5 size-4 shrink-0" />
+                  <span>You recorded {formatAmount(Number(data.stock_purchase_expenses))} of stock purchases in Expenses but didn’t receive any stock in Inventory, so product costs can’t be tracked. <Link href="/inventory" className="font-medium underline">Receive stock</Link></span>
+                </div>
+              )}
+              <div className="rounded-2xl bg-card p-4 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
                 <p className="flex items-center gap-1.5 text-sm font-semibold text-gray-900"><Package className="size-4 text-[#6a5fc9]" /> Stock</p>
                 <div className="mt-2 space-y-1.5 text-sm">
                   <div className="flex justify-between"><span className="text-gray-600">Bought in this period</span><span className="tabular-nums">{formatAmount(data.stock_purchases)}</span></div>
                   <div className="flex justify-between"><span className="text-gray-600">Used & sold (at cost)</span><span className="tabular-nums">{formatAmount(data.cogs.total)}</span></div>
                   <div className="flex justify-between font-semibold"><span>On the shelf now</span><span className="tabular-nums">{formatAmount(data.stock_value)}</span></div>
                 </div>
-                <p className="mt-2 text-[12px] text-gray-500">Purchases show in <Link href="/expenses" className="text-primary hover:underline">Expenses</Link> for cash tracking, but only what’s used or sold is a cost here — so the same money isn’t counted twice.</p>
+                <p className="mt-2 text-[12px] text-gray-500">{activeBasis === 'usage'
+                  ? <>Stock you buy becomes a cost when it’s used or sold — what’s still on the shelf is an asset, not a loss. Purchases also show in <Link href="/expenses" className="text-primary hover:underline">Expenses</Link> for cash tracking, but aren’t counted twice.</>
+                  : <>Everything bought this period is counted as a cost now, and stock used or sold isn’t counted again.</>}</p>
               </div>
               <div className="rounded-2xl bg-card p-4 text-sm shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
                 <p className="font-semibold text-gray-900">Included in revenue</p>

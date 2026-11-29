@@ -8,7 +8,7 @@ import { useUserContext } from '@/components/RoleContext'
 import { useCurrency } from '@/hooks/useCurrency'
 import type { Expense, Branch } from '@/lib/types'
 import {
-  DollarSign, Plus, Pencil, Trash2, Loader2, RefreshCw, ChevronLeft, ChevronRight,
+  Receipt, Plus, Pencil, Trash2, Loader2, RefreshCw, ChevronLeft, ChevronRight,
   Building2, CheckCircle2, Clock, Upload, X, Tag, Settings2,
   ImageIcon,
 } from 'lucide-react'
@@ -356,7 +356,7 @@ export default function ExpensesPage() {
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <div className="flex items-center gap-2 mb-1">
-            <DollarSign className="w-5 h-5 text-primary" />
+            <Receipt className="w-5 h-5 text-primary" />
             <h1 className="text-2xl font-bold text-gray-900">Expenses</h1>
           </div>
           <p className="text-gray-500 text-sm">Everything the salon spends — rent, bills, supplies and stock. Stock deliveries recorded in Inventory appear here automatically. Stock purchases track your cash out; in Profit &amp; loss they count as a cost only once the stock is used or sold.</p>
@@ -404,7 +404,7 @@ export default function ExpensesPage() {
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
           {
-            label: 'Spent this month', icon: DollarSign, value: formatCurrency(totalExpenses),
+            label: 'Spent this month', icon: Receipt, value: formatCurrency(totalExpenses),
             hint: lastMonthTotal > 0 && monthChangePct !== null
               ? <span className={monthChangePct >= 0 ? 'text-red-600' : 'text-green-700'}>{monthChangePct >= 0 ? '▲' : '▼'} {Math.abs(monthChangePct)}% vs last month</span>
               : 'No spending last month',
@@ -521,7 +521,7 @@ export default function ExpensesPage() {
             </div>
           ) : filteredExpenses.length === 0 ? (
             <div className="text-center py-10">
-              <DollarSign className="w-10 h-10 text-gray-200 mx-auto mb-3" />
+              <Receipt className="w-10 h-10 text-gray-200 mx-auto mb-3" />
               <p className="text-gray-500">No expenses this month</p>
               <Button onClick={openCreate} variant="outline" size="sm" className="mt-3">Add Expense</Button>
             </div>
@@ -534,7 +534,7 @@ export default function ExpensesPage() {
                   <div key={exp.id} className="flex items-center gap-3 p-3 rounded-xl bg-gray-50 hover:bg-gray-100/80 transition-colors group">
                     <div className="w-10 h-10 rounded-xl flex items-center justify-center flex-shrink-0"
                       style={{ backgroundColor: meta.color + '20' }}>
-                      <DollarSign className="w-4 h-4" style={{ color: meta.color }} />
+                      <Receipt className="w-4 h-4" style={{ color: meta.color }} />
                     </div>
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">

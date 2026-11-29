@@ -10,7 +10,7 @@ import {
   PieChart, Pie, Cell, Legend,
 } from 'recharts'
 import {
-  TrendingUp, Zap, CreditCard, CalendarDays, Users, Package, DollarSign,
+  TrendingUp, Zap, CreditCard, CalendarDays, Users, Package, Receipt,
   Download, Loader2, BarChart2, RefreshCw,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -770,7 +770,7 @@ export default function ReportsPage() {
     { id: 'staff', label: 'Staff', icon: Users, module: 'staff' },
     { id: 'clients', label: 'Clients', icon: Users, module: 'clients' },
     { id: 'inventory', label: 'Inventory', icon: Package, module: 'inventory' },
-    { id: 'expenses', label: 'Expenses', icon: DollarSign, module: 'expenses' },
+    { id: 'expenses', label: 'Expenses', icon: Receipt, module: 'expenses' },
   ].filter(t => t.always || hasModule(t.module ?? ''))
 
   return (
@@ -1181,7 +1181,7 @@ export default function ReportsPage() {
         {hasModule('expenses') && (
           <TabsContent value="expenses" className="mt-4 space-y-4">
             <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-gray-800 flex items-center gap-2"><DollarSign className="w-4 h-4 text-primary" />Expense Report</h2>
+              <h2 className="text-base font-semibold text-gray-800 flex items-center gap-2"><Receipt className="w-4 h-4 text-primary" />Expense Report</h2>
               <div className="flex gap-2">
                 <Button size="sm" variant="outline" onClick={loadExpenses} className="gap-1.5 h-8"><RefreshCw className="w-3.5 h-3.5" />Refresh</Button>
                 <Button size="sm" onClick={exportExpensesCSV} disabled={!expData} className="gap-1.5 h-8 bg-primary hover:bg-primary/90"><Download className="w-3.5 h-3.5" />Export CSV</Button>

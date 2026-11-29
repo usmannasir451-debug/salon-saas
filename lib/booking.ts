@@ -19,9 +19,11 @@ export type BookingBusiness = {
   require_email: boolean
   max_days: number
   today: string // YYYY-MM-DD in the salon's time zone
+  /** salon prices services by stylist level */
+  level_pricing?: boolean
 }
 export type BookingService = { id: string; name: string; duration: number; price: number }
-export type BookingStaff = { id: string; name: string; title: string | null }
+export type BookingStaff = { id: string; name: string; title: string | null; level_id?: string | null; level?: string | null }
 export type BookingBranch = { id: string; name: string; address: string | null }
 export type BookingHours = { branch_id: string | null; weekday: number; opens: string; closes: string }
 export type BookingPageData = {
@@ -30,8 +32,11 @@ export type BookingPageData = {
   services: BookingService[]
   staff: BookingStaff[]
   hours: BookingHours[]
+  level_prices?: { service_id: string; level_id: string; price: number }[]
+  questions?: { id: string; service_id: string; label: string; kind: 'single' | 'multi'; required: boolean;
+    choices: { id: string; label: string; price_delta: number; duration_delta: number }[] }[]
 }
-export type BookingResult = { id: string; status: 'confirmed' | 'pending'; staff_name: string | null; services: string; date: string; time: string }
+export type BookingResult = { id: string; status: 'confirmed' | 'pending'; staff_name: string | null; services: string; date: string; time: string; total?: number | null }
 
 export const BOOKING_ERRORS: Record<string, string> = {
   SLOT_TAKEN: 'Sorry — that time was just taken. Please pick another time.',
@@ -42,6 +47,7 @@ export const BOOKING_ERRORS: Record<string, string> = {
   INVALID_EMAIL: 'Please enter a valid email address.',
   EMAIL_REQUIRED: 'Please enter your email address.',
   BOOKING_UNAVAILABLE: 'Online booking is not available for this business right now.',
+  OPTIONS_REQUIRED: 'Please answer the questions for your services.',
 }
 
 export function bookingErrorMessage(raw: string | undefined | null): string {

@@ -5,7 +5,7 @@ import { format, startOfMonth, endOfMonth } from 'date-fns'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
-import { Download, FileText, Users, CalendarDays, DollarSign, Wallet, Loader2 } from 'lucide-react'
+import { Download, FileText, Users, CalendarDays, Receipt, Wallet, Loader2 } from 'lucide-react'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -88,7 +88,7 @@ const EXPORTS: ExportConfig[] = [
     id: 'expenses',
     label: 'Expenses',
     desc: 'All expense records by category with amounts and dates',
-    icon: DollarSign,
+    icon: Receipt,
     color: 'text-red-600 bg-red-50',
   },
   {

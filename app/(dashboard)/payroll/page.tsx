@@ -1,13 +1,15 @@
 'use client'
 
 import { useEffect, useState, useMemo } from 'react'
-import { format, startOfMonth, endOfMonth, subMonths, parseISO, getDaysInMonth } from 'date-fns'
+import { format, startOfMonth, endOfMonth, subMonths, parseISO } from 'date-fns'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
+import { formatMoney } from '@/lib/region'
 import { useUserContext } from '@/components/RoleContext'
 import type { StaffMember, PayrollEntry } from '@/lib/types'
+import { calculateFixedPay, DEFAULT_POLICY, normalizePolicy, type AttendanceStatus, type PayPolicy } from '@/lib/payroll'
 import {
-  Wallet, Loader2, CheckCircle2, ChevronLeft, ChevronRight, RefreshCw, DollarSign,
+  Wallet, Loader2, CheckCircle2, ChevronLeft, ChevronRight, RefreshCw, Hourglass, SlidersHorizontal,
   TrendingUp, Users,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -27,16 +29,7 @@ const SALARY_TYPE_CONFIG = {
 const PAYMENT_METHODS = ['Cash', 'Bank Transfer', 'Other']
 
 function formatCurrency(n: number, currency = 'USD') {
-  return `${currency} ${Math.round(n).toLocaleString()}`
-}
-
-function getWorkingDaysInMonth(year: number, month: number): number {
-  const days = getDaysInMonth(new Date(year, month, 1))
-  let count = 0
-  for (let d = 1; d <= days; d++) {
-    if (new Date(year, month, d).getDay() !== 0) count++
-  }
-  return count
+  return formatMoney(Number(n) || 0, currency, typeof navigator !== 'undefined' ? navigator.language : 'en-US')
 }
 
 export default function PayrollPage() {
@@ -62,6 +55,10 @@ export default function PayrollPage() {
     notes:             '',
   })
   const [payrollSaving, setPayrollSaving] = useState(false)
+  const [payPolicy, setPayPolicy] = useState<PayPolicy>(DEFAULT_POLICY)
+  const [policyOpen, setPolicyOpen] = useState(false)
+  const [policyDraft, setPolicyDraft] = useState<PayPolicy>(DEFAULT_POLICY)
+  const [policySaving, setPolicySaving] = useState(false)
 
   useEffect(() => { loadAll() }, [ownerId, selectedMonth]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -77,6 +74,8 @@ export default function PayrollPage() {
     ])
 
     setCurrency(profileRes.data?.salon_currency ?? 'USD')
+    const pol = await supabase.from('profiles').select('payroll_policy').eq('id', ownerId).single()
+    setPayPolicy(normalizePolicy(pol.error ? null : pol.data?.payroll_policy))
     setStaffList((staffRes.data as StaffMember[]) ?? [])
     setPayroll((payrollRes.data as unknown as PayrollEntry[]) ?? [])
     setLoading(false)
@@ -102,7 +101,6 @@ export default function PayrollPage() {
     const monthStart = format(selectedMonth, 'yyyy-MM-dd')
     const monthEnd   = format(endOfMonth(selectedMonth), 'yyyy-MM-dd')
     const monthStr   = format(selectedMonth, 'yyyy-MM-01')
-    const totalDays  = endOfMonth(selectedMonth).getDate()
 
     // Revenue per staff and attendance for the month
     const [apptRes, walkinRes, attendanceRes] = await Promise.all([
@@ -115,13 +113,24 @@ export default function PayrollPage() {
         .eq('user_id', ownerId).neq('payment_status', 'refunded')
         .gte('created_at', monthStart + 'T00:00:00').lte('created_at', monthEnd + 'T23:59:59'),
       supabase.from('attendance')
-        .select('staff_id, status')
+        .select('staff_id, status, date')
         .eq('owner_id', ownerId)
         .gte('date', monthStart).lte('date', monthEnd),
     ])
+    const [hoursRes, existingRes, leaveRes] = await Promise.all([
+      supabase.from('business_hours').select('weekday').eq('owner_id', ownerId),
+      supabase.from('payroll_entries').select('staff_id, is_paid').eq('user_id', ownerId).eq('month', monthStr),
+      payPolicy.leave === 'allowance'
+        ? supabase.from('attendance').select('staff_id').eq('owner_id', ownerId).eq('status', 'leave')
+            .gte('date', `${selectedMonth.getFullYear()}-01-01`).lt('date', monthStart)
+        : Promise.resolve({ data: [] as { staff_id: string }[] }),
+    ])
+    const openWeekdays = Array.from(new Set(((hoursRes.data ?? []) as { weekday: number }[]).map((h) => h.weekday)))
+    const paidAlready = new Set(((existingRes.data ?? []) as { staff_id: string; is_paid: boolean }[]).filter((e) => e.is_paid).map((e) => e.staff_id))
+    const leaveBefore: Record<string, number> = {}
+    for (const r of (leaveRes.data ?? []) as { staff_id: string }[]) leaveBefore[r.staff_id] = (leaveBefore[r.staff_id] ?? 0) + 1
 
     const revenueMap: Record<string, number> = {}
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const checkedOut = new Set((walkinRes.data ?? []).map((w: { appointment_id?: string | null }) => w.appointment_id).filter(Boolean))
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(apptRes.data ?? []).forEach((a: any) => {
@@ -133,91 +142,68 @@ export default function PayrollPage() {
       if (w.staff_id) revenueMap[w.staff_id] = (revenueMap[w.staff_id] ?? 0) + Number(w.service_total ?? w.total ?? 0) // services only — retail products earn no commission
     })
 
-    // Build attendance map per staff
-    type AttStatus = 'present' | 'half_day' | 'absent' | 'leave' | 'holiday'
-    const attMap: Record<string, Record<AttStatus, number>> = {}
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    ;(attendanceRes.data ?? []).forEach((r: any) => {
-      if (!attMap[r.staff_id]) attMap[r.staff_id] = { present: 0, half_day: 0, absent: 0, leave: 0, holiday: 0 }
-      attMap[r.staff_id][r.status as AttStatus]++
-    })
-    const workingDays = getWorkingDaysInMonth(selectedMonth.getFullYear(), selectedMonth.getMonth())
+    // Attendance per person, one status per date
+    const attByStaff: Record<string, { date: string; status: AttendanceStatus }[]> = {}
+    for (const r of (attendanceRes.data ?? []) as { staff_id: string; status: AttendanceStatus; date: string }[]) {
+      (attByStaff[r.staff_id] ??= []).push({ date: r.date, status: r.status })
+    }
 
-    const entries = staffWithSalary.map(staff => {
+    const toGenerate = staffWithSalary.filter((st) => !paidAlready.has(st.id))
+    const skipped = staffWithSalary.length - toGenerate.length
+    const entries = toGenerate.map(staff => {
       const revenue   = revenueMap[staff.id] ?? 0
       const fixedBase = ['fixed', 'both'].includes(staff.salary_type ?? '') ? Number(staff.fixed_amount ?? 0) : 0
       const commission = ['commission', 'both'].includes(staff.salary_type ?? '')
-        ? Math.round((revenue * Number(staff.commission_percentage ?? 0)) / 100) : 0
+        ? Math.round(revenue * Number(staff.commission_percentage ?? 0)) / 100 : 0
 
-      let prorataPct: number | null = null
-      let prorataDetail: string | null = null
-      let attendancePresentDays: number | null = null
-      let attendanceWorkingDays: number | null = null
-      let attendanceDeduction: number | null = null
-      let attendanceDetail: string | null = null
-
-      // Check attendance records for this staff
-      const att = attMap[staff.id]
-      if (att && Object.values(att).some(v => v > 0)) {
-        const effectiveDays = att.present + att.leave + att.holiday + att.half_day * 0.5
-        const staffWorkingDays = workingDays
-        if (fixedBase > 0 && staffWorkingDays > 0) {
-          const dailySalary = fixedBase / staffWorkingDays
-          const adjustedFixed = Math.round(dailySalary * Math.min(effectiveDays, staffWorkingDays))
-          const deduction = Math.max(0, fixedBase - adjustedFixed)
-          attendancePresentDays = Math.round(effectiveDays)
-          attendanceWorkingDays = staffWorkingDays
-          attendanceDeduction = deduction > 0 ? deduction : null
-          attendanceDetail = `Present: ${att.present} + Leave: ${att.leave} + Holiday: ${att.holiday} + Half Day: ${att.half_day}×½ = ${effectiveDays}/${staffWorkingDays} days`
-          const fixed2 = adjustedFixed
-          const total = fixed2 + commission
-          return {
-            user_id: ownerId, staff_id: staff.id, month: monthStr,
-            fixed_salary: fixed2, revenue_generated: revenue, commission_earned: commission, total_payable: total,
-            prorata_pct: null, prorata_detail: null,
-            attendance_present_days: attendancePresentDays,
-            attendance_working_days: attendanceWorkingDays,
-            attendance_deduction: attendanceDeduction,
-            attendance_detail: attendanceDetail,
-            is_paid: false,
-          }
-        }
-      }
-
-      // Fall back to prorata calculation for joining month
-      if (staff.joining_date) {
-        const joiningDate = parseISO(staff.joining_date)
-        const isJoinedThisMonth =
-          joiningDate.getFullYear() === selectedMonth.getFullYear() &&
-          joiningDate.getMonth() === selectedMonth.getMonth()
-        if (isJoinedThisMonth) {
-          const joiningDay = joiningDate.getDate()
-          const daysWorked = totalDays - joiningDay + 1
-          prorataPct = Math.round((daysWorked / totalDays) * 1000) / 10
-          prorataDetail = `Joined: ${format(joiningDate, 'dd MMM')}, Days worked: ${daysWorked}/${totalDays}, Pro-rata: ${prorataPct}%`
-        }
-      }
-
-      const fixed = prorataPct != null ? Math.round(fixedBase * prorataPct / 100) : fixedBase
+      const pay = calculateFixedPay({
+        monthlySalary: fixedBase, year: selectedMonth.getFullYear(), month: selectedMonth.getMonth(), policy: payPolicy,
+        openWeekdays, joiningDate: staff.joining_date, records: attByStaff[staff.id] ?? [],
+        leaveAllowance: staff.leave_allowance, leaveUsedEarlierThisYear: leaveBefore[staff.id] ?? 0,
+      })
+      const partMonth = pay.employedDays < pay.workingDays
+      const hasAttendance = (attByStaff[staff.id] ?? []).length > 0
       return {
         user_id: ownerId, staff_id: staff.id, month: monthStr,
-        fixed_salary: fixed, revenue_generated: revenue, commission_earned: commission, total_payable: fixed + commission,
-        prorata_pct: prorataPct, prorata_detail: prorataDetail,
-        attendance_present_days: attendancePresentDays,
-        attendance_working_days: attendanceWorkingDays,
-        attendance_deduction: attendanceDeduction,
-        attendance_detail: attendanceDetail,
+        fixed_salary: pay.fixed, revenue_generated: revenue, commission_earned: commission,
+        total_payable: Math.round((pay.fixed + commission) * 100) / 100,
+        prorata_pct: partMonth ? Math.round((pay.employedDays / pay.workingDays) * 1000) / 10 : null,
+        prorata_detail: partMonth && staff.joining_date ? `Joined ${format(parseISO(staff.joining_date), 'dd MMM')}: paid for ${pay.employedDays} of ${pay.workingDays} days` : null,
+        attendance_present_days: fixedBase > 0 && (hasAttendance || pay.deductedDays) ? Math.round(pay.employedDays - pay.deductedDays) : null,
+        attendance_working_days: fixedBase > 0 && (hasAttendance || pay.deductedDays) ? pay.workingDays : null,
+        attendance_deduction: pay.deduction > 0 ? pay.deduction : null,
+        attendance_detail: fixedBase > 0 && (hasAttendance || pay.deductedDays) ? pay.detail : null,
+        deduction_breakdown: fixedBase > 0 ? { ...pay.counts, deducted_days: pay.deductedDays, unpaid_leave_days: pay.unpaidLeaveDays, day_rate: pay.dayRate, policy: payPolicy } : null,
         is_paid: false,
       }
     })
 
-    const { error } = await supabase.from('payroll_entries')
+    if (entries.length === 0) {
+      toast.info('Everyone this month is already marked paid — nothing to recalculate.')
+      setGenerating(false)
+      return
+    }
+    let { error } = await supabase.from('payroll_entries')
       .upsert(entries, { onConflict: 'user_id,staff_id,month', ignoreDuplicates: false })
+    if (error && /deduction_breakdown/.test(error.message)) {
+      // database without the 20261130 update
+      ({ error } = await supabase.from('payroll_entries')
+        .upsert(entries.map(({ deduction_breakdown: _d, ...e }) => { void _d; return e }), { onConflict: 'user_id,staff_id,month', ignoreDuplicates: false }))
+    }
 
     if (error) toast.error(error.message)
-    else toast.success(`Payroll generated for ${entries.length} staff member(s)`)
+    else toast.success(`Payroll calculated for ${entries.length} staff member(s)${skipped ? ` — ${skipped} already paid, left unchanged` : ''}`)
     setGenerating(false)
     await loadAll()
+  }
+
+  async function savePolicy() {
+    setPolicySaving(true)
+    const { error } = await createClient().from('profiles').update({ payroll_policy: policyDraft }).eq('id', ownerId)
+    setPolicySaving(false)
+    if (error) { toast.error(/payroll_policy/.test(error.message) ? 'Run the 20261130 database update in Supabase first.' : error.message); return }
+    setPayPolicy(policyDraft); setPolicyOpen(false)
+    toast.success('Pay rules saved — click Generate Payroll to recalculate this month')
   }
 
   function openMarkPaid(entry: PayrollEntry) {
@@ -279,10 +265,15 @@ export default function PayrollPage() {
           </div>
           <p className="text-gray-500 text-sm">Calculate and manage monthly staff salaries</p>
         </div>
-        <Button onClick={generatePayroll} className="bg-primary hover:bg-primary/90 gap-2" disabled={generating}>
-          {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-          Generate Payroll
-        </Button>
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => { setPolicyDraft(payPolicy); setPolicyOpen(true) }} className="gap-2">
+            <SlidersHorizontal className="w-4 h-4" /> Pay rules
+          </Button>
+          <Button onClick={generatePayroll} className="bg-primary hover:bg-primary/90 gap-2" disabled={generating}>
+            {generating ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
+            Generate Payroll
+          </Button>
+        </div>
       </div>
 
       {/* Month navigation */}
@@ -317,7 +308,7 @@ export default function PayrollPage() {
         {[
           { label: 'Total Payable',    value: formatCurrency(totalPayable, currency),          icon: Wallet,       color: 'text-primary',    bg: 'bg-primary/10' },
           { label: 'Paid',             value: formatCurrency(totalPaid, currency),              icon: CheckCircle2, color: 'text-green-600',  bg: 'bg-green-50' },
-          { label: 'Pending',          value: formatCurrency(totalPayable - totalPaid, currency), icon: DollarSign,  color: 'text-orange-500', bg: 'bg-orange-50' },
+          { label: 'Pending',          value: formatCurrency(totalPayable - totalPaid, currency), icon: Hourglass,  color: 'text-orange-500', bg: 'bg-orange-50' },
           { label: 'Staff on Payroll', value: String(payroll.length),                          icon: TrendingUp,   color: 'text-blue-500',   bg: 'bg-blue-50' },
         ].map(s => (
           <Card key={s.label} className="border-gray-100">
@@ -455,6 +446,35 @@ export default function PayrollPage() {
       </Card>
 
       {/* Mark Paid Dialog */}
+      <Dialog open={policyOpen} onOpenChange={setPolicyOpen}>
+        <DialogContent className="max-w-md">
+          <DialogHeader><DialogTitle>Pay rules</DialogTitle></DialogHeader>
+          <p className="text-xs text-gray-500 -mt-2">How attendance changes a fixed monthly salary. Commission is never affected. Paid months are never recalculated.</p>
+          <div className="space-y-3">
+            {([
+              ['day_basis', 'A day’s pay is', [['working_days', 'Salary ÷ days the salon is open'], ['calendar_days', 'Salary ÷ all days in the month']]],
+              ['absent', 'Absent', [['deduct', 'Deduct a day’s pay'], ['none', 'No deduction']]],
+              ['half_day', 'Half day', [['deduct_half', 'Deduct half a day'], ['none', 'No deduction']]],
+              ['leave', 'Approved leave', [['paid', 'Paid'], ['allowance', 'Paid up to each person’s yearly leave allowance'], ['unpaid', 'Unpaid (deduct a day)']]],
+              ['holiday', 'Holiday', [['paid', 'Paid'], ['unpaid', 'Unpaid (deduct a day)']]],
+              ['unmarked', 'Day not marked', [['paid', 'Count as worked'], ['absent', 'Count as absent']]],
+            ] as [keyof PayPolicy, string, [string, string][]][]).map(([key, label, opts]) => (
+              <div key={key} className="grid grid-cols-[110px_1fr] items-center gap-2">
+                <Label className="text-xs">{label}</Label>
+                <Select value={policyDraft[key]} onValueChange={(v) => v && setPolicyDraft((d) => ({ ...d, [key]: v } as PayPolicy))}>
+                  <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
+                  <SelectContent>{opts.map(([v, l]) => <SelectItem key={v} value={v} className="text-xs">{l}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+            ))}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPolicyOpen(false)}>Cancel</Button>
+            <Button onClick={savePolicy} disabled={policySaving}>{policySaving && <Loader2 className="w-4 h-4 animate-spin mr-1" />}Save rules</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={payrollDialogOpen} onOpenChange={setPayrollDialogOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>

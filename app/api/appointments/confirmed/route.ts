@@ -34,7 +34,7 @@ export async function POST(request: Request) {
 
   const { data: p } = await supabase
     .from('profiles')
-    .select('salon_name, email, salon_phone, salon_address, locale, time_format, booking_slug, booking_enabled')
+    .select('salon_name, email, salon_phone, salon_address, locale, time_format, booking_slug, booking_enabled, salon_logo_url')
     .eq('id', a.user_id)
     .single()
 
@@ -61,6 +61,7 @@ export async function POST(request: Request) {
     locale: p?.locale ?? null,
     time_format: p?.time_format ?? null,
     booking_slug: p?.booking_enabled ? p?.booking_slug : null,
+    salon_logo_url: p?.salon_logo_url ?? null,
   })
   return NextResponse.json(res.error ? { emailed: false, error: res.error } : { emailed: true })
 }

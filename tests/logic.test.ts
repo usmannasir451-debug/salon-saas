@@ -260,6 +260,124 @@ async function main() {
     assert.ok(csv.split('\n')[1].startsWith('"Lee, ""Jo""",+1 555'))
   })
 
+  console.log('pricing: stylist levels & customizations')
+  {
+    const P = await import('../lib/pricing')
+    const setup = { levelPricing: true, levelPrices: [{ service_id: 'cut', level_id: 'jr', price: 100 }, { service_id: 'cut', level_id: 'sr', price: 200 }],
+      staffLevels: { amy: 'jr', sam: 'sr', new: null }, questions: [{ id: 'q1', service_id: 'col', label: 'Going lighter?', kind: 'single' as const, required: true,
+        choices: [{ id: 'yes', label: 'Yes', price_delta: 40, duration_delta: 30 }, { id: 'no', label: 'No', price_delta: 0, duration_delta: 0 }] },
+        { id: 'q2', service_id: 'col', label: 'Add-ons', kind: 'multi' as const, required: false,
+        choices: [{ id: 'gloss', label: 'Gloss', price_delta: 15, duration_delta: 10 }, { id: 'treat', label: 'Treatment', price_delta: 20, duration_delta: 15 }] }] }
+    const cut = { id: 'cut', price: 150 }, col = { id: 'col', price: 90 }
+    await t('level price per stylist; no level → normal price', () => {
+      assert.equal(P.unitPrice(setup, cut, 'amy'), 100); assert.equal(P.unitPrice(setup, cut, 'sam'), 200)
+      assert.equal(P.unitPrice(setup, cut, 'new'), 150); assert.equal(P.unitPrice(setup, cut, null), 150)
+    })
+    await t('level pricing switched off → normal price for everyone', () => assert.equal(P.unitPrice({ ...setup, levelPricing: false }, cut, 'sam'), 150))
+    await t('"anyone" shows the range', () => assert.deepEqual(P.priceRange(setup, cut, ['amy', 'sam']), { min: 100, max: 200 }))
+    await t('required question unanswered is reported', () => assert.equal(P.quoteOptions(P.questionsFor(setup, 'col'), {}).missing.length, 1))
+    await t('answers add price and time; multi-select adds both', () => {
+      const q = P.quoteOptions(P.questionsFor(setup, 'col'), { q1: ['yes'], q2: ['gloss', 'treat'] })
+      assert.equal(q.priceDelta, 75); assert.equal(q.durationDelta, 55); assert.equal(q.missing.length, 0); assert.equal(q.summary.length, 3)
+    })
+    await t('single-choice keeps one answer; unknown choices ignored', () => {
+      const q = P.quoteOptions(P.questionsFor(setup, 'col'), { q1: ['no', 'yes', 'forged'] })
+      assert.equal(q.priceDelta, 0); assert.equal(q.summary.length, 1)
+      assert.equal(P.quoteOptions(P.questionsFor(setup, 'col'), { q1: ['forged'] }).missing.length, 1)
+    })
+    await t('line price = level price + options', () => assert.equal(P.linePrice(setup, col, 'amy', { q1: ['yes'] }), 130))
+  }
+
+  console.log('payroll: attendance rules')
+  {
+    const PR = await import('../lib/payroll')
+    // November 2026: 30 days, Mon–Sat = 25 working days
+    const base = { monthlySalary: 25000, year: 2026, month: 10, openWeekdays: [1, 2, 3, 4, 5, 6], records: [] as { date: string; status: 'present' | 'half_day' | 'absent' | 'leave' | 'holiday' }[] }
+    const pol = (o: Partial<import('../lib/payroll').PayPolicy> = {}) => ({ ...PR.DEFAULT_POLICY, ...o })
+    await t('no records + "not marked = worked" → full salary', () => assert.equal(PR.calculateFixedPay({ ...base, policy: pol() }).fixed, 25000))
+    await t('25 working days → 1,000 a day; 2 absent deducted', () => {
+      const r = PR.calculateFixedPay({ ...base, policy: pol(), records: [{ date: '2026-11-02', status: 'absent' }, { date: '2026-11-03', status: 'absent' }] })
+      assert.equal(r.workingDays, 25); assert.equal(r.dayRate, 1000); assert.equal(r.fixed, 23000)
+    })
+    await t('absent with "no deduction" → full pay', () => assert.equal(PR.calculateFixedPay({ ...base, policy: pol({ absent: 'none' }), records: [{ date: '2026-11-02', status: 'absent' }] }).fixed, 25000))
+    await t('half day deducts half', () => assert.equal(PR.calculateFixedPay({ ...base, policy: pol(), records: [{ date: '2026-11-02', status: 'half_day' }] }).fixed, 24500))
+    await t('leave: paid / unpaid / within a 1-day allowance', () => {
+      const recs = [{ date: '2026-11-02', status: 'leave' as const }, { date: '2026-11-03', status: 'leave' as const }]
+      assert.equal(PR.calculateFixedPay({ ...base, policy: pol(), records: recs }).fixed, 25000)
+      assert.equal(PR.calculateFixedPay({ ...base, policy: pol({ leave: 'unpaid' }), records: recs }).fixed, 23000)
+      assert.equal(PR.calculateFixedPay({ ...base, policy: pol({ leave: 'allowance' }), records: recs, leaveAllowance: 1 }).fixed, 24000)
+      assert.equal(PR.calculateFixedPay({ ...base, policy: pol({ leave: 'allowance' }), records: recs, leaveAllowance: 12, leaveUsedEarlierThisYear: 11 }).fixed, 24000)
+    })
+    await t('holiday paid by default, unpaid if chosen', () => {
+      const recs = [{ date: '2026-11-02', status: 'holiday' as const }]
+      assert.equal(PR.calculateFixedPay({ ...base, policy: pol(), records: recs }).fixed, 25000)
+      assert.equal(PR.calculateFixedPay({ ...base, policy: pol({ holiday: 'unpaid' }), records: recs }).fixed, 24000)
+    })
+    await t('"not marked = absent" deducts unmarked working days only', () => {
+      const recs = Array.from({ length: 30 }, (_, i) => i + 1).filter((d) => new Date(2026, 10, d).getDay() !== 0).slice(0, 20).map((d) => ({ date: `2026-11-${String(d).padStart(2, '0')}`, status: 'present' as const }))
+      assert.equal(PR.calculateFixedPay({ ...base, policy: pol({ unmarked: 'absent' }), records: recs }).fixed, 20000)
+    })
+    await t('joined on the 16th: paid from that day only, no double deduction', () => {
+      const r = PR.calculateFixedPay({ ...base, policy: pol({ unmarked: 'absent' }), joiningDate: '2026-11-16', records: [] })
+      assert.equal(r.employedDays, 13); assert.equal(r.fixed, 0)
+      const r2 = PR.calculateFixedPay({ ...base, policy: pol(), joiningDate: '2026-11-16', records: [{ date: '2026-11-02', status: 'absent' }] })
+      assert.equal(r2.fixed, 13000)
+    })
+    await t('calendar-day basis: 30 days', () => assert.equal(PR.calculateFixedPay({ ...base, monthlySalary: 30000, policy: pol({ day_basis: 'calendar_days' }), records: [{ date: '2026-11-01', status: 'absent' }] }).fixed, 29000))
+    await t('deduction never exceeds pay', () => {
+      const recs = Array.from({ length: 30 }, (_, i) => ({ date: `2026-11-${String(i + 1).padStart(2, '0')}`, status: 'absent' as const }))
+      assert.equal(PR.calculateFixedPay({ ...base, policy: pol(), records: recs }).fixed, 0)
+    })
+    await t('unknown policy values fall back to defaults', () => assert.deepEqual(PR.normalizePolicy({ absent: 'weird', leave: 'unpaid' }), { ...PR.DEFAULT_POLICY, leave: 'unpaid' }))
+  }
+
+  console.log('insights: only from real numbers')
+  {
+    const I = await import('../lib/insights')
+    const money = (v: number) => `$${Math.round(v)}`
+    const pnl = (o: Record<string, unknown> = {}) => ({ revenue: 10000, sales: { sales: 100, gross: 10500, discounts: 200, refunds: 0, refunded_amount: 0, services: 9000, products: 1000, with_products: 30,
+      by_service: [{ id: 's1', name: 'Cut', qty: 60, amount: 6000 }, { id: 's2', name: 'Colour', qty: 20, amount: 3000 }] },
+      cogs: { total: 1000 }, gross_profit: 9000, expenses: [{ category: 'rent', amount: 3000, n: 1 }], expenses_total: 3000, payroll: 3000, net_profit: 3000,
+      writeoffs: 0, stock_purchases: 500, stock_purchase_expenses: 0, pending_expenses: 0, ...o })
+    const facts = (o: Record<string, unknown> = {}) => ({ appointments: { total: 50, completed: 45, cancelled: 2, no_show: 1, online: 15 }, weekday_8w: [], open_weekdays: [],
+      clients: { unique: 40, new: 10, lapsed: 0 }, staff: [], service_costs: [], inventory: { items: 0, value: 0, low: [], frequent: [], idle: [] }, memberships_expiring: 0, ...o })
+    const ids = (r: ReturnType<typeof I.buildInsights>) => r.insights.map((i) => i.id)
+    await t('too little data → no insights, flagged', () => {
+      const r = I.buildInsights({ current: pnl({ sales: { ...pnl().sales, sales: 2 } }), previous: null, facts: facts({ appointments: { total: 1, completed: 1, cancelled: 0, no_show: 0, online: 0 } }), money })
+      assert.equal(r.enoughData, false); assert.equal(r.insights.length, 0)
+    })
+    await t('healthy salon: margin + retention good, nothing alarming', () => {
+      const r = I.buildInsights({ current: pnl(), previous: pnl(), facts: facts(), money })
+      assert.ok(ids(r).includes('margin-good')); assert.ok(ids(r).includes('retention-good'))
+      assert.equal(r.byKind.money.length, 0); assert.ok(!ids(r).includes('revenue-down'))
+    })
+    await t('revenue drop and loss flagged with the real figures', () => {
+      const r = I.buildInsights({ current: pnl({ revenue: 7000, net_profit: -500 }), previous: pnl(), facts: facts(), money })
+      const down = r.insights.find((i) => i.id === 'revenue-down')!
+      assert.ok(down.title.includes('30%')); assert.ok(down.detail.includes('$7000') && down.detail.includes('$10000'))
+      assert.equal(r.priorities[0].id, 'loss')
+    })
+    await t('no-shows: lost share and missed sales from the average bill', () => {
+      const r = I.buildInsights({ current: pnl(), previous: null, facts: facts({ appointments: { total: 50, completed: 40, cancelled: 4, no_show: 6, online: 15 } }), money })
+      const i = r.insights.find((x) => x.id === 'no-shows')!
+      assert.ok(i.title.includes('20%')); assert.ok(i.detail.includes('$1000'))   // 10 lost × $100 average
+    })
+    await t('stock, lapsed clients, service cost, quiet day', () => {
+      const r = I.buildInsights({ current: pnl(), previous: null, money, facts: facts({
+        clients: { unique: 40, new: 10, lapsed: 12 },
+        service_costs: [{ id: 's2', name: 'Colour', price: 100, product_cost: 40 }],
+        inventory: { items: 5, value: 900, low: [{ name: 'Shampoo', quantity: 1, reorder_level: 3, unit: 'btl' }], frequent: [], idle: [{ name: 'Old wax', value: 250 }] },
+        open_weekdays: [1, 2, 3, 4, 5, 6], weekday_8w: [{ dow: 1, n: 3 }, { dow: 2, n: 20 }, { dow: 3, n: 20 }, { dow: 4, n: 20 }, { dow: 5, n: 25 }, { dow: 6, n: 30 }] }) })
+      for (const id of ['lapsed', 'svc-cost-s2', 'low-stock', 'idle-stock', 'quiet-days']) assert.ok(ids(r).includes(id), id)
+      assert.ok(r.insights.find((i) => i.id === 'quiet-days')!.title.startsWith('Monday'))
+      assert.ok(r.priorities.length <= 3 && r.priorities.every((p) => p.kind !== 'good'))
+    })
+    await t('stock bought as an expense but never received is pointed out', () => {
+      const r = I.buildInsights({ current: pnl({ stock_purchases: 0, stock_purchase_expenses: 800 }), previous: null, facts: facts(), money })
+      assert.ok(ids(r).includes('stock-not-received'))
+    })
+  }
+
   console.log(`\n${passed} passed`)
 }
 main().catch((e) => { console.error(e); process.exit(1) })

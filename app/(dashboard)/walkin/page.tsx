@@ -5,6 +5,8 @@ import { format } from 'date-fns'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
+import { formatMoney } from '@/lib/region'
+import { EMPTY_PRICING, choiceExtra, linePrice, loadPricingSetup, questionsFor, quoteOptions, type Answers, type PricingSetup } from '@/lib/pricing'
 import { useUserContext } from '@/components/RoleContext'
 import type { DiscountType, DiscountReason, PaymentMethod, WalkIn, Service, StaffMember, ClientMembership, ClientPackage, Branch } from '@/lib/types'
 import FeedbackModal from '@/components/FeedbackModal'
@@ -73,7 +75,7 @@ const PM_COLORS: Record<string, string> = {
 }
 
 function formatCurrency(n: number, currency = 'USD') {
-  return `${currency} ${Math.round(n).toLocaleString()}`
+  return formatMoney(Number(n) || 0, currency, typeof navigator !== 'undefined' ? navigator.language : 'en-US')
 }
 
 function localDate(dateStr: string) {
@@ -190,6 +192,11 @@ export default function WalkInPage() {
   const [branchId, setBranchId] = useState('')
   // serviceQuantities: { [serviceId]: quantity }
   const [serviceQuantities, setServiceQuantities] = useState<Record<string, number>>({})
+  // stylist-level prices and service options (customizations)
+  const [pricing, setPricing] = useState<PricingSetup>(EMPTY_PRICING)
+  const [posAnswers, setPosAnswers] = useState<Record<string, Answers>>({})
+  // prices/options already agreed on the booking being checked out (kept as quoted)
+  const [bookedLines, setBookedLines] = useState<Record<string, { price: number; options: string | null }>>({})
   const [selectedDealId, setSelectedDealId] = useState('')
   const [discountType, setDiscountType] = useState<DiscountType>('percentage')
   const [discountValue, setDiscountValue] = useState('')
@@ -256,7 +263,19 @@ export default function WalkInPage() {
         data.service_ids.forEach((id: string) => { qtys[id] = (qtys[id] ?? 0) + 1 })
         setServiceQuantities(qtys)
       }
-      if (data.appointment_id) setLinkedAppointmentId(data.appointment_id)
+      if (data.appointment_id) {
+        setLinkedAppointmentId(data.appointment_id)
+        createClient().from('appointment_services').select('service_id, price, options').eq('appointment_id', data.appointment_id)
+          .then(({ data: lines, error }) => {
+            if (error || !lines) return
+            const map: Record<string, { price: number; options: string | null }> = {}
+            for (const l of lines as { service_id: string; price: number | null; options: { answer: string }[] | null }[]) {
+              if (l.price == null || map[l.service_id]) continue
+              map[l.service_id] = { price: Number(l.price), options: Array.isArray(l.options) && l.options.length ? l.options.map((o) => o.answer).join(', ') : null }
+            }
+            setBookedLines(map)
+          })
+      }
       localStorage.removeItem('walkin_prefill')
       setActiveMainTab('pos')
     } catch {}
@@ -294,7 +313,7 @@ export default function WalkInPage() {
     const supabase = createClient()
     const [svcRes, staffRes, profileRes, dealsRes, branchRes] = await Promise.all([
       supabase.from('services').select('id, name, price, duration').eq('user_id', ownerId).order('name'),
-      supabase.from('staff').select('id, name').eq('user_id', ownerId).eq('is_active', true).order('name'),
+      supabase.from('staff').select('*').eq('user_id', ownerId).eq('is_active', true).order('name'),
       supabase.from('profiles').select('salon_currency, salon_name, salon_address, tax_percentage, loyalty_enabled, loyalty_earn_pct, payment_methods').eq('id', ownerId).single(),
       supabase.from('deals').select('id, name, description, price, is_active, deal_services(services(id, name, price, duration))').eq('user_id', ownerId).eq('is_active', true).order('name'),
       supabase.from('branches').select('*').eq('user_id', ownerId).order('name'),
@@ -303,7 +322,8 @@ export default function WalkInPage() {
       .select('id, name, selling_price, quantity, unit').eq('user_id', ownerId).eq('sell_in_pos', true).not('selling_price', 'is', null).order('name')
     setProducts((prodData ?? []) as RetailProduct[])
     setServices((svcRes.data ?? []) as ServiceItem[])
-    setStaffList((staffRes.data ?? []) as StaffItem[])
+    loadPricingSetup(supabase, ownerId).then(setPricing).catch(() => setPricing(EMPTY_PRICING))
+    setStaffList(((staffRes.data ?? []).filter((x: { provides_services?: boolean | null }) => x.provides_services !== false)) as StaffItem[])
     // Only the locations this user may use; with exactly one, checkout opens it automatically
     const branchList = ((branchRes.data ?? []) as Branch[]).filter(b => !myBranchIds || myBranchIds.includes(b.id))
     setBranches(branchList)
@@ -461,6 +481,8 @@ export default function WalkInPage() {
     setStaffId('')
     if (branches.length !== 1) setBranchId('')
     setServiceQuantities({})
+    setPosAnswers({})
+    setBookedLines({})
     setProductQuantities({})
     setSelectedDealId('')
     setDiscountType('percentage')
@@ -506,14 +528,21 @@ export default function WalkInPage() {
   // every service line in serviceQuantities is charged (deal components are listed with the deal)
   const additionalServices = selectedServices
 
+  // price of one of this service: as booked, else level price for the chosen stylist + options
+  const unitFor = useCallback((svc: ServiceItem) => {
+    const booked = bookedLines[svc.id]
+    if (booked && !posAnswers[svc.id]) return booked.price
+    return linePrice(pricing, svc, staffId || null, posAnswers[svc.id])
+  }, [bookedLines, posAnswers, pricing, staffId])
+
   const serviceSubtotal = useMemo(() => {
     const extras = selectedServices.reduce((s, svc) => {
       const qty = serviceQuantities[svc.id] ?? 1
       const isRedeemed = !!membershipRedemptions[svc.id] || !!packageRedemptions[svc.id]
-      return s + (isRedeemed ? 0 : Number(svc.price) * qty)
+      return s + (isRedeemed ? 0 : unitFor(svc) * qty)
     }, 0)
-    return (selectedDeal ? Number(selectedDeal.price) : 0) + extras
-  }, [selectedDeal, selectedServices, membershipRedemptions, packageRedemptions, serviceQuantities])
+    return Math.round(((selectedDeal ? Number(selectedDeal.price) : 0) + extras) * 100) / 100
+  }, [selectedDeal, selectedServices, membershipRedemptions, packageRedemptions, serviceQuantities, unitFor])
 
   const selectedProducts = useMemo(() => products.filter(p => (productQuantities[p.id] ?? 0) > 0), [products, productQuantities])
   const productSubtotal = useMemo(
@@ -653,9 +682,26 @@ export default function WalkInPage() {
     const walkinData = data as unknown as WalkIn
 
     if (allServiceIds.length > 0) {
-      await supabase.from('walk_in_services').insert(
-        allServiceIds.map(sid => ({ walk_in_id: walkinData.id, service_id: sid, user_id: ownerId }))
-      )
+      const dealIds = new Set(dealServiceIds)
+      const dealLeft: Record<string, number> = {}
+      dealServiceIds.forEach((id) => { dealLeft[id] = (dealLeft[id] ?? 0) + 1 })
+      const rows = allServiceIds.map(sid => {
+        // deal components and membership/package redemptions keep their existing pricing
+        if (dealIds.has(sid) && dealLeft[sid] > 0) { dealLeft[sid]--; return { walk_in_id: walkinData.id, service_id: sid, user_id: ownerId } }
+        if (membershipRedemptions[sid] || packageRedemptions[sid]) return { walk_in_id: walkinData.id, service_id: sid, user_id: ownerId }
+        const svc = services.find((x) => x.id === sid)
+        const q = quoteOptions(questionsFor(pricing, sid), posAnswers[sid])
+        return {
+          walk_in_id: walkinData.id, service_id: sid, user_id: ownerId,
+          price: svc ? unitFor(svc) : null,
+          options: q.summary.length ? q.summary : null,
+        }
+      })
+      const { error: lineErr } = await supabase.from('walk_in_services').insert(rows)
+      if (lineErr && /price|options/.test(lineErr.message)) {
+        // database without the 20261130 update
+        await supabase.from('walk_in_services').insert(allServiceIds.map(sid => ({ walk_in_id: walkinData.id, service_id: sid, user_id: ownerId })))
+      }
     }
     // Retail products: price and cost come from the product; stock goes down automatically
     if (selectedProducts.length > 0) {
@@ -849,7 +895,9 @@ export default function WalkInPage() {
               const redeemedByMembership = membershipRedemptions[svc.id]
               const redeemedByPkg = packageRedemptions[svc.id]
               const isRedeemed = !!redeemedByMembership || !!redeemedByPkg
-              const linePrice = Number(svc.price) * qty
+              const unit = unitFor(svc)
+              const lineTotal = unit * qty
+              const qs = questionsFor(pricing, svc.id)
               return (
                 <div key={svc.id} className="p-3 rounded-xl bg-gray-50 border border-gray-100 space-y-1.5">
                   <div className="flex items-center justify-between">
@@ -862,9 +910,9 @@ export default function WalkInPage() {
                     </div>
                     <div className="flex items-center gap-2 flex-shrink-0">
                       {isRedeemed ? (
-                        <span className="text-xs text-gray-400 line-through">{formatCurrency(linePrice, currency)}</span>
+                        <span className="text-xs text-gray-400 line-through">{formatCurrency(lineTotal, currency)}</span>
                       ) : (
-                        <span className="text-sm font-bold text-primary">{formatCurrency(linePrice, currency)}</span>
+                        <span className="text-sm font-bold text-primary">{formatCurrency(lineTotal, currency)}</span>
                       )}
                       <button onClick={() => removeServiceCompletely(svc.id)} className="text-gray-400 hover:text-red-500 p-0.5" aria-label={`Remove ${svc.name}`}>
                         <X className="w-3.5 h-3.5" />
@@ -882,8 +930,41 @@ export default function WalkInPage() {
                       className="w-6 h-6 rounded-full border border-gray-200 bg-white flex items-center justify-center hover:bg-primary/10 hover:border-primary/40 transition-colors">
                       <Plus className="w-3 h-3 text-gray-500" />
                     </button>
-                    <span className="text-xs text-gray-400 ml-1">× {formatCurrency(Number(svc.price), currency)} each</span>
+                    <span className="text-xs text-gray-400 ml-1">× {formatCurrency(unit, currency)} each</span>
                   </div>
+                  {bookedLines[svc.id] && !posAnswers[svc.id] && (bookedLines[svc.id].options || bookedLines[svc.id].price !== Number(svc.price)) && (
+                    <p className="text-[11px] text-gray-500">As booked{bookedLines[svc.id].options ? `: ${bookedLines[svc.id].options}` : ''}</p>
+                  )}
+                  {qs.length > 0 && (
+                    <div className="space-y-1.5 pt-0.5">
+                      {qs.map((q) => {
+                        const picked = posAnswers[svc.id]?.[q.id] ?? []
+                        return (
+                          <div key={q.id}>
+                            <p className="text-[11px] font-medium text-gray-600">{q.label}{q.required && picked.length === 0 && <span className="text-amber-600"> · not answered</span>}</p>
+                            <div className="flex flex-wrap gap-1 mt-0.5">
+                              {q.choices.map((c) => {
+                                const sel = picked.includes(c.id)
+                                const extra = choiceExtra(c, (n) => formatCurrency(n, currency))
+                                return (
+                                  <button key={c.id} type="button"
+                                    onClick={() => setPosAnswers((a) => {
+                                      const cur = a[svc.id]?.[q.id] ?? []
+                                      const nextIds = q.kind === 'single' ? (cur[0] === c.id ? [] : [c.id]) : cur.includes(c.id) ? cur.filter((x) => x !== c.id) : [...cur, c.id]
+                                      return { ...a, [svc.id]: { ...(a[svc.id] ?? {}), [q.id]: nextIds } }
+                                    })}
+                                    className={cn('text-[11px] px-2 py-0.5 rounded-full border transition-colors',
+                                      sel ? 'bg-primary text-white border-primary' : 'bg-white text-gray-700 border-gray-200 hover:border-primary/40')}>
+                                    {c.label}{extra && <span className={sel ? 'text-white/80' : 'text-gray-400'}> {extra}</span>}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
                   {(coveringMembership || coveringPkg) && (
                     <div className="flex gap-1 flex-wrap">
                       {coveringMembership && (
@@ -1566,7 +1647,7 @@ export default function WalkInPage() {
                           <span className="flex-1 text-sm font-medium text-gray-900 truncate">{svc.name}</span>
                           {qty > 0 && <span className="text-xs font-bold text-primary flex-shrink-0">×{qty}</span>}
                           <span className="text-xs text-gray-400 flex-shrink-0">{svc.duration} min</span>
-                          <span className="text-sm font-bold text-primary flex-shrink-0 w-24 text-right">{formatCurrency(Number(svc.price), currency)}</span>
+                          <span className="text-sm font-bold text-primary flex-shrink-0 w-24 text-right">{formatCurrency(linePrice(pricing, svc, staffId || null), currency)}</span>
                           <button
                             type="button"
                             onClick={() => addService(svc.id)}
@@ -1607,7 +1688,7 @@ export default function WalkInPage() {
                             <span className="text-xs">{svc.duration} min</span>
                           </div>
                           <span className={cn('text-sm font-bold mt-2', qty > 0 ? 'text-white' : 'text-primary')}>
-                            {formatCurrency(Number(svc.price), currency)}
+                            {formatCurrency(linePrice(pricing, svc, staffId || null), currency)}
                           </span>
                         </button>
                       )

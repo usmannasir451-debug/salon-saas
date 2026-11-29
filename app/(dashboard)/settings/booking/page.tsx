@@ -49,7 +49,7 @@ export default function BookingSettingsPage() {
         supabase.from('branches').select('id, name').eq('user_id', ownerId).order('created_at'),
         supabase.from('business_hours').select('branch_id, weekday, opens, closes').eq('owner_id', ownerId),
         supabase.from('services').select('id, name, online_bookable').eq('user_id', ownerId).order('name'),
-        supabase.from('staff').select('id, name, online_bookable').eq('user_id', ownerId).eq('is_active', true).order('name'),
+        supabase.from('staff').select('*').eq('user_id', ownerId).eq('is_active', true).order('name'),
       ])
       if (p.data) {
         setSalonName(p.data.salon_name ?? '')
@@ -77,7 +77,7 @@ export default function BookingSettingsPage() {
       }
       if (!(h.data ?? []).some((r) => r.branch_id === null)) w.default = emptyWeek()
       setWeeks(w); setOwnHours(own)
-      setServices((sv.data ?? []) as Row[]); setStaff((st.data ?? []) as Row[])
+      setServices((sv.data ?? []) as Row[]); setStaff(((st.data ?? []).filter((x: { provides_services?: boolean | null }) => x.provides_services !== false)) as Row[])
       setLoading(false)
     })()
   }, [role, ownerId, router, supabase])

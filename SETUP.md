@@ -181,3 +181,10 @@ select cron.schedule(
 6. **Check prices** in /admin → Plans & pricing: Studio now shows an *Each extra staff member* row ($9/mo), Growth is marked *Talk to sales*. Everything there is editable.
 
 Existing customers are not affected: current subscribers keep their price, and accounts still on an old no-card trial keep their remaining days.
+
+## 12. Business insights, front-desk staff, pay rules, stylist prices & service options (30 Nov 2026)
+
+1. **Database:** open `supabase/migrations/20261130_insights_staff_pricing.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run. (Run the 20261129f file first if you haven't.) Nothing changes for existing salons until they turn the new options on.
+2. **Deploy:** push to GitHub as usual.
+3. **Optional — AI-written summary on the Insights page:** in Vercel → Settings → Environment Variables add `ANTHROPIC_API_KEY` (from console.anthropic.com), then redeploy. Without it, Insights still works fully; only the "Write a summary" button is hidden.
+4. **Check:** Business → Insights; Payroll → Pay rules; Services → Stylist levels and "Add options" on a service; Staff → "Takes appointments" for front-desk people.

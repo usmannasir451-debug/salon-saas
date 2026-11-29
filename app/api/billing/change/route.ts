@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { ensureStripePrice, getStripe, readItems, stripeConfigured, syncSubscription, LIVE_STATUSES } from '@/lib/billing/stripe'
 import { priceFor, quote, type Plan, type PriceKind } from '@/lib/billing/plans'
+import { countServiceStaff } from '@/lib/staff-count'
 
 /**
  * POST { planId, months, locations, staff, preview?: true }
@@ -36,7 +37,7 @@ export async function POST(request: Request) {
     admin.from('plans').select('*, plan_prices(*)').eq('id', body.planId ?? '').eq('is_active', true).maybeSingle<Plan>(),
     admin.from('subscriptions').select('stripe_subscription_id, status').eq('owner_id', user.id).maybeSingle(),
     admin.from('branches').select('id', { count: 'exact', head: true }).eq('user_id', user.id),
-    admin.from('staff').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('is_active', true),
+    countServiceStaff(admin, user.id),
   ])
   if (!plan) return NextResponse.json({ error: 'Plan not found' }, { status: 404 })
   if (plan.contact_sales) return NextResponse.json({ error: 'This plan is set up with our team — please talk to sales.' }, { status: 400 })

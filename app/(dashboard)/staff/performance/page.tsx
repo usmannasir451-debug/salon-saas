@@ -87,7 +87,7 @@ export default function StaffPerformancePage() {
     const monthEnd = format(endOfMonth(new Date()), 'yyyy-MM-dd')
 
     const [staffRes, apptRes, walkRes, reviewRes] = await Promise.all([
-      supabase.from('staff').select('id, name, commission_rate').eq('user_id', ownerId).order('name'),
+      supabase.from('staff').select('*').eq('user_id', ownerId).order('name'),
       supabase
         .from('appointments')
         .select('id, staff_id, status, services(price), appointment_date')
@@ -102,7 +102,7 @@ export default function StaffPerformancePage() {
         .eq('user_id', ownerId),
     ])
 
-    const staffData = staffRes.data ?? []
+    const staffData = (staffRes.data ?? []).filter((x: { provides_services?: boolean | null }) => x.provides_services !== false)
     const appts = apptRes.data ?? []
     const walks = walkRes.data ?? []
     const checkedOut = new Set(walks.map((w: { appointment_id?: string | null }) => w.appointment_id).filter(Boolean))

@@ -5,6 +5,8 @@ import { format } from 'date-fns'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { formatMoney } from '@/lib/region'
+import { EMPTY_PRICING, loadPricingSetup, unitPrice, type PricingSetup } from '@/lib/pricing'
 import { findConflicts, conflictMessage } from '@/lib/appointments'
 import { useUserContext } from '@/components/RoleContext'
 import { usePhonePrefix } from '@/hooks/usePhonePrefix'
@@ -138,6 +140,8 @@ export default function AppointmentsPage() {
   const [salonName, setSalonName] = useState('')
   const [salonAddress, setSalonAddress] = useState('')
   const [currency, setCurrency] = useState('USD')
+  const [pricing, setPricing] = useState<PricingSetup>(EMPTY_PRICING)
+  const money = (n: number) => formatMoney(Number(n) || 0, currency, typeof navigator !== 'undefined' ? navigator.language : 'en-US')
   const [taxPercentage, setTaxPercentage] = useState(0)
 
   type PhoneClientInfo = {
@@ -208,13 +212,14 @@ export default function AppointmentsPage() {
 
     setAppointments((apptRes.data as unknown as AppointmentRow[]) ?? [])
     setServices((serviceRes.data ?? []) as ServiceRef[])
-    setStaff(staffRes.data ?? [])
+    setStaff((staffRes.data ?? []).filter((x: { provides_services?: boolean | null }) => x.provides_services !== false))
     setBranches(((branchRes.data as Branch[]) ?? []).filter(b => !branchIds?.length || branchIds.includes(b.id)))
     setSalonName(profileRes.data?.salon_name ?? '')
     setSalonAddress(profileRes.data?.salon_address ?? '')
     setCurrency(profileRes.data?.salon_currency ?? 'PKR')
     setTaxPercentage(profileRes.data?.tax_percentage ?? 0)
     setDeals((dealsRes.data as unknown as DealItem[]) ?? [])
+    loadPricingSetup(supabase, ownerId).then(setPricing).catch(() => setPricing(EMPTY_PRICING))
 
     if (isStaffRole) {
       setFilterDate(today)
@@ -250,9 +255,11 @@ export default function AppointmentsPage() {
     [selectedServices, dealServiceIds]
   )
 
+  // price per service for the chosen stylist (level pricing, if the salon uses it)
+  const priceOf = (s: ServiceRef) => unitPrice(pricing, s, form.staff_id || null)
   const formTotal = selectedDeal
-    ? selectedDeal.price + additionalServices.reduce((sum, s) => sum + s.price, 0)
-    : selectedServices.reduce((sum, s) => sum + s.price, 0)
+    ? selectedDeal.price + additionalServices.reduce((sum, s) => sum + priceOf(s), 0)
+    : selectedServices.reduce((sum, s) => sum + priceOf(s), 0)
 
   const formDuration = selectedServices.reduce((sum, s) => sum + s.duration, 0)
 
@@ -393,18 +400,26 @@ export default function AppointmentsPage() {
       user_id: ownerId,
     }
 
+    async function insertLines(apptId: string, ids: string[]) {
+      const dealIds = new Set(dealServiceIds)
+      const rows = ids.map((sid) => {
+        const svc = services.find((x) => x.id === sid)
+        return { appointment_id: apptId, service_id: sid, user_id: ownerId, ...(svc && !dealIds.has(sid) && pricing.levelPricing ? { price: priceOf(svc) } : {}) }
+      })
+      const { error: e } = await supabase.from('appointment_services').insert(rows)
+      if (e && /price/.test(e.message)) await supabase.from('appointment_services').insert(ids.map((sid) => ({ appointment_id: apptId, service_id: sid, user_id: ownerId })))
+    }
+
     if (editingId) {
       const { error } = await supabase.from('appointments')
         .update(servicesChanged ? { ...basePayload, duration_override: null } : basePayload)
         .eq('id', editingId)
       if (error) { toast.error(error.message); setSaving(false); return }
 
-      // Refresh junction table
-      await supabase.from('appointment_services').delete().eq('appointment_id', editingId)
-      if (allServiceIds.length > 0) {
-        await supabase.from('appointment_services').insert(
-          allServiceIds.map(sid => ({ appointment_id: editingId, service_id: sid, user_id: ownerId }))
-        )
+      // Refresh the service lines only when the services changed (keeps prices/options agreed at booking)
+      if (servicesChanged) {
+        await supabase.from('appointment_services').delete().eq('appointment_id', editingId)
+        if (allServiceIds.length > 0) await insertLines(editingId, allServiceIds)
       }
       toast.success('Appointment updated')
     } else {
@@ -413,11 +428,7 @@ export default function AppointmentsPage() {
       if (error) { toast.error(error.message); setSaving(false); return }
 
       // Insert junction rows
-      if (allServiceIds.length > 0 && newAppt) {
-        await supabase.from('appointment_services').insert(
-          allServiceIds.map(sid => ({ appointment_id: newAppt.id, service_id: sid, user_id: ownerId }))
-        )
-      }
+      if (allServiceIds.length > 0 && newAppt) await insertLines(newAppt.id, allServiceIds)
 
       toast.success('Appointment booked')
       void Promise.all([
@@ -620,7 +631,9 @@ export default function AppointmentsPage() {
             const sc = statusConfig[appt.status] ?? statusConfig.pending
             const isPaid = appt.payment_status === 'paid'
             const apptServices = getAppointmentServices(appt, services)
-            const serviceTotal = getServicesTotal(apptServices)
+            // online bookings save the agreed price (stylist level, options) — prefer it over list prices
+            const booked = Number((appt as { total_amount?: number | null }).total_amount ?? 0)
+            const serviceTotal = (appt as { source?: string }).source === 'online' && booked > 0 ? booked : getServicesTotal(apptServices)
             const discountAmt = appt.discount_amount ?? 0
             const netAmount = Math.max(0, serviceTotal - discountAmt)
 
@@ -656,7 +669,7 @@ export default function AppointmentsPage() {
                                     {svc.name}
                                   </span>
                                 ))}
-                                <span className="text-primary font-medium">{currency} {serviceTotal.toLocaleString()}</span>
+                                <span className="text-primary font-medium">{money(serviceTotal)}</span>
                               </div>
                             </div>
                           )}
@@ -870,14 +883,14 @@ export default function AppointmentsPage() {
                       <SelectItem value="none">No deal</SelectItem>
                       {deals.map(d => (
                         <SelectItem key={d.id} value={d.id}>
-                          {d.name} — {currency} {Number(d.price).toLocaleString()}
+                          {d.name} — {money(Number(d.price))}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
                   {form.deal_id && selectedDeal && (
                     <div className="bg-primary/5 rounded-lg px-3 py-2 text-xs text-primary">
-                      Deal includes: {selectedDeal.deal_services.map(ds => ds.services?.name).filter(Boolean).join(', ')} · {currency} {Number(selectedDeal.price).toLocaleString()}
+                      Deal includes: {selectedDeal.deal_services.map(ds => ds.services?.name).filter(Boolean).join(', ')} · {money(Number(selectedDeal.price))}
                       <button type="button" className="ml-2 text-gray-400 hover:text-red-500" onClick={() => setForm({ ...form, deal_id: '', service_ids: [] })}>✕ Remove</button>
                     </div>
                   )}
@@ -907,7 +920,7 @@ export default function AppointmentsPage() {
                           <span className="font-medium truncate">{s.name}</span>
                           <div className="flex items-center gap-2 flex-shrink-0 ml-2">
                             <span className="text-xs opacity-75">{s.duration}min</span>
-                            <span className="font-semibold">{currency} {s.price.toLocaleString()}</span>
+                            <span className="font-semibold">{money(priceOf(s))}</span>
                           </div>
                         </button>
                       )
@@ -917,7 +930,7 @@ export default function AppointmentsPage() {
                 {form.service_ids.length > 0 && (
                   <div className="flex items-center justify-between text-xs bg-primary/5 rounded-lg px-3 py-2">
                     <span className="text-gray-600">{form.service_ids.length} service(s) · {formDuration} min total</span>
-                    <span className="font-bold text-primary">{currency} {formTotal.toLocaleString()}</span>
+                    <span className="font-bold text-primary">{money(formTotal)}</span>
                   </div>
                 )}
               </div>

@@ -7,6 +7,7 @@ import {
   addDays, bookingErrorMessage, buildIcs, formatDateLong, formatDuration, formatPrice, formatTime, hoursFor, weekdayOf,
   type BookingPageData, type BookingResult,
 } from '@/lib/booking'
+import { choiceExtra, priceRange, questionsFor, quoteOptions, unitPrice, type BookingAnswers, type PricingSetup } from '@/lib/pricing'
 
 type Step = 'services' | 'staff' | 'time' | 'details' | 'done'
 type Slot = { slot: string; staff_id: string }
@@ -23,6 +24,14 @@ const BRAND = '#3c3591'
 
 export default function BookingFlow({ slug, data }: { slug: string; data: BookingPageData }) {
   const { business, branches, services, staff, hours } = data
+  // Optional pricing layers: price by stylist level, and questions that add price/time
+  const setup: PricingSetup = useMemo(() => ({
+    levelPricing: !!business.level_pricing,
+    levelPrices: (data.level_prices ?? []).map((p) => ({ ...p, price: Number(p.price) })),
+    staffLevels: Object.fromEntries(staff.map((s) => [s.id, s.level_id ?? null])),
+    questions: (data.questions ?? []).map((q) => ({ ...q, choices: q.choices.map((c) => ({ ...c, price_delta: Number(c.price_delta), duration_delta: Number(c.duration_delta) })) })),
+  }), [business.level_pricing, data.level_prices, data.questions, staff])
+  const money = (n: number) => formatPrice(n, business.currency, business.locale)
   const brand = BRAND
   const [step, setStep] = useState<Step>('services')
   const [branchId, setBranchId] = useState<string | null>(branches[0]?.id ?? null)
@@ -32,6 +41,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
   const [slots, setSlots] = useState<Slot[] | null>(null)
   const [slotsError, setSlotsError] = useState(false)
   const [time, setTime] = useState<Slot | null>(null)
+  const [answers, setAnswers] = useState<BookingAnswers>({})
   const [form, setForm] = useState({ name: '', phone: '', email: '', notes: '', website: '' })
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -40,8 +50,19 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
   const autoAdvanced = useRef(false)
 
   const chosen = services.filter((s) => serviceIds.includes(s.id))
-  const totalDuration = chosen.reduce((a, s) => a + s.duration, 0)
-  const totalPrice = chosen.reduce((a, s) => a + Number(s.price), 0)
+  const quotes = Object.fromEntries(chosen.map((s) => [s.id, quoteOptions(questionsFor(setup, s.id), answers[s.id])]))
+  const extraMinutes = chosen.reduce((a, s) => a + quotes[s.id].durationDelta, 0)
+  const optionsPrice = chosen.reduce((a, s) => a + quotes[s.id].priceDelta, 0)
+  const missingAnswers = chosen.some((s) => quotes[s.id].missing.length > 0)
+  const totalDuration = Math.max(5, chosen.reduce((a, s) => a + s.duration, 0) + extraMinutes)
+  // who does it: picked person, else the person the chosen time slot was assigned to; "anyone" before that → a range
+  const pricedBy = staffId ?? time?.staff_id ?? null
+  const staffIds = staff.map((s) => s.id)
+  const servicePrice = (s: { id: string; price: number }) => pricedBy ? unitPrice(setup, s, pricedBy) : priceRange(setup, s, staffIds).min
+  const totalPrice = chosen.reduce((a, s) => a + servicePrice(s), 0) + optionsPrice
+  const totalMax = pricedBy ? totalPrice : chosen.reduce((a, s) => a + priceRange(setup, s, staffIds).max, 0) + optionsPrice
+  const totalLabel = totalMax > totalPrice ? `${money(totalPrice)} – ${money(totalMax)}` : money(totalPrice)
+  const staffTotal = (id: string) => chosen.reduce((a, s) => a + unitPrice(setup, s, id), 0) + optionsPrice
   const branch = branches.find((b) => b.id === branchId) ?? null
   const staffName = staffId ? staff.find((s) => s.id === staffId)?.name : null
   const assignedName = time ? staff.find((s) => s.id === time.staff_id)?.name : null
@@ -64,7 +85,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
     if (step !== 'time' || !date) return
     let alive = true
     setSlots(null); setSlotsError(false); setTime(null)
-    sb().rpc('booking_slots', { p_slug: slug, p_branch_id: branchId, p_service_ids: serviceIds, p_staff_id: staffId, p_date: date })
+    sb().rpc('booking_slots', { p_slug: slug, p_branch_id: branchId, p_service_ids: serviceIds, p_staff_id: staffId, p_date: date, ...(extraMinutes ? { p_extra_minutes: extraMinutes } : {}) })
       .then(({ data, error }) => {
         if (!alive) return
         if (error) { setSlotsError(true); setSlots([]); return }
@@ -78,7 +99,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
         setSlots(list)
       })
     return () => { alive = false }
-  }, [step, date, slug, branchId, serviceIds, staffId, openDays])
+  }, [step, date, slug, branchId, serviceIds, staffId, openDays, extraMinutes])
 
   // pick the first open day when entering the time step
   useEffect(() => { if (step === 'time' && !date && openDays.length) setDate(openDays[0]) }, [step, date, openDays])
@@ -96,12 +117,14 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
       const res = await fetch('/api/book', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, branchId, serviceIds, staffId: staffId ?? time.staff_id, date, time: time.slot, ...form }),
+        body: JSON.stringify({ slug, branchId, serviceIds, staffId: staffId ?? time.staff_id, date, time: time.slot, ...form,
+          answers: Object.fromEntries(serviceIds.filter((id) => answers[id]).map((id) => [id, answers[id]])) }),
       })
       const json = await res.json()
       if (!res.ok) {
         setError(json.error ?? bookingErrorMessage(null))
         if (json.code === 'SLOT_TAKEN') { setStep('time'); setTime(null) }
+        if (json.code === 'OPTIONS_REQUIRED') setStep('services')
         return
       }
       setResult(json.booking as BookingResult)
@@ -127,7 +150,15 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
     URL.revokeObjectURL(url)
   }
 
-  const canContinue = step === 'services' ? serviceIds.length > 0 : step === 'staff' ? true : step === 'time' ? !!time : false
+  function answer(serviceId: string, q: { id: string; kind: 'single' | 'multi' }, choiceId: string) {
+    setAnswers((a) => {
+      const cur = a[serviceId]?.[q.id] ?? []
+      const nextIds = q.kind === 'single' ? (cur[0] === choiceId ? [] : [choiceId]) : cur.includes(choiceId) ? cur.filter((x) => x !== choiceId) : [...cur, choiceId]
+      return { ...a, [serviceId]: { ...(a[serviceId] ?? {}), [q.id]: nextIds } }
+    })
+  }
+
+  const canContinue = step === 'services' ? serviceIds.length > 0 && !missingAnswers : step === 'staff' ? true : step === 'time' ? !!time : false
   const next = () => setStep(step === 'services' ? 'staff' : step === 'staff' ? 'time' : 'details')
   const back = () => setStep(step === 'details' ? 'time' : step === 'time' ? 'staff' : 'services')
   const stepIndex = ['services', 'staff', 'time', 'details'].indexOf(step)
@@ -143,7 +174,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
       <header className="relative overflow-hidden bg-[radial-gradient(700px_260px_at_90%_0%,#e2d4f6_0%,transparent_65%),radial-gradient(600px_240px_at_10%_0%,#f7cfe0_0%,transparent_60%)] bg-white">
         <div className="mx-auto flex max-w-5xl items-center gap-3.5 px-4 py-6">
           {business.logo
-            ? <img src={business.logo} alt="" className="h-12 w-12 rounded-xl object-cover shadow-sm ring-1 ring-black/5" />
+            ? <img src={business.logo} alt={business.name} className="h-12 max-w-[140px] rounded-xl bg-white object-contain p-1 shadow-sm ring-1 ring-black/5" />
             : <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-[#4a41b0] to-[#1f1d4f] text-sm font-bold text-white shadow-[0_8px_20px_-8px_rgb(31_29_79/0.6)]">{initials(business.name)}</div>}
           <div className="min-w-0">
             <p className="truncate text-lg font-semibold tracking-tight text-[#17163a]">{business.name}</p>
@@ -204,8 +235,38 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                           <span className="block font-medium text-gray-900">{s.name}</span>
                           <span className="text-sm text-gray-500">{formatDuration(s.duration)}</span>
                         </span>
-                        <span className="text-sm font-semibold text-gray-900">{Number(s.price) > 0 ? formatPrice(Number(s.price), business.currency, business.locale) : 'Free'}</span>
+                        <span className="text-sm font-semibold text-gray-900">{(() => {
+                          const r = priceRange(setup, s, staffIds)
+                          if (r.max <= 0) return 'Free'
+                          return r.max > r.min ? `from ${money(r.min)}` : money(r.min)
+                        })()}</span>
                       </button>
+                      {on && questionsFor(setup, s.id).length > 0 && (
+                        <div className="space-y-3 border-t border-gray-100 bg-[#faf9fd] px-4 py-3">
+                          {questionsFor(setup, s.id).map((q) => {
+                            const picked = answers[s.id]?.[q.id] ?? []
+                            return (
+                              <fieldset key={q.id}>
+                                <legend className="mb-1.5 text-sm font-medium text-gray-800">{q.label}{q.required ? '' : <span className="font-normal text-gray-400"> (optional)</span>}{q.kind === 'multi' && <span className="font-normal text-gray-400"> · pick any</span>}</legend>
+                                <div className="flex flex-wrap gap-2">
+                                  {q.choices.map((c) => {
+                                    const sel = picked.includes(c.id)
+                                    const extra = choiceExtra(c, money)
+                                    return (
+                                      <button key={c.id} type="button" onClick={() => answer(s.id, q, c.id)} aria-pressed={sel}
+                                        className="rounded-lg border bg-white px-3 py-1.5 text-left text-sm"
+                                        style={{ borderColor: sel ? brand : '#e6e5ef', boxShadow: sel ? `0 0 0 1px ${brand}` : undefined }}>
+                                        <span className="font-medium text-gray-900">{c.label}</span>{extra && <span className="ml-1.5 text-xs text-gray-500">{extra}</span>}
+                                      </button>
+                                    )
+                                  })}
+                                </div>
+                                {q.required && picked.length === 0 && <p className="mt-1 text-xs text-amber-700">Please choose one to continue</p>}
+                              </fieldset>
+                            )
+                          })}
+                        </div>
+                      )}
                     </li>
                   )
                 })}
@@ -220,13 +281,19 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                 <button onClick={() => { setStaffId(null); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-left"
                   style={{ borderColor: staffId === null ? brand : '#e6e5ef' }}>
                   <span className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100"><Users className="h-5 w-5 text-gray-500" /></span>
-                  <span><span className="block font-semibold text-gray-900">Anyone available</span><span className="text-sm text-gray-500">Most availability</span></span>
+                  <span className="min-w-0 flex-1"><span className="block font-semibold text-gray-900">Anyone available</span><span className="text-sm text-gray-500">Most availability</span></span>
+                  {setup.levelPricing && chosen.length > 0 && (() => {
+                    const lo = chosen.reduce((a, s) => a + priceRange(setup, s, staffIds).min, 0) + optionsPrice
+                    const hi = chosen.reduce((a, s) => a + priceRange(setup, s, staffIds).max, 0) + optionsPrice
+                    return <span className="text-sm font-semibold text-gray-900">{hi > lo ? `${money(lo)} – ${money(hi)}` : money(lo)}</span>
+                  })()}
                 </button>
                 {staff.map((p) => (
                   <button key={p.id} onClick={() => { setStaffId(p.id); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-left"
                     style={{ borderColor: staffId === p.id ? brand : '#e6e5ef' }}>
                     <span className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold text-white" style={{ background: brand }}>{p.name.slice(0, 1).toUpperCase()}</span>
-                    <span><span className="block font-semibold text-gray-900">{p.name}</span>{p.title && <span className="text-sm text-gray-500">{p.title}</span>}</span>
+                    <span className="min-w-0 flex-1"><span className="block font-semibold text-gray-900">{p.name}</span>{(p.level || p.title) && <span className="text-sm text-gray-500">{[p.level, p.title].filter(Boolean).join(' · ')}</span>}</span>
+                    {setup.levelPricing && chosen.length > 0 && <span className="text-sm font-semibold text-gray-900">{money(staffTotal(p.id))}</span>}
                   </button>
                 ))}
               </div>
@@ -316,6 +383,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                   <textarea id="notes" rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Anything we should know?"
                     className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-[15px] outline-none focus:ring-2" />
                 </div>
+                <div className="flex justify-between rounded-lg bg-gray-50 px-3 py-2.5 text-sm lg:hidden"><span className="text-gray-600">{chosen.length} service{chosen.length > 1 ? 's' : ''} · {formatDuration(totalDuration)}</span><span className="font-semibold text-gray-900">{totalLabel}</span></div>
                 <input tabIndex={-1} aria-hidden="true" autoComplete="off" className="hidden" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
                 <button disabled={submitting} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg text-base font-semibold text-white disabled:opacity-60" style={{ background: brand }}>
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -337,11 +405,12 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                 <div className="flex justify-between gap-4"><dt className="text-gray-500">When</dt><dd className="text-right font-medium text-gray-900">{formatDateLong(result.date, business.locale)} · {formatTime(result.time, business.time_format)}</dd></div>
                 <div className="flex justify-between gap-4"><dt className="text-gray-500">Services</dt><dd className="text-right font-medium text-gray-900">{result.services}</dd></div>
                 {result.staff_name && <div className="flex justify-between gap-4"><dt className="text-gray-500">With</dt><dd className="font-medium text-gray-900">{result.staff_name}</dd></div>}
+                {result.total != null && Number(result.total) > 0 && <div className="flex justify-between gap-4"><dt className="text-gray-500">Price</dt><dd className="font-medium text-gray-900">{money(Number(result.total))}</dd></div>}
                 {(branch?.address || business.address) && <div className="flex justify-between gap-4"><dt className="text-gray-500">Where</dt><dd className="text-right font-medium text-gray-900">{branch?.name ? `${branch.name} · ` : ''}{branch?.address ?? business.address}</dd></div>}
               </dl>
               <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
                 <button onClick={downloadIcs} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800"><CalendarPlus className="h-4 w-4" /> Add to calendar</button>
-                <button onClick={() => { setStep('services'); setServiceIds([]); setTime(null); setDate(null); setResult(null) }} className="h-11 rounded-lg px-4 text-sm font-semibold" style={{ color: brand }}>Book another appointment</button>
+                <button onClick={() => { setStep('services'); setServiceIds([]); setAnswers({}); setTime(null); setDate(null); setResult(null) }} className="h-11 rounded-lg px-4 text-sm font-semibold" style={{ color: brand }}>Book another appointment</button>
               </div>
               {business.phone && <p className="mt-6 text-sm text-gray-500">Need to change something? Call <a href={`tel:${business.phone}`} className="font-medium text-gray-800 underline">{business.phone}</a></p>}
             </section>
@@ -355,7 +424,14 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
               <p className="font-semibold text-gray-900">Your appointment</p>
               {chosen.length === 0 ? <p className="mt-2 text-sm text-gray-500">No services selected yet.</p> : (
                 <ul className="mt-3 space-y-2 text-sm">
-                  {chosen.map((s) => <li key={s.id} className="flex justify-between gap-2"><span className="text-gray-700">{s.name}</span><span className="text-gray-900">{formatPrice(Number(s.price), business.currency, business.locale)}</span></li>)}
+                  {chosen.map((s) => (
+                    <li key={s.id}>
+                      <div className="flex justify-between gap-2"><span className="text-gray-700">{s.name}</span><span className="text-gray-900">{pricedBy || priceRange(setup, s, staffIds).max === priceRange(setup, s, staffIds).min ? money(servicePrice(s)) : `from ${money(servicePrice(s))}`}</span></div>
+                      {quotes[s.id].summary.map((o) => (
+                        <div key={o.question + o.answer} className="flex justify-between gap-2 pl-3 text-xs text-gray-500"><span>{o.answer}</span>{o.price_delta !== 0 && <span>{o.price_delta > 0 ? '+' : '−'}{money(Math.abs(o.price_delta))}</span>}</div>
+                      ))}
+                    </li>
+                  ))}
                 </ul>
               )}
               <dl className="mt-4 space-y-2 border-t border-gray-100 pt-4 text-sm text-gray-600">
@@ -364,7 +440,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                 {date && time && <div className="flex items-center gap-2"><CalendarPlus className="h-4 w-4 text-gray-400" /> {formatDateLong(date, business.locale)}, {formatTime(time.slot, business.time_format)}</div>}
                 {branch && branches.length > 1 && <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-gray-400" /> {branch.name}</div>}
               </dl>
-              {chosen.length > 0 && <div className="mt-4 flex justify-between border-t border-gray-100 pt-4 font-semibold text-gray-900"><span>Total</span><span>{formatPrice(totalPrice, business.currency, business.locale)}</span></div>}
+              {chosen.length > 0 && <div className="mt-4 flex justify-between border-t border-gray-100 pt-4 font-semibold text-gray-900"><span>Total</span><span>{totalLabel}</span></div>}
               {step !== 'details' && (
                 <button disabled={!canContinue} onClick={next} className="mt-5 h-11 w-full rounded-lg text-sm font-semibold text-white disabled:opacity-40" style={{ background: brand }}>Continue</button>
               )}
@@ -379,7 +455,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
         <div className="fixed inset-x-0 bottom-0 border-t border-gray-200 bg-white px-4 py-3 lg:hidden">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div className="min-w-0 text-sm">
-              {chosen.length ? <><p className="font-semibold text-gray-900">{formatPrice(totalPrice, business.currency, business.locale)}</p><p className="truncate text-gray-500">{chosen.length} service{chosen.length > 1 ? 's' : ''} · {formatDuration(totalDuration)}</p></> : <p className="text-gray-500">Select a service</p>}
+              {chosen.length ? <><p className="font-semibold text-gray-900">{totalLabel}</p><p className="truncate text-gray-500">{chosen.length} service{chosen.length > 1 ? 's' : ''} · {formatDuration(totalDuration)}</p></> : <p className="text-gray-500">Select a service</p>}
             </div>
             {step !== 'staff' && <button disabled={!canContinue} onClick={next} className="h-11 shrink-0 rounded-lg px-6 text-sm font-semibold text-white disabled:opacity-40" style={{ background: brand }}>Continue</button>}
           </div>

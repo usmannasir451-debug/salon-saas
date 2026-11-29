@@ -19,6 +19,8 @@ export type AppointmentEmailData = {
   locale: string | null
   time_format: string | null
   booking_slug?: string | null
+  /** salon logo for the email header (falls back to the salon name) */
+  salon_logo_url?: string | null
 }
 
 function when(d: AppointmentEmailData) {
@@ -50,7 +52,7 @@ export function sendReminderEmail(d: AppointmentEmailData) {
     fromName: salon,
     replyTo: d.salon_email ?? undefined,
     subject: `Reminder: your appointment at ${salon}, ${when(d)}`,
-    html: emailLayout('Your appointment is coming up', body(d, `This is a friendly reminder of your appointment at <strong>${escapeHtml(salon)}</strong>.`)),
+    html: emailLayout('Your appointment is coming up', body(d, `This is a friendly reminder of your appointment at <strong>${escapeHtml(salon)}</strong>.`), { name: salon, logo: d.salon_logo_url }),
   })
 }
 
@@ -62,6 +64,6 @@ export function sendConfirmedEmail(d: AppointmentEmailData) {
     fromName: salon,
     replyTo: d.salon_email ?? undefined,
     subject: `Confirmed: your appointment at ${salon}, ${when(d)}`,
-    html: emailLayout('Your appointment is confirmed', body(d, `Good news — <strong>${escapeHtml(salon)}</strong> has confirmed your appointment.`)),
+    html: emailLayout('Your appointment is confirmed', body(d, `Good news — <strong>${escapeHtml(salon)}</strong> has confirmed your appointment.`), { name: salon, logo: d.salon_logo_url }),
   })
 }

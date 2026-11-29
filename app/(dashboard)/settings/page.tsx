@@ -16,7 +16,7 @@ import {
   Phone,
   Mail,
   Globe,
-  DollarSign,
+  Coins,
   Image as ImageIcon,
   Percent,
   Gift,
@@ -31,6 +31,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
+import { countServiceStaff } from '@/lib/staff-count'
 
 type PaymentMethodConfig = { value: string; label: string; enabled: boolean }
 
@@ -104,7 +105,7 @@ export default function SettingsPage() {
     const [profileRes, branchRes, staffRes] = await Promise.all([
       supabase.from('profiles').select('max_branches, max_staff').eq('id', ownerId).single(),
       supabase.from('branches').select('id', { count: 'exact', head: true }).eq('user_id', ownerId),
-      supabase.from('staff').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('is_active', true),
+      countServiceStaff(supabase, ownerId),
     ])
     setPlanLimits({
       maxBranches: profileRes.data?.max_branches ?? 1,
@@ -447,7 +448,7 @@ export default function SettingsPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="currency">
-                  <span className="flex items-center gap-1.5"><DollarSign className="w-3.5 h-3.5" /> Currency</span>
+                  <span className="flex items-center gap-1.5"><Coins className="w-3.5 h-3.5" /> Currency</span>
                 </Label>
                 <select
                   id="currency"

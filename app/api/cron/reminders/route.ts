@@ -33,7 +33,14 @@ async function run(request: Request) {
     return NextResponse.json({ error: 'Claim failed' }, { status: 500 })
   }
 
-  const rows = (data ?? []) as (AppointmentEmailData & { appointment_id: string })[]
+  const rows = (data ?? []) as (AppointmentEmailData & { appointment_id: string; owner_id: string })[]
+  // salon logos for the email header
+  const owners = Array.from(new Set(rows.map((r) => r.owner_id).filter(Boolean)))
+  if (owners.length) {
+    const { data: logos } = await admin.from('profiles').select('id, salon_logo_url').in('id', owners)
+    const map = new Map(((logos ?? []) as { id: string; salon_logo_url: string | null }[]).map((p) => [p.id, p.salon_logo_url]))
+    for (const r of rows) r.salon_logo_url = map.get(r.owner_id) ?? null
+  }
   let sent = 0
   const failed: string[] = []
 

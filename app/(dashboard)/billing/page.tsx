@@ -5,6 +5,7 @@ import { getStripe, stripeConfigured, syncSubscription } from '@/lib/billing/str
 import { accessState, type AccountAccess } from '@/lib/billing/access'
 import type { Plan } from '@/lib/billing/plans'
 import BillingClient from './BillingClient'
+import { countServiceStaff } from '@/lib/staff-count'
 
 export const metadata = { title: 'Plan & billing' }
 export const dynamic = 'force-dynamic'
@@ -42,7 +43,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
     admin.from('billing_invoices').select('id, number, status, currency, amount_paid_cents, amount_due_cents, amount_refunded_cents, hosted_invoice_url, invoice_pdf, created_at').eq('owner_id', user.id).order('created_at', { ascending: false }).limit(24),
     Promise.all([
       admin.from('branches').select('id', { count: 'exact', head: true }).eq('user_id', user.id),
-      admin.from('staff').select('id', { count: 'exact', head: true }).eq('user_id', user.id).eq('is_active', true),
+      countServiceStaff(admin, user.id),
     ]),
   ])
 

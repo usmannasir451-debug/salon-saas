@@ -142,7 +142,7 @@ export default function CalendarPage() {
     if (staffRole) apptQ = apptQ.eq('staff_id', myStaffId!)
     const [a, s, b, h, sh, bt] = await Promise.all([
       apptQ,
-      supabase.from('staff').select('id, name, is_active').eq('user_id', ownerId).order('name'),
+      supabase.from('staff').select('*').eq('user_id', ownerId).order('name'),
       supabase.from('branches').select('id, name').eq('user_id', ownerId).order('name'),
       supabase.from('business_hours').select('weekday, opens, closes, branch_id').eq('owner_id', ownerId),
       supabase.from('staff_hours').select('staff_id, weekday, starts, ends').eq('owner_id', ownerId),
@@ -156,7 +156,7 @@ export default function CalendarPage() {
         : err.message)
     } else setLoadError(null)
     setAppts((a.data as unknown as CalAppt[]) ?? [])
-    setStaff((s.data as CalStaff[]) ?? [])
+    setStaff(((s.data ?? []).filter((x: { provides_services?: boolean | null }) => x.provides_services !== false)) as CalStaff[])
     setBranches(((b.data as CalBranch[]) ?? []).filter(x => !branchIds?.length || branchIds.includes(x.id)))
     setBizHours((h.data as BizHours[]) ?? [])
     setStaffHours((sh.data as StaffHours[]) ?? [])

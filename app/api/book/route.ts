@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient as createSbClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { BOOKING_ERRORS, bookingErrorMessage, formatDateLong, formatTime } from '@/lib/booking'
+import { BOOKING_ERRORS, bookingErrorMessage, formatDateLong, formatPrice, formatTime } from '@/lib/booking'
 import { sendEmail, emailLayout, detailsTable, escapeHtml } from '@/lib/email'
 import { siteUrl } from '@/lib/billing/stripe'
 
@@ -20,6 +20,21 @@ export async function POST(request: Request) {
   if (!serviceIds.length || !serviceIds.every((s) => uuid.test(s))) return NextResponse.json({ error: 'Please choose a service.' }, { status: 400 })
   if (!/^\d{4}-\d{2}-\d{2}$/.test(str('date')) || !/^\d{2}:\d{2}$/.test(str('time'))) return NextResponse.json({ error: 'Please choose a time.' }, { status: 400 })
 
+  // answers to service questions: { serviceId: { questionId: [choiceId] } } — ids only, validated again in the database
+  let answers: Record<string, Record<string, string[]>> | null = null
+  if (b.answers && typeof b.answers === 'object' && !Array.isArray(b.answers)) {
+    answers = {}
+    for (const [sid, qs] of Object.entries(b.answers as Record<string, unknown>).slice(0, 10)) {
+      if (!uuid.test(sid) || !qs || typeof qs !== 'object' || Array.isArray(qs)) continue
+      const clean: Record<string, string[]> = {}
+      for (const [qid, ids] of Object.entries(qs as Record<string, unknown>).slice(0, 20)) {
+        if (uuid.test(qid) && Array.isArray(ids)) clean[qid] = ids.map(String).filter((x) => uuid.test(x)).slice(0, 20)
+      }
+      if (Object.keys(clean).length) answers[sid] = clean
+    }
+    if (!Object.keys(answers).length) answers = null
+  }
+
   const anon = createSbClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
   const { data, error } = await anon.rpc('booking_create', {
     p_slug: str('slug', 60),
@@ -32,6 +47,7 @@ export async function POST(request: Request) {
     p_phone: str('phone', 30),
     p_email: str('email', 254),
     p_notes: str('notes', 1000),
+    ...(answers ? { p_answers: answers } : {}),
   })
 
   if (error) {
@@ -40,32 +56,38 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: bookingErrorMessage(error.message), code }, { status: code === 'SLOT_TAKEN' ? 409 : 400 })
   }
 
-  const booking = data as { id: string; status: string; staff_name: string | null; services: string; date: string; time: string; owner_id: string }
+  const booking = data as { id: string; status: string; staff_name: string | null; services: string; date: string; time: string; owner_id: string
+    total?: number | null; customizations?: { question: string; answer: string }[] | null }
 
   // Emails (best effort — the booking is already saved)
   try {
     const admin = createAdminClient()
     const { data: biz } = await admin
       .from('profiles')
-      .select('email, salon_name, salon_phone, salon_address, locale, time_format')
+      .select('email, salon_name, salon_phone, salon_address, locale, time_format, salon_currency, salon_logo_url')
       .eq('id', booking.owner_id)
       .single()
     const when = `${formatDateLong(booking.date, biz?.locale ?? 'en-US')} at ${formatTime(booking.time, (biz?.time_format as '12h' | '24h') ?? '12h')}`
     const name = biz?.salon_name ?? 'the salon'
     const email = str('email', 254)
+    const total = booking.total != null && Number(booking.total) > 0 ? formatPrice(Number(booking.total), biz?.salon_currency ?? 'USD', biz?.locale ?? 'en-US') : null
+    const options = (booking.customizations ?? []).map((c) => `${c.question}: ${c.answer}`).join('; ') || null
+    const brand = { name, logo: biz?.salon_logo_url ?? null }
 
     const jobs: Promise<unknown>[] = []
     if (email) {
       jobs.push(sendEmail({
         to: email,
+        fromName: name,
         subject: booking.status === 'confirmed' ? `Booking confirmed — ${name}, ${when}` : `Booking request received — ${name}`,
         replyTo: biz?.email ?? undefined,
         html: emailLayout(
           booking.status === 'confirmed' ? 'Your appointment is confirmed' : 'We’ve received your booking request',
           `<p>Hi ${escapeHtml(str('name', 120).split(' ')[0])},</p>
            <p>${booking.status === 'confirmed' ? `You’re booked at <strong>${escapeHtml(name)}</strong>.` : `${escapeHtml(name)} will confirm your appointment shortly.`}</p>
-           ${detailsTable([['When', when], ['Services', booking.services], ['With', booking.staff_name], ['Where', biz?.salon_address], ['Phone', biz?.salon_phone]])}
+           ${detailsTable([['When', when], ['Services', booking.services], ['Options', options], ['With', booking.staff_name], ['Price', total], ['Where', biz?.salon_address], ['Phone', biz?.salon_phone]])}
            <p style="font-size:13px;color:#6c6b86;margin-top:16px">Need to change or cancel? Reply to this email or call ${escapeHtml(biz?.salon_phone ?? 'the salon')}.</p>`,
+          brand,
         ),
       }))
     }
@@ -75,7 +97,7 @@ export async function POST(request: Request) {
         subject: `${booking.status === 'confirmed' ? 'New online booking' : 'Booking request to confirm'}: ${str('name', 120)}, ${when}`,
         replyTo: email || undefined,
         html: emailLayout(booking.status === 'confirmed' ? 'New online booking' : 'Online booking waiting for your confirmation',
-          `${detailsTable([['Client', str('name', 120)], ['Phone', str('phone', 30)], ['Email', email], ['When', when], ['Services', booking.services], ['With', booking.staff_name], ['Notes', str('notes', 1000)]])}
+          `${detailsTable([['Client', str('name', 120)], ['Phone', str('phone', 30)], ['Email', email], ['When', when], ['Services', booking.services], ['Options', options], ['With', booking.staff_name], ['Price', total], ['Notes', str('notes', 1000)]])}
            <p style="margin-top:16px"><a href="${siteUrl()}/appointments" style="color:#3c3591">Open appointments →</a></p>`),
       }))
     }
@@ -84,5 +106,5 @@ export async function POST(request: Request) {
     console.error('[api/book] email failed', e)
   }
 
-  return NextResponse.json({ booking: { id: booking.id, status: booking.status, staff_name: booking.staff_name, services: booking.services, date: booking.date, time: booking.time } })
+  return NextResponse.json({ booking: { id: booking.id, status: booking.status, staff_name: booking.staff_name, services: booking.services, date: booking.date, time: booking.time, total: booking.total ?? null } })
 }

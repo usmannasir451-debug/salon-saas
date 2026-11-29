@@ -29,6 +29,9 @@ export type StaffMember = {
   commission_percentage?: number | null
   leave_allowance?: number | null
   is_active: boolean
+  /** false for front-desk/admin staff: not bookable, not in service assignment */
+  provides_services?: boolean | null
+  level_id?: string | null
   created_at: string
 }
 
