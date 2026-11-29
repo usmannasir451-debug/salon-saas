@@ -7,6 +7,7 @@ import { syncSubscription } from '../lib/billing/stripe'
 import { templatesFor } from '../lib/onboarding-templates'
 import { regionFor } from '../lib/region'
 import * as cal from '../lib/calendar'
+import * as cl from '../lib/clients'
 import { slugify, isValidSlug, addDays, weekdayOf, hoursFor, formatTime, buildIcs, bookingErrorMessage } from '../lib/booking'
 
 let passed = 0
@@ -184,6 +185,41 @@ async function main() {
     assert.equal(cal.whatsappLink('+92 300 1234567'), 'https://wa.me/923001234567')
     assert.equal(cal.whatsappLink('0300 1234567'), null)
     assert.equal(cal.whatsappLink(''), null)
+  })
+
+  console.log('clients')
+  await t('phone identity ignores formatting', () => {
+    assert.equal(cl.phoneKey('+92 300 1234567'), '3001234567'); assert.equal(cl.phoneKey('0300-1234567'), '3001234567')
+    assert.equal(cl.phoneKey('(212) 555-0100'), '2125550100'); assert.equal(cl.phoneKey(''), null)
+  })
+  await t('WhatsApp uses the salon country code for local numbers', () => {
+    assert.equal(cl.whatsappUrl('0300 1234567', '+92'), 'https://wa.me/923001234567')
+    assert.equal(cl.whatsappUrl('+44 7700 900123', '+92'), 'https://wa.me/447700900123')
+    assert.equal(cl.whatsappUrl('07700 900123', '+44'), 'https://wa.me/447700900123')
+    assert.equal(cl.whatsappUrl('0300 1234567', ''), null)
+  })
+  const row = (o: Partial<cl.ClientRow>): cl.ClientRow => ({ key: 'k', name: 'N', phone: '1', email: null, birthday: null, notes: null, first_visit: null, last_visit: null, visits: 0, spend: 0, avg_ticket: 0, avg_gap_days: null, no_shows: 0, cancellations: 0, next_appointment: null, upcoming: 0, top_service: null, service_ids: [], membership: null, package: null, loyalty: 0, created: null, ...o })
+  const today = '2026-11-30'
+  await t('segments: new, regular, lapsed, at risk, one-time, never visited, birthdays', () => {
+    assert.ok(cl.segmentsFor(row({ visits: 1, first_visit: '2026-11-20', last_visit: '2026-11-20' }), today, Infinity).has('new'))
+    assert.ok(cl.segmentsFor(row({ visits: 4, first_visit: '2026-06-01', last_visit: '2026-11-01' }), today, Infinity).has('regular'))
+    assert.ok(cl.segmentsFor(row({ visits: 2, first_visit: '2026-05-01', last_visit: '2026-07-01' }), today, Infinity).has('lapsed'))
+    assert.ok(cl.segmentsFor(row({ visits: 5, first_visit: '2026-06-01', last_visit: '2026-09-15', avg_gap_days: 21 }), today, Infinity).has('at_risk'))
+    assert.ok(!cl.segmentsFor(row({ visits: 5, first_visit: '2026-06-01', last_visit: '2026-09-15', avg_gap_days: 21, upcoming: 1 }), today, Infinity).has('at_risk'))
+    assert.ok(cl.segmentsFor(row({ visits: 1, first_visit: '2026-09-01', last_visit: '2026-09-01' }), today, Infinity).has('one_time'))
+    assert.ok(cl.segmentsFor(row({ visits: 0, upcoming: 1 }), today, Infinity).has('never_visited'))
+    assert.ok(cl.segmentsFor(row({ birthday: '1990-11-04' }), today, Infinity).has('birthdays'))
+  })
+  await t('VIP = top 10% of returning clients by spend', () => {
+    const rows = Array.from({ length: 20 }, (_, i) => row({ key: String(i), visits: 3, spend: (i + 1) * 100 }))
+    const min = cl.vipThreshold(rows)
+    assert.equal(min, 1900)
+    assert.ok(cl.segmentsFor(rows[19], today, min).has('vip')); assert.ok(!cl.segmentsFor(rows[10], today, min).has('vip'))
+    assert.equal(cl.vipThreshold([]), Infinity)
+  })
+  await t('CSV export escapes commas and quotes', () => {
+    const csv = cl.toCsv([row({ name: 'Lee, "Jo"', phone: '+1 555' })])
+    assert.ok(csv.split('\n')[1].startsWith('"Lee, ""Jo""",+1 555'))
   })
 
   console.log(`\n${passed} passed`)

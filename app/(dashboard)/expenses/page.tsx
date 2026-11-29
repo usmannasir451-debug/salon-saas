@@ -5,10 +5,11 @@ import { format, startOfMonth, endOfMonth, subMonths, parseISO } from 'date-fns'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
+import { useCurrency } from '@/hooks/useCurrency'
 import type { Expense, Branch } from '@/lib/types'
 import {
   DollarSign, Plus, Pencil, Trash2, Loader2, RefreshCw, ChevronLeft, ChevronRight,
-  Building2, CheckCircle2, Clock, Upload, X, Tag, TrendingUp, TrendingDown, Settings2,
+  Building2, CheckCircle2, Clock, Upload, X, Tag, Settings2,
   ImageIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -26,11 +27,12 @@ import {
 
 const PRESET_CATEGORIES: { value: string; label: string; color: string }[] = [
   { value: 'staff_refreshments', label: 'Staff Refreshments', color: '#5b50c4' },
-  { value: 'salon_materials',    label: 'Salon Materials',    color: '#cc4486' },
-  { value: 'inventory',          label: 'Inventory',          color: '#9a83e0' },
+  { value: 'salon_materials',    label: 'Salon supplies',     color: '#cc4486' },
+  { value: 'inventory',          label: 'Stock purchases',    color: '#9a83e0' },
   { value: 'utilities',          label: 'Utilities',          color: '#5f9bdc' },
   { value: 'rent',               label: 'Rent',               color: '#f0a35e' },
   { value: 'marketing',          label: 'Marketing',          color: '#3fb187' },
+  { value: 'maintenance',        label: 'Repairs & maintenance', color: '#e5b94e' },
   { value: 'miscellaneous',      label: 'Miscellaneous',      color: '#6f6e87' },
 ]
 
@@ -41,9 +43,12 @@ function getCategoryMeta(cat: string, customCategories: string[]) {
   return { value: cat, label: cat, color: '#6f6e87' }
 }
 
-function formatCurrency(n: number, currency = 'USD') {
-  return `${currency} ${Math.round(n).toLocaleString()}`
-}
+const PAYMENT_METHODS = [
+  { value: 'cash', label: 'Cash' },
+  { value: 'card', label: 'Card' },
+  { value: 'bank_transfer', label: 'Bank transfer' },
+  { value: 'other', label: 'Other' },
+]
 
 const emptyForm = {
   category:     '',
@@ -54,12 +59,18 @@ const emptyForm = {
   notes:        '',
   is_recurring: false,
   receipt_url:  '' as string,
+  payment_method: '',
 }
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function ExpensesPage() {
   const { ownerId, isOwner } = useUserContext()
+  const { formatAmount } = useCurrency()
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const formatCurrency = (n: number, _currency?: string) => formatAmount(n)
+  const [recurringDue, setRecurringDue] = useState<Expense[]>([])
+  const [addingRecurring, setAddingRecurring] = useState<string | null>(null)
 
   const [expenses, setExpenses] = useState<Expense[]>([])
   const [branches, setBranches] = useState<Branch[]>([])
@@ -95,7 +106,7 @@ export default function ExpensesPage() {
     const lmStart    = format(startOfMonth(subMonths(selectedMonth, 1)), 'yyyy-MM-dd')
     const lmEnd      = format(endOfMonth(subMonths(selectedMonth, 1)), 'yyyy-MM-dd')
 
-    const [profileRes, branchRes, expenseRes, lmExpenseRes] = await Promise.all([
+    const [profileRes, branchRes, expenseRes, lmExpenseRes, recurringRes] = await Promise.all([
       supabase.from('profiles').select('salon_currency, expense_categories, expense_budgets').eq('id', ownerId).single(),
       supabase.from('branches').select('*').eq('user_id', ownerId).order('name'),
       supabase.from('expenses').select('*').eq('user_id', ownerId)
@@ -103,13 +114,31 @@ export default function ExpensesPage() {
         .order('expense_date', { ascending: false }),
       supabase.from('expenses').select('amount').eq('user_id', ownerId)
         .gte('expense_date', lmStart).lte('expense_date', lmEnd),
+      // monthly bills from earlier months (to remind about ones not recorded yet this month)
+      supabase.from('expenses').select('*').eq('user_id', ownerId).eq('is_recurring', true)
+        .lt('expense_date', monthStart).order('expense_date', { ascending: false }).limit(200),
     ])
 
     setCurrency(profileRes.data?.salon_currency ?? 'USD')
     setCustomCategories((profileRes.data?.expense_categories as string[]) ?? [])
     setBudgets((profileRes.data?.expense_budgets as Record<string, number>) ?? {})
     setBranches((branchRes.data as Branch[]) ?? [])
-    setExpenses((expenseRes.data as Expense[]) ?? [])
+    const monthRows = (expenseRes.data as Expense[]) ?? []
+    setExpenses(monthRows)
+    // latest copy of each recurring bill that has no entry in the selected month yet
+    const seen = new Set<string>()
+    const due: Expense[] = []
+    const rootOf = (e: Expense & { recurring_source_id?: string | null }) => e.recurring_source_id || e.id
+    const recordedRoots = new Set(monthRows.map((e) => rootOf(e as Expense & { recurring_source_id?: string | null })))
+    const recordedSig = new Set(monthRows.map((e) => `${e.category}|${e.description.trim().toLowerCase()}`))
+    for (const e of ((recurringRes.data as (Expense & { recurring_source_id?: string | null })[]) ?? [])) {
+      const root = rootOf(e)
+      const sig = `${e.category}|${e.description.trim().toLowerCase()}`
+      if (seen.has(root) || seen.has(sig)) continue
+      seen.add(root); seen.add(sig)
+      if (!recordedRoots.has(root) && !recordedSig.has(sig)) due.push(e)
+    }
+    setRecurringDue(due)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     setLastMonthTotal((lmExpenseRes.data ?? []).reduce((s: number, e: any) => s + Number(e.amount ?? 0), 0))
     setLoading(false)
@@ -189,6 +218,7 @@ export default function ExpensesPage() {
       notes:        exp.notes ?? '',
       is_recurring: exp.is_recurring,
       receipt_url:  exp.receipt_url ?? '',
+      payment_method: (exp as Expense & { payment_method?: string | null }).payment_method ?? '',
     })
     setReceiptPreview(exp.receipt_url ?? null)
     setShowCustomInput(false)
@@ -217,8 +247,10 @@ export default function ExpensesPage() {
       branch_id:       resolvedBranchId,
       notes:           form.notes.trim() || null,
       is_recurring:    form.is_recurring,
-      approval_status: 'approved' as const,
       receipt_url:     form.receipt_url || null,
+      payment_method:  form.payment_method || null,
+      // the owner's own expenses count straight away; team members' wait for approval
+      ...(editingId ? {} : { approval_status: (isOwner ? 'approved' : 'pending') as 'approved' | 'pending' }),
     }
 
     if (editingId) {
@@ -244,6 +276,27 @@ export default function ExpensesPage() {
     if (error) toast.error(error.message)
     else toast.success('Expense deleted')
     setDeleting(null)
+    await loadAll()
+  }
+
+  async function addRecurring(list: Expense[]) {
+    if (list.length === 0) return
+    setAddingRecurring(list.length === 1 ? list[0].id : 'all')
+    const monthKey = format(selectedMonth, 'yyyy-MM')
+    const rows = list.map((e) => {
+      const day = Math.min(Number(e.expense_date.slice(8, 10)) || 1, Number(format(endOfMonth(selectedMonth), 'dd')))
+      return {
+        user_id: ownerId, category: e.category, description: e.description, amount: e.amount,
+        expense_date: `${monthKey}-${String(day).padStart(2, '0')}`, branch_id: e.branch_id, notes: e.notes,
+        is_recurring: true, payment_method: (e as Expense & { payment_method?: string | null }).payment_method ?? null,
+        recurring_source_id: (e as Expense & { recurring_source_id?: string | null }).recurring_source_id || e.id,
+        approval_status: isOwner ? 'approved' : 'pending',
+      }
+    })
+    const { error } = await createClient().from('expenses').insert(rows)
+    setAddingRecurring(null)
+    if (error) { toast.error(error.message); return }
+    toast.success(rows.length === 1 ? `${rows[0].description} added` : `${rows.length} monthly bills added`)
     await loadAll()
   }
 
@@ -306,7 +359,7 @@ export default function ExpensesPage() {
             <DollarSign className="w-5 h-5 text-primary" />
             <h1 className="text-2xl font-bold text-gray-900">Expenses</h1>
           </div>
-          <p className="text-gray-500 text-sm">Track and manage salon expenses</p>
+          <p className="text-gray-500 text-sm">Everything the salon spends — rent, bills, supplies and stock. Stock deliveries recorded in Inventory appear here automatically.</p>
         </div>
         <div className="flex items-center gap-2">
           <Button onClick={() => setManageCatsOpen(true)} variant="outline" size="sm"
@@ -349,73 +402,64 @@ export default function ExpensesPage() {
 
       {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="border-gray-100">
-          <CardContent className="pt-5 pb-4">
-            <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mb-3">
-              <DollarSign className="w-5 h-5 text-primary" />
+        {[
+          {
+            label: 'Spent this month', icon: DollarSign, value: formatCurrency(totalExpenses),
+            hint: lastMonthTotal > 0 && monthChangePct !== null
+              ? <span className={monthChangePct >= 0 ? 'text-red-600' : 'text-green-700'}>{monthChangePct >= 0 ? '▲' : '▼'} {Math.abs(monthChangePct)}% vs last month</span>
+              : 'No spending last month',
+          },
+          {
+            label: 'Monthly bills', icon: RefreshCw, value: String(recurringCount),
+            hint: recurringDue.length > 0 ? <span className="text-amber-700">{recurringDue.length} not recorded yet</span> : 'All recorded',
+          },
+          {
+            label: 'Biggest category', icon: Tag, value: categoryData[0] ? formatCurrency(categoryData[0].total) : '—',
+            hint: categoryData[0] ? <>{categoryData[0].name}{categoryData[0].budget > 0 && categoryData[0].total > categoryData[0].budget ? <span className="text-red-600"> · over budget</span> : ''}</> : 'No expenses yet',
+          },
+          isOwner && pendingApproval > 0
+            ? { label: 'Waiting for approval', icon: Clock, value: String(pendingApproval), hint: <span className="text-amber-700">Added by your team</span> }
+            : { label: 'Entries', icon: CheckCircle2, value: String(filteredExpenses.length), hint: 'This month' },
+        ].map((c) => (
+          <div key={c.label} className="rounded-2xl bg-card p-4 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+            <div className="flex items-start justify-between">
+              <p className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-gray-500">{c.label}</p>
+              <span className="flex size-8 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#efeefb] to-[#fbe9f2] text-[#3c3591] dark:from-white/5 dark:to-white/5"><c.icon className="size-4" /></span>
             </div>
-            <p className="text-xl font-bold text-gray-900 leading-tight">{formatCurrency(totalExpenses, currency)}</p>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <p className="text-xs text-gray-500">Total This Month</p>
-              {monthChangePct !== null && (
-                <span className={`text-xs font-medium flex items-center gap-0.5 ${monthChangePct >= 0 ? 'text-red-500' : 'text-green-600'}`}>
-                  {monthChangePct >= 0
-                    ? <TrendingUp className="w-3 h-3" />
-                    : <TrendingDown className="w-3 h-3" />}
-                  {Math.abs(monthChangePct)}%
-                </span>
-              )}
-            </div>
-            {lastMonthTotal > 0 && (
-              <p className="text-[10px] text-gray-400 mt-0.5">Last month: {formatCurrency(lastMonthTotal, currency)}</p>
-            )}
-          </CardContent>
-        </Card>
-        <Card className="border-gray-100">
-          <CardContent className="pt-5 pb-4">
-            <div className="w-10 h-10 rounded-xl bg-orange-50 flex items-center justify-center mb-3">
-              <RefreshCw className="w-5 h-5 text-orange-500" />
-            </div>
-            <p className="text-xl font-bold text-gray-900 leading-tight">{recurringCount}</p>
-            <p className="text-xs text-gray-500">Recurring</p>
-          </CardContent>
-        </Card>
-        <Card className="border-gray-100">
-          <CardContent className="pt-5 pb-4">
-            <p className="text-xs text-gray-500 mb-2">Top Category</p>
-            {categoryData[0] ? (
-              <>
-                <p className="text-xl font-bold text-gray-900 leading-tight">{formatCurrency(categoryData[0].total, currency)}</p>
-                <p className="text-xs text-gray-500 truncate">{categoryData[0].name}</p>
-                {categoryData[0].budget > 0 && categoryData[0].total > categoryData[0].budget && (
-                  <Badge className="mt-1 bg-red-50 text-red-600 border-red-200 text-[10px]">Over budget</Badge>
-                )}
-              </>
-            ) : (
-              <p className="text-sm text-gray-400">No expenses</p>
-            )}
-          </CardContent>
-        </Card>
-        <Card className="border-gray-100">
-          <CardContent className="pt-5 pb-4">
-            {isOwner && pendingApproval > 0 ? (
-              <>
-                <div className="w-10 h-10 rounded-xl bg-yellow-50 flex items-center justify-center mb-3">
-                  <Clock className="w-5 h-5 text-yellow-500" />
-                </div>
-                <p className="text-xl font-bold text-gray-900 leading-tight">{pendingApproval}</p>
-                <p className="text-xs text-gray-500">Pending Approval</p>
-              </>
-            ) : (
-              <>
-                <p className="text-xs text-gray-500 mb-2">Entries</p>
-                <p className="text-xl font-bold text-gray-900 leading-tight">{filteredExpenses.length}</p>
-                <p className="text-xs text-gray-500">This month</p>
-              </>
-            )}
-          </CardContent>
-        </Card>
+            <p className="mt-1 text-[22px] font-bold tracking-tight text-gray-900 tabular-nums">{c.value}</p>
+            <p className="mt-0.5 truncate text-xs text-gray-500">{c.hint}</p>
+          </div>
+        ))}
       </div>
+
+      {/* Monthly bills not recorded yet */}
+      {recurringDue.length > 0 && (
+        <div className="rounded-2xl bg-card p-4 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+          <div className="flex flex-wrap items-center gap-2">
+            <RefreshCw className="w-4 h-4 text-[#6a5fc9]" />
+            <p className="text-sm font-semibold text-gray-900">
+              {recurringDue.length} monthly bill{recurringDue.length === 1 ? '' : 's'} not recorded for {format(selectedMonth, 'MMMM')} yet
+            </p>
+            <Button size="sm" variant="outline" className="ml-auto" disabled={!!addingRecurring} onClick={() => addRecurring(recurringDue)}>
+              {addingRecurring === 'all' ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />} Add all ({formatCurrency(recurringDue.reduce((t, e) => t + Number(e.amount), 0))})
+            </Button>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {recurringDue.map(e => (
+              <div key={e.id} className="flex items-center gap-3 rounded-xl border border-[#efeef5] px-3 py-2 dark:border-white/8">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-medium text-gray-900">{e.description}</p>
+                  <p className="text-xs text-gray-500">{getCategoryMeta(e.category, customCategories).label} · last {format(parseISO(e.expense_date), 'MMM d')}</p>
+                </div>
+                <span className="text-sm font-semibold tabular-nums text-gray-900">{formatCurrency(Number(e.amount))}</span>
+                <Button size="icon-sm" variant="ghost" aria-label={`Add ${e.description}`} disabled={!!addingRecurring} onClick={() => addRecurring([e])}>
+                  {addingRecurring === e.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-4 h-4" />}
+                </Button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Budget warnings */}
       {Object.entries(budgets).some(([cat, budget]) => {
@@ -688,8 +732,18 @@ export default function ExpensesPage() {
               <input type="checkbox" checked={form.is_recurring}
                 onChange={e => setForm(f => ({ ...f, is_recurring: e.target.checked }))}
                 className="w-4 h-4 accent-primary" />
-              <span className="text-sm text-gray-700">Recurring expense</span>
+              <span className="text-sm text-gray-700">Repeats every month <span className="text-gray-400">(e.g. rent, internet) — we’ll remind you each month</span></span>
             </label>
+
+            {/* Payment method */}
+            <div className="space-y-1.5">
+              <Label htmlFor="exp-pm">Paid by <span className="text-gray-400 font-normal">(optional)</span></Label>
+              <select id="exp-pm" value={form.payment_method} onChange={e => setForm(f => ({ ...f, payment_method: e.target.value }))}
+                className="h-9 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm shadow-[0_1px_2px_rgb(23_22_58/0.04)] outline-none focus-visible:ring-4 focus-visible:ring-[#6a5fc9]/15">
+                <option value="">Not specified</option>
+                {PAYMENT_METHODS.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+              </select>
+            </div>
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>

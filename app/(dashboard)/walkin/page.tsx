@@ -71,15 +71,6 @@ function formatCurrency(n: number, currency = 'USD') {
   return `${currency} ${Math.round(n).toLocaleString()}`
 }
 
-function phoneVariants(phone: string) {
-  const digits = phone.replace(/\D/g, '')
-  const variants = new Set<string>()
-  if (digits) variants.add(digits)
-  if (digits.startsWith('0')) variants.add(`92${digits.slice(1)}`)
-  if (digits.startsWith('92')) variants.add(`0${digits.slice(2)}`)
-  return Array.from(variants)
-}
-
 function localDate(dateStr: string) {
   return new Date(`${dateStr}T00:00:00`)
 }
@@ -331,8 +322,8 @@ export default function WalkInPage() {
   }
 
   const lookupClient = useCallback(async (phone: string) => {
-    const phones = phoneVariants(phone)
-    if (phones.length === 0 || phones[0].length < 7) {
+    const digits = phone.replace(/\D/g, '')
+    if (digits.length < 7) {
       setClientProfile(null)
       setActiveMemberships([])
       setActivePackages([])
@@ -340,37 +331,25 @@ export default function WalkInPage() {
     }
     setLookingUp(true)
     const supabase = createClient()
-    const [clientRes, walkinRes, apptRes, membRes, pkgRes] = await Promise.all([
-      supabase.from('clients').select('name, loyalty_balance, phone').eq('user_id', ownerId).in('phone', phones).limit(1),
-      supabase
-        .from('walk_ins')
-        .select('client_name, client_phone')
-        .eq('user_id', ownerId)
-        .in('client_phone', phones)
-        .not('client_name', 'is', null)
-        .order('created_at', { ascending: false })
-        .limit(1),
-      supabase
-        .from('appointments')
-        .select('client_name, client_phone')
-        .eq('user_id', ownerId)
-        .in('client_phone', phones)
-        .not('client_name', 'is', null)
-        .order('appointment_date', { ascending: false })
-        .limit(1),
-      supabase.from('client_memberships')
-        .select('*, membership_plans(id, name, type, price, billing_period, discount_percentage)')
-        .eq('owner_id', ownerId).in('client_phone', phones).eq('status', 'active'),
-      supabase.from('client_packages')
-        .select('*, packages(id, name, price, validity_days)')
-        .eq('owner_id', ownerId).in('client_phone', phones).eq('status', 'active'),
+    // one lookup by phone identity (works whatever format the number was saved in)
+    const { data: found } = await supabase.rpc('client_lookup', { p_phone: phone })
+    const res = found as null | {
+      client: { name: string; phone: string; loyalty_balance: number } | null
+      history: { name: string; phone: string } | null
+      membership_ids: string[]; package_ids: string[]
+    }
+    const [membRes, pkgRes] = await Promise.all([
+      res?.membership_ids?.length
+        ? supabase.from('client_memberships').select('*, membership_plans(id, name, type, price, billing_period, discount_percentage)').in('id', res.membership_ids)
+        : Promise.resolve({ data: [] }),
+      res?.package_ids?.length
+        ? supabase.from('client_packages').select('*, packages(id, name, price, validity_days)').in('id', res.package_ids)
+        : Promise.resolve({ data: [] }),
     ])
-    const existingClient = clientRes.data?.[0] ?? null
-    const historyClient = walkinRes.data?.[0] ?? apptRes.data?.[0] ?? null
-    const matchedName = existingClient?.name || historyClient?.client_name || ''
-    const matchedPhone = existingClient?.phone || historyClient?.client_phone || phones[0]
+    const matchedName = res?.client?.name || res?.history?.name || ''
+    const matchedPhone = res?.client?.phone || res?.history?.phone || phone.trim()
 
-    setClientProfile(matchedName ? { name: matchedName, phone: matchedPhone, loyalty_balance: existingClient?.loyalty_balance ?? 0 } : null)
+    setClientProfile(matchedName ? { name: matchedName, phone: matchedPhone, loyalty_balance: res?.client?.loyalty_balance ?? 0 } : null)
     if (matchedName) setClientName(matchedName)
     setActiveMemberships((membRes.data ?? []) as unknown as ClientMembership[])
     setActivePackages((pkgRes.data ?? []) as unknown as ClientPackage[])
@@ -508,11 +487,24 @@ export default function WalkInPage() {
     }, 0)
   }, [selectedDeal, selectedServices, additionalServices, membershipRedemptions, packageRedemptions, serviceQuantities])
 
+  // Active members get their plan's discount on paid services automatically
+  const memberPerk = useMemo(() => {
+    let best: { pct: number; name: string } | null = null
+    for (const m of activeMemberships) {
+      const plan = m.membership_plans as { name?: string; discount_percentage?: number | null } | undefined
+      const pct = Number(plan?.discount_percentage ?? 0)
+      if (pct > 0 && (!best || pct > best.pct)) best = { pct, name: plan?.name ?? 'Membership' }
+    }
+    return best
+  }, [activeMemberships])
+  const memberDiscountAmount = memberPerk ? Math.round(subtotal * memberPerk.pct) / 100 : 0
+
   const discountAmount = useMemo(() => {
+    const base = Math.max(subtotal - memberDiscountAmount, 0)
     const val = parseFloat(discountValue) || 0
-    if (discountType === 'percentage') return Math.min((subtotal * val) / 100, subtotal)
-    return Math.min(val, subtotal)
-  }, [subtotal, discountType, discountValue])
+    const manual = discountType === 'percentage' ? Math.min((base * val) / 100, base) : Math.min(val, base)
+    return Math.round((manual + memberDiscountAmount) * 100) / 100
+  }, [subtotal, discountType, discountValue, memberDiscountAmount])
 
   const loyaltyRedeemAmount = useMemo(() => {
     if (!loyaltyEnabled || !clientProfile) return 0
@@ -569,17 +561,11 @@ export default function WalkInPage() {
 
     // Flat list with quantities (duplicate IDs for qty > 1)
     const allServiceIds = selectedServiceIds
-    const phoneCandidates = phoneVariants(clientPhone)
-    const typedPhone = phoneCandidates[0] ?? clientPhone.trim()
-    const existingClientRes = typedPhone
-      ? await supabase
-          .from('clients')
-          .select('name, phone, loyalty_balance')
-          .eq('user_id', ownerId)
-          .in('phone', phoneCandidates)
-          .limit(1)
-      : { data: [] }
-    const existingClient = existingClientRes.data?.[0] ?? null
+    const typedPhone = clientPhone.trim()
+    const { data: lookup } = typedPhone.replace(/\D/g, '').length >= 7
+      ? await supabase.rpc('client_lookup', { p_phone: typedPhone })
+      : { data: null }
+    const existingClient = (lookup as null | { client: { name: string; phone: string; loyalty_balance: number } | null })?.client ?? null
     const canonicalPhone = existingClient?.phone || typedPhone
     const resolvedClientName = existingClient?.name || clientName.trim() || canonicalPhone || null
 
@@ -604,13 +590,14 @@ export default function WalkInPage() {
         discount_type: discountValue ? discountType : null,
         discount_value: parseFloat(discountValue) || 0,
         discount_amount: discountAmount,
-        discount_reason: discountReason || null,
+        discount_reason: discountReason || (memberDiscountAmount > 0 ? 'membership' : null),
         loyalty_redeemed: loyaltyRedeemAmount,
         deal_id: selectedDealId || null,
         tax_amount: taxAmount,
         total,
         payment_status: 'paid',
         notes: notes.trim() || null,
+        appointment_id: linkedAppointmentId || null,
       })
       .select('*, services(id, name, price, duration), staff(id, name)')
       .single()
@@ -903,6 +890,12 @@ export default function WalkInPage() {
           <span className="font-medium">{formatCurrency(subtotal, currency)}</span>
         </div>
 
+        {memberPerk && memberDiscountAmount > 0 && (
+          <div className="flex items-center justify-between rounded-lg bg-[#efe9fb] px-2.5 py-1.5 text-xs font-medium text-[#57409c]">
+            <span>{memberPerk.name} · {memberPerk.pct}% member discount</span>
+            <span>-{formatCurrency(memberDiscountAmount, currency)}</span>
+          </div>
+        )}
         {/* Discount section — collapsible */}
         <div className="space-y-1">
           <button
@@ -955,9 +948,11 @@ export default function WalkInPage() {
                 </Select>
               )}
               {discountAmount > 0 && (
-                <div className="flex justify-between text-sm text-green-600">
-                  <span>Discount applied</span>
-                  <span>-{formatCurrency(discountAmount, currency)}</span>
+                <div className="space-y-0.5 text-sm text-green-600">
+                  {memberPerk && memberDiscountAmount > 0 && (
+                    <div className="flex justify-between"><span>{memberPerk.name} member discount ({memberPerk.pct}%)</span><span>-{formatCurrency(memberDiscountAmount, currency)}</span></div>
+                  )}
+                  <div className="flex justify-between font-medium"><span>Total discount</span><span>-{formatCurrency(discountAmount, currency)}</span></div>
                 </div>
               )}
             </div>
@@ -1272,7 +1267,7 @@ export default function WalkInPage() {
                       setClientPhone(e.target.value)
                       lookupClient(e.target.value)
                     }}
-                    placeholder="03001234567"
+                    placeholder="Phone number"
                     className="h-9 pr-8 text-sm"
                   />
                   {lookingUp && <Loader2 className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 animate-spin text-gray-400" />}

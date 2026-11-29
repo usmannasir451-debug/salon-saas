@@ -9,6 +9,8 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
+import { usePhonePrefix } from '@/hooks/usePhonePrefix'
+import { whatsappUrl as whatsappLinkFor } from '@/lib/clients'
 import { useCurrency } from '@/hooks/useCurrency'
 import type { Branch } from '@/lib/types'
 import {
@@ -246,6 +248,7 @@ function EmptyState({ icon: Icon, message }: { icon: React.ElementType; message:
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function DashboardPage() {
+  const phonePrefix = usePhonePrefix()
   const { role, ownerId, enabledModules } = useUserContext()
   const { formatAmount } = useCurrency()
   const router = useRouter()
@@ -935,7 +938,7 @@ export default function DashboardPage() {
                   <span className="text-xs font-medium text-gray-800">{c.name}</span>
                   {c.phone && (
                     <a
-                      href={`https://wa.me/${c.phone.replace(/\D/g, '').replace(/^0/, '92')}?text=${encodeURIComponent(`Happy Birthday ${c.name}! 🎂🌸`)}`}
+                      href={whatsappLinkFor(c.phone, phonePrefix, `Happy Birthday ${c.name}! 🎂🌸`) ?? '#'}
                       target="_blank" rel="noopener noreferrer" className="text-green-600 hover:text-green-700">
                       <MessageCircle className="w-3 h-3" />
                     </a>

@@ -142,3 +142,9 @@ Salons control reminders in **Settings → Online booking & reminders** (on by d
 2. **Deploy:** push to GitHub as usual — nothing to add in Vercel.
 3. **Set up:** open **Calendar → Working hours** to give part-time team members their own schedule (everyone else follows your opening hours), and use **Block time** for lunch breaks, days off and holidays. Online booking will not offer those times.
 
+## 9. Clients, inventory, memberships & expenses update (29 Nov 2026)
+
+1. **Database:** run `supabase/migrations/20261129d_clients_inventory_memberships.sql` in the SQL Editor (copy everything, Run). Until you do, the Clients page shows a yellow notice.
+2. **Deploy:** push to GitHub as usual — nothing new in Vercel.
+3. **Set up (optional, 5 minutes):** in Inventory, open a product you use in services (colour, developer, gel polish) and link it to those services with the amount one service uses. In Expenses, tick "Repeats every month" on rent and bills so SnipForce reminds you each month.
+

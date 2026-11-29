@@ -17,6 +17,7 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
+  DialogFooter,
 } from '@/components/ui/dialog'
 import {
   Select,
@@ -164,6 +165,8 @@ export default function MembershipsPage() {
 
   // Assign package
   const [assignPkgOpen, setAssignPkgOpen] = useState(false)
+  const [renewing, setRenewing] = useState<{ membership: ClientMembership; amount: string } | null>(null)
+  const [renewSaving, setRenewSaving] = useState(false)
   const [assignPkgForm, setAssignPkgForm] = useState<AssignPackageForm>({
     client_phone: '', client_name: '', package_id: '', payment_amount: '',
   })
@@ -248,11 +251,13 @@ export default function MembershipsPage() {
   const pkgsSoldThisMonth = clientPackages.filter(p => p.created_at.startsWith(thisMonth)).length
 
   const sevenDaysLater = addDays(new Date(), 7)
+  // Renewals that are overdue or due in the next 7 days (the payments to chase)
+  const todayIso = format(new Date(), 'yyyy-MM-dd')
   const expiringMemberships = activeMemberships.filter(m => {
     if (!m.next_billing_date) return false
-    const d = new Date(m.next_billing_date)
-    return d <= sevenDaysLater && d >= new Date()
+    return m.next_billing_date <= format(sevenDaysLater, 'yyyy-MM-dd')
   })
+  const overdueCount = expiringMemberships.filter(m => (m.next_billing_date ?? '') < todayIso).length
 
   // ── Plan CRUD ─────────────────────────────────────────────────────────────
 
@@ -521,7 +526,8 @@ export default function MembershipsPage() {
     })
 
     try {
-      const { error } = await supabase.from('client_packages').insert({
+      const amountPaid = parseFloat(assignPkgForm.payment_amount) || pkg.price
+      const { data: sold, error } = await supabase.from('client_packages').insert({
         owner_id: ownerId,
         client_phone: assignPkgForm.client_phone.trim(),
         client_name: assignPkgForm.client_name.trim() || null,
@@ -530,9 +536,20 @@ export default function MembershipsPage() {
         expiry_date: expiryDate,
         services_remaining: servicesRemaining,
         status: 'active',
-      })
+        amount_paid: amountPaid,
+      }).select('id').single()
 
       if (error) throw error
+      // Count the sale as revenue (same place membership payments are recorded)
+      if (sold && amountPaid > 0) {
+        await supabase.from('membership_transactions').insert({
+          owner_id: ownerId,
+          client_package_id: sold.id,
+          type: 'payment',
+          amount: amountPaid,
+          description: `Package sold: ${pkg.name}`,
+        })
+      }
       toast.success('Package assigned successfully')
       setAssignPkgOpen(false)
       setAssignPkgForm({ client_phone: '', client_name: '', package_id: '', payment_amount: '' })
@@ -542,6 +559,21 @@ export default function MembershipsPage() {
     } finally {
       setAssigningPkg(false)
     }
+  }
+
+  // ── Renew membership (payment + refill allowance + next date) ─────────────
+
+  async function renewMembership() {
+    if (!renewing) return
+    const amount = parseFloat(renewing.amount)
+    if (!(amount >= 0)) { toast.error('Enter the amount received'); return }
+    setRenewSaving(true)
+    const { data, error } = await createClient().rpc('renew_membership', { p_membership: renewing.membership.id, p_amount: amount })
+    setRenewSaving(false)
+    if (error) { toast.error(error.message); return }
+    toast.success(`Renewed — next renewal ${format(new Date(String(data) + 'T00:00:00'), 'MMM d, yyyy')}`)
+    setRenewing(null)
+    loadData()
   }
 
   // ── Update membership status ──────────────────────────────────────────────
@@ -671,7 +703,7 @@ export default function MembershipsPage() {
   }
 
   return (
-    <div className="p-4 md:p-6 space-y-6 max-w-5xl mx-auto">
+    <div className="p-4 md:p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
       {/* Header */}
       <div className="flex items-center justify-between flex-wrap gap-3">
         <div>
@@ -679,7 +711,7 @@ export default function MembershipsPage() {
             <Crown className="w-5 h-5 text-primary" /> Memberships & Packages
           </h1>
           <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
-            Manage recurring memberships and service bundles
+            Memberships renew every period; packages are prepaid bundles of sessions. Both are used at checkout automatically.
           </p>
         </div>
         <button
@@ -744,7 +776,7 @@ export default function MembershipsPage() {
                 <p className={cn('text-2xl font-bold', expiringMemberships.length > 0 ? 'text-amber-600' : 'text-gray-900 dark:text-gray-100')}>
                   {expiringMemberships.length}
                 </p>
-                <p className="text-xs text-gray-500">Expiring (7 days)</p>
+                <p className="text-xs text-gray-500">{overdueCount > 0 ? `Renewals due (${overdueCount} overdue)` : 'Renewals due (7 days)'}</p>
               </div>
             </div>
           </CardContent>
@@ -756,7 +788,7 @@ export default function MembershipsPage() {
         <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 flex items-start gap-2">
           <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0 mt-0.5" />
           <div className="text-sm text-amber-800">
-            <span className="font-semibold">{expiringMemberships.length} membership{expiringMemberships.length !== 1 ? 's' : ''}</span> expiring in the next 7 days:{' '}
+            <span className="font-semibold">{expiringMemberships.length} membership{expiringMemberships.length !== 1 ? 's' : ''}</span> {overdueCount > 0 ? 'overdue or due for renewal this week' : 'due for renewal in the next 7 days'} — use Renew under Active members once paid:{' '}
             {expiringMemberships.slice(0, 3).map(m => m.client_name || m.client_phone).join(', ')}
             {expiringMemberships.length > 3 && ` +${expiringMemberships.length - 3} more`}
           </div>
@@ -824,7 +856,7 @@ export default function MembershipsPage() {
                             ? 'bg-blue-50 text-blue-700 border-blue-200 text-xs'
                             : 'bg-purple-50 text-purple-700 border-purple-200 text-xs'
                           }>
-                            {plan.type === 'service_based' ? 'Service Based' : 'Balance Based'}
+                            {plan.type === 'service_based' ? 'Includes services' : 'Prepaid credit'}
                           </Badge>
                           {!plan.is_active && (
                             <Badge className="bg-gray-100 text-gray-500 border-gray-200 text-xs">Inactive</Badge>
@@ -847,7 +879,7 @@ export default function MembershipsPage() {
                           <div className="flex flex-wrap gap-1 mt-2">
                             {plan.services_included.map(s => (
                               <span key={s.service_id} className="text-[10px] bg-primary/5 text-primary border border-primary/15 px-1.5 py-0.5 rounded-full">
-                                {s.service_name} ×{s.quantity_per_period}/{plan.billing_period === 'monthly' ? 'mo' : plan.billing_period === 'quarterly' ? 'qtr' : 'yr'}
+                                {s.service_name || services.find(x => x.id === s.service_id)?.name || 'Service'} ×{s.quantity_per_period}/{plan.billing_period === 'monthly' ? 'mo' : plan.billing_period === 'quarterly' ? 'qtr' : 'yr'}
                               </span>
                             ))}
                           </div>
@@ -953,7 +985,7 @@ export default function MembershipsPage() {
                           <div className="flex flex-wrap gap-1 mt-2">
                             {pkg.services_included.map(s => (
                               <span key={s.service_id} className="text-[10px] bg-primary/5 text-primary border border-primary/15 px-1.5 py-0.5 rounded-full">
-                                {s.service_name} ×{s.quantity}
+                                {s.service_name || services.find(x => x.id === s.service_id)?.name || 'Service'} ×{s.quantity}
                               </span>
                             ))}
                           </div>
@@ -1084,9 +1116,9 @@ export default function MembershipsPage() {
                               {m.membership_plans?.name ?? 'Unknown plan'}
                             </span>
                             {m.next_billing_date && (
-                              <span className="text-xs text-gray-400 flex items-center gap-1">
+                              <span className={cn('text-xs flex items-center gap-1', m.status === 'active' && m.next_billing_date < format(new Date(), 'yyyy-MM-dd') ? 'text-red-600 font-medium' : 'text-gray-400')}>
                                 <Calendar className="w-3 h-3" />
-                                Renews {format(new Date(m.next_billing_date + 'T00:00:00'), 'MMM d, yyyy')}
+                                {m.status === 'active' && m.next_billing_date < format(new Date(), 'yyyy-MM-dd') ? 'Renewal overdue since' : 'Renews'} {format(new Date(m.next_billing_date + 'T00:00:00'), 'MMM d, yyyy')}
                               </span>
                             )}
                           </div>
@@ -1108,6 +1140,11 @@ export default function MembershipsPage() {
                           )}
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
+                          {(m.status === 'active' || m.status === 'expired') && (
+                            <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => setRenewing({ membership: m, amount: String(m.membership_plans?.price ?? plans.find(p => p.id === m.plan_id)?.price ?? '') })}>
+                              <RefreshCw className="w-3 h-3" /> Renew
+                            </Button>
+                          )}
                           <Badge className={STATUS_STYLES[m.status] ?? ''}>{m.status}</Badge>
                           {updatingMembershipId === m.id ? (
                             <Loader2 className="w-4 h-4 animate-spin text-gray-400" />
@@ -1248,13 +1285,11 @@ export default function MembershipsPage() {
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label>Plan Type *</Label>
-                <Select value={planForm.type} onValueChange={v => setPlanForm(p => ({ ...p, type: v as PlanFormData['type'] }))}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="service_based">Service Based</SelectItem>
-                    <SelectItem value="balance_based">Balance Based</SelectItem>
-                  </SelectContent>
-                </Select>
+                <select value={planForm.type} onChange={e => setPlanForm(p => ({ ...p, type: e.target.value as PlanFormData['type'] }))}
+                  className="h-9 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm shadow-[0_1px_2px_rgb(23_22_58/0.04)] outline-none focus-visible:ring-4 focus-visible:ring-[#6a5fc9]/15">
+                  <option value="service_based">Includes services each period</option>
+                  <option value="balance_based">Prepaid credit (balance to spend)</option>
+                </select>
               </div>
               <div className="space-y-1.5">
                 <Label>Billing Period *</Label>
@@ -1614,6 +1649,34 @@ export default function MembershipsPage() {
               {assigningPkg ? 'Processing...' : 'Sell Package'}
             </Button>
           </form>
+        </DialogContent>
+      </Dialog>
+      {/* Renew membership */}
+      <Dialog open={!!renewing} onOpenChange={o => { if (!o) setRenewing(null) }}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader><DialogTitle>Renew membership</DialogTitle></DialogHeader>
+          {renewing && (
+            <div className="space-y-3 text-sm">
+              <p className="text-gray-600">
+                <span className="font-semibold text-gray-900">{renewing.membership.client_name || renewing.membership.client_phone}</span> · {renewing.membership.membership_plans?.name}
+              </p>
+              <p className="text-[13px] text-gray-500">
+                {renewing.membership.membership_plans?.type === 'balance_based'
+                  ? 'The amount received is added to their prepaid balance.'
+                  : 'Their included services are refilled for the next period.'} The renewal date moves forward one period.
+              </p>
+              <div className="space-y-1.5">
+                <Label htmlFor="renew-amt">Amount received</Label>
+                <Input id="renew-amt" type="number" min={0} step="any" value={renewing.amount} onChange={e => setRenewing({ ...renewing, amount: e.target.value })} />
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setRenewing(null)}>Cancel</Button>
+            <Button size="sm" onClick={renewMembership} disabled={renewSaving} className="gap-1.5">
+              {renewSaving && <Loader2 className="w-4 h-4 animate-spin" />} Record payment & renew
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

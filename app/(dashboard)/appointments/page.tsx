@@ -7,6 +7,8 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { findConflicts, conflictMessage } from '@/lib/appointments'
 import { useUserContext } from '@/components/RoleContext'
+import { usePhonePrefix } from '@/hooks/usePhonePrefix'
+import { whatsappUrl as whatsappLinkFor } from '@/lib/clients'
 import { canCreate, canEdit, canDelete } from '@/lib/roles'
 import type { Appointment, Service, StaffMember, AppointmentStatus, Branch } from '@/lib/types'
 import FeedbackModal from '@/components/FeedbackModal'
@@ -89,13 +91,11 @@ const emptyForm = {
   notes: '',
 }
 
-function whatsappUrl(phone: string, clientName: string, date: string, time: string) {
-  const digits = phone.replace(/\D/g, '')
-  const wa = digits.startsWith('0') ? '92' + digits.slice(1) : digits.startsWith('92') ? digits : '92' + digits
+function reminderWhatsapp(phone: string, clientName: string, date: string, time: string, prefix: string) {
   const d = format(new Date(date + 'T00:00:00'), 'EEEE, MMMM d')
   const t = time.slice(0, 5)
   const msg = `Hello ${clientName}! Your appointment is on ${d} at ${t}. We look forward to seeing you. Thank you! 🌸`
-  return `https://wa.me/${wa}?text=${encodeURIComponent(msg)}`
+  return whatsappLinkFor(phone, prefix, msg) ?? '#'
 }
 
 function getAppointmentServices(appt: AppointmentRow, allServices: ServiceRef[]): ServiceRef[] {
@@ -114,6 +114,7 @@ function getServicesTotal(svcs: ServiceRef[]): number {
 }
 
 export default function AppointmentsPage() {
+  const phonePrefix = usePhonePrefix()
   const { role, ownerId, staffId } = useUserContext()
   const router = useRouter()
   const isStaffRole = role === 'staff'
@@ -291,6 +292,8 @@ export default function AppointmentsPage() {
         appointment_time: time && /^\d{2}:\d{2}$/.test(time) ? time : undefined,
         staff_id: staffParam && staff.some((s) => s.id === staffParam) ? staffParam : undefined,
         branch_id: branchParam && branches.some((b) => b.id === branchParam) ? branchParam : undefined,
+        client_name: q.get('name')?.slice(0, 120) || undefined,
+        client_phone: q.get('phone')?.slice(0, 40) || undefined,
       })
     } else return
     router.replace(window.location.pathname, { scroll: false })
@@ -678,7 +681,7 @@ export default function AppointmentsPage() {
                       <div className="flex items-center gap-1 flex-shrink-0 flex-wrap justify-end">
                         {appt.client_phone && (
                           <a
-                            href={whatsappUrl(appt.client_phone, appt.client_name, appt.appointment_date, appt.appointment_time)}
+                            href={reminderWhatsapp(appt.client_phone, appt.client_name, appt.appointment_date, appt.appointment_time, phonePrefix)}
                             target="_blank" rel="noopener noreferrer"
                             className="p-1.5 rounded-lg bg-green-50 text-green-600 hover:bg-green-100 transition-colors"
                             title="Send WhatsApp reminder"

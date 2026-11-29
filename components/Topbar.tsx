@@ -158,7 +158,7 @@ function CommandPalette({ onClose, navItems, actions, ownerId, canSeeClients, go
       const { data } = await createClient().from('clients').select('name, phone')
         .eq('user_id', ownerId).or(`name.ilike.%${term}%,phone.ilike.%${term}%`).limit(6)
       setClients((data ?? []).map((c: { name: string; phone: string | null }) => ({
-        id: `c-${c.name}`, label: c.name, hint: c.phone ?? undefined, icon: User, href: `/clients/${encodeURIComponent(c.name)}`, group: 'Clients',
+        id: `c-${c.name}`, label: c.name, hint: c.phone ?? undefined, icon: User, href: `/clients/${c.phone ? (c.phone.replace(/\D/g, '').length >= 10 ? c.phone.replace(/\D/g, '').slice(-10) : c.phone.replace(/\D/g, '')) : encodeURIComponent(c.name)}`, group: 'Clients',
       })))
     }, 180)
     return () => clearTimeout(t)
