@@ -2,6 +2,7 @@ import 'server-only'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendEmail, emailLayout, escapeHtml, SUPPORT_EMAIL } from '@/lib/email'
 import { siteUrl } from '@/lib/billing/stripe'
+import { spamReason } from '@/lib/support-spam'
 
 export const TICKET_CATEGORIES = ['general', 'appointments', 'calendar', 'pos', 'payments', 'billing', 'staff', 'reports', 'account', 'bug', 'feature'] as const
 export const TICKET_PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const
@@ -40,6 +41,8 @@ export async function createTicket(input: {
   priority?: string
   emailMessageId?: string | null
   notify?: boolean
+  /** set for emails caught by the spam check: saved closed, nobody is emailed */
+  spam?: string | null
 }) {
   const admin = createAdminClient()
   const category = TICKET_CATEGORIES.includes(input.category as never) ? input.category : 'general'
@@ -51,9 +54,10 @@ export async function createTicket(input: {
       owner_id: input.ownerId,
       requester_email: input.email.toLowerCase(),
       requester_name: input.name ?? null,
-      subject: input.subject.slice(0, 250) || '(no subject)',
-      category,
-      priority,
+      subject: (input.spam ? '[Spam] ' : '') + (input.subject.slice(0, 240) || '(no subject)'),
+      category: input.spam ? 'spam' : category,
+      priority: input.spam ? 'low' : priority,
+      ...(input.spam ? { status: 'closed' } : {}),
       channel: input.channel,
     })
     .select('id, number, subject')
@@ -70,17 +74,20 @@ export async function createTicket(input: {
     email_message_id: input.emailMessageId ?? null,
   })
 
-  if (input.notify !== false) {
+  if (input.notify !== false && !input.spam) {
     const tag = ticketTag(ticket.number)
-    // acknowledgement to the customer — replies thread back via the tag
-    await sendEmail({
-      to: input.email,
-      subject: `${tag} ${ticket.subject}`,
-      replyTo: SUPPORT_EMAIL,
-      html: emailLayout(`We’ve received your request ${tag}`, `<p>Thanks for getting in touch. Our team will reply as soon as possible — usually within one business day.</p>
-        <p>Reply to this email to add more details.</p>
-        <blockquote style="margin:16px 0;padding:12px 16px;border-left:3px solid #e5e7eb;color:#475569">${textToHtml(input.body.slice(0, 2000))}</blockquote>`),
-    })
+    // Acknowledgement — only to known SnipForce users (or in-app requests), and it never repeats
+    // the message: a sender address can be faked, so echoing content would let spammers send
+    // their links to strangers from our domain.
+    if (input.channel !== 'email' || input.ownerId) {
+      await sendEmail({
+        to: input.email,
+        subject: `${tag} ${ticket.subject}`,
+        replyTo: SUPPORT_EMAIL,
+        html: emailLayout(`We’ve received your request ${tag}`, `<p>Thanks for getting in touch. Our team will reply as soon as possible — usually within one business day.</p>
+          <p>Reply to this email to add more details.</p>`),
+      })
+    }
     // internal alert. For email-originated tickets it's only sent when a separate
     // SUPPORT_NOTIFY_EMAIL is set (e.g. when the support address has no mailbox of its own).
     const notifyTo = process.env.SUPPORT_NOTIFY_EMAIL
@@ -142,7 +149,7 @@ export async function replyToTicket(ticketId: string, body: string, agentEmail: 
 }
 
 /** Route an inbound email to an existing ticket (by [SF-n] tag) or open a new one. */
-export async function ingestInboundEmail(msg: { from: string; fromName?: string | null; subject: string; text: string; html?: string | null; messageId?: string | null }) {
+export async function ingestInboundEmail(msg: { from: string; fromName?: string | null; subject: string; text: string; html?: string | null; messageId?: string | null; headers?: Record<string, string> }) {
   const admin = createAdminClient()
   const fromLc = msg.from.toLowerCase()
 
@@ -169,7 +176,9 @@ export async function ingestInboundEmail(msg: { from: string; fromName?: string 
   }
 
   const { ownerId, name } = await ownerForEmail(msg.from)
+  const spam = spamReason({ subject: msg.subject, text: body, html: msg.html, headers: msg.headers, knownSender: !!ownerId })
   const ticket = await createTicket({
+    spam,
     ownerId,
     email: msg.from,
     name: msg.fromName || name,

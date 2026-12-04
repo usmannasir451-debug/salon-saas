@@ -378,6 +378,18 @@ async function main() {
     })
   }
 
+  console.log('support inbox: spam check')
+  {
+    const S = await import('../lib/support-spam')
+    const teams = { subject: 'New Message on Microsoft Teams Meeting - hello', text: 'YOUR TEAMMATES ARE TRYING TO REACH YOU IN MICROSOFT TEAMS. 1 unread mention. Reply, Go to conversation [https://cloudmegs.site/scsnew/indexx.html]', knownSender: false }
+    await t('the fake Teams email is caught', () => assert.ok(S.spamReason(teams)))
+    await t('same wording from a SnipForce customer is not flagged', () => assert.equal(S.spamReason({ ...teams, knownSender: true }), null))
+    await t('a normal question from a stranger is not flagged', () => assert.equal(S.spamReason({ subject: 'Pricing for 3 locations?', text: 'Hi, we run 3 salons, see https://mysalon.pk — what would it cost?', knownSender: false }), null))
+    await t('failed sender checks are caught even for known senders', () =>
+      assert.ok(S.spamReason({ subject: 'hi', text: 'hello', knownSender: true, headers: { 'authentication-results': 'mx.resend.com; spf=pass; dmarc=fail (p=reject)' } })))
+    await t('passing sender checks are fine', () => assert.equal(S.spamReason({ subject: 'hi', text: 'hello', knownSender: false, headers: { 'authentication-results': 'spf=pass; dkim=pass; dmarc=pass' } }), null))
+  }
+
   console.log(`\n${passed} passed`)
 }
 main().catch((e) => { console.error(e); process.exit(1) })

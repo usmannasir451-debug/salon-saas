@@ -81,6 +81,7 @@ export async function POST(request: Request) {
       text: email.text ?? '',
       html: email.html,
       messageId: email.message_id ?? event.data.message_id ?? null,
+      headers: hdrs,
     })
     return NextResponse.json({ ok: true, result })
   } catch (e) {
