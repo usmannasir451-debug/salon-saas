@@ -11,12 +11,13 @@ import { useUserContext } from '@/components/RoleContext'
 import type { DiscountType, DiscountReason, PaymentMethod, WalkIn, Service, StaffMember, ClientMembership, ClientPackage, Branch } from '@/lib/types'
 import FeedbackModal from '@/components/FeedbackModal'
 import InvoiceModal, { type InvoiceData } from '@/components/InvoiceModal'
+import { RedeemGiftCardDialog, SellGiftCardDialog, giftCardError, type AppliedGiftCard } from '@/components/checkout/GiftCardDialogs'
 import {
   Zap, Loader2, X, Banknote, CreditCard, User, Phone, Search,
   Star, ChevronDown, ChevronUp, CheckCircle2, Receipt, Printer,
   MessageSquare, ShoppingCart, Trash2, Package, Clock, History, LayoutGrid, List,
   Crown, Tag, Building2, Plus, Minus, ChevronLeft, ChevronRight,
-  ShoppingBag, RotateCcw,
+  ShoppingBag, RotateCcw, Gift,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -204,6 +205,13 @@ export default function WalkInPage() {
   const [loyaltyRedeem, setLoyaltyRedeem] = useState('')
   const [notes, setNotes] = useState('')
   const [showNotes, setShowNotes] = useState(false)
+  // Tip (on top of the bill, goes to the stylist) and gift card part-payment
+  const [tipAmount, setTipAmount] = useState(0)
+  const [tipDialog, setTipDialog] = useState(false)
+  const [tipInput, setTipInput] = useState('')
+  const [giftCard, setGiftCard] = useState<AppliedGiftCard | null>(null)
+  const [giftDialog, setGiftDialog] = useState(false)
+  const [sellGiftOpen, setSellGiftOpen] = useState(false)
 
   // UI
   const [searchQuery, setSearchQuery] = useState('')
@@ -471,7 +479,10 @@ export default function WalkInPage() {
     const { error } = await createClient().rpc('refund_sale', { p_walk_in: order.id, p_reason: reason || null, p_restock: true })
     setRefunding(null)
     if (error) { toast.error(error.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : error.message); return }
-    toast.success('Sale refunded')
+    // put any gift card money back on the card
+    const { data: gtx } = await createClient().from('gift_card_transactions').select('id').eq('walk_in_id', order.id).eq('kind', 'redeem').is('reversed_by', null)
+    for (const t of (gtx ?? []) as { id: string }[]) await createClient().rpc('gift_card_reverse', { p_tx: t.id })
+    toast.success((gtx ?? []).length ? 'Sale refunded — gift card balance restored' : 'Sale refunded')
     setTodayOrders(prev => prev.map(o => o.id === order.id ? { ...o, payment_status: 'refunded' } : o))
   }
 
@@ -497,6 +508,8 @@ export default function WalkInPage() {
     setMembershipRedemptions({})
     setPackageRedemptions({})
     setShowNotes(false)
+    setTipAmount(0)
+    setGiftCard(null)
     setShowDiscountSection(false)
   }
 
@@ -589,6 +602,9 @@ export default function WalkInPage() {
   // Tax is added at checkout so the amount collected, the stored sale and the receipt all match
   const taxAmount = taxPercentage > 0 ? Math.round(preTaxTotal * taxPercentage) / 100 : 0
   const total = preTaxTotal + taxAmount
+  // gift card can pay up to the bill (not the tip); the rest is paid by the chosen method
+  const giftPart = giftCard ? Math.min(giftCard.amount, total) : 0
+  const amountDue = Math.round((total - giftPart + tipAmount) * 100) / 100
 
   const loyaltyEarned = useMemo(() => {
     if (!loyaltyEnabled) return 0
@@ -628,6 +644,15 @@ export default function WalkInPage() {
     setSubmitting(true)
     const supabase = createClient()
 
+    // Take the gift card part first (locked on the server, so it can't be spent twice); put it back if the sale fails
+    let giftTx: string | null = null
+    if (giftCard && giftPart > 0) {
+      const { data: tx, error: gErr } = await supabase.rpc('gift_card_redeem', { p_code: giftCard.code, p_amount: giftPart })
+      if (gErr) { toast.error(giftCardError(gErr.message)); setGiftCard(null); setSubmitting(false); return }
+      giftTx = tx as string
+    }
+    const payMethod = giftPart > 0 && Math.round((total - giftPart) * 100) <= 0 && tipAmount <= 0 ? 'gift_card' : method
+
     // Flat list with quantities (duplicate IDs for qty > 1)
     const allServiceIds = selectedServiceIds
     const typedPhone = clientPhone.trim()
@@ -654,7 +679,7 @@ export default function WalkInPage() {
         service_id: allServiceIds[0] || null,
         staff_id: staffId || null,
         branch_id: branchId || null,
-        payment_method: method,
+        payment_method: payMethod,
         subtotal,
         service_total: serviceSubtotal,
         product_total: productSubtotal,
@@ -669,17 +694,25 @@ export default function WalkInPage() {
         payment_status: 'paid',
         notes: notes.trim() || null,
         appointment_id: linkedAppointmentId || null,
+        ...(tipAmount > 0 ? { tip_amount: tipAmount } : {}),
+        ...(giftPart > 0 ? { gift_card_amount: giftPart } : {}),
       })
       .select('*, services(id, name, price, duration), staff(id, name)')
       .single()
 
     if (error) {
+      if (giftTx) await supabase.rpc('gift_card_reverse', { p_tx: giftTx })
       toast.error(error.message)
       setSubmitting(false)
       return
     }
 
     const walkinData = data as unknown as WalkIn
+    if (giftTx) supabase.rpc('gift_card_attach', { p_tx: giftTx, p_walk_in: walkinData.id }).then(() => {})
+    if (tipAmount > 0 && staffId) {
+      const { error: tipErr } = await supabase.from('walk_in_tips').insert({ walk_in_id: walkinData.id, owner_id: ownerId, staff_id: staffId, amount: tipAmount })
+      if (tipErr) toast.error(`Sale saved, but the tip wasn’t assigned: ${tipErr.message}`)
+    }
 
     if (allServiceIds.length > 0) {
       const dealIds = new Set(dealServiceIds)
@@ -806,14 +839,14 @@ export default function WalkInPage() {
       supabase.from('notifications').insert({
         user_id: ownerId, type: 'payment_received',
         title: 'Payment Received',
-        message: `${clientName || 'Walk-in client'} paid ${formatCurrency(total, currency)} via ${method}`,
+        message: `${clientName || 'Walk-in client'} paid ${formatCurrency(total + tipAmount, currency)} via ${payMethod}${giftPart > 0 && payMethod !== 'gift_card' ? ' + gift card' : ''}${tipAmount > 0 ? ` (incl. ${formatCurrency(tipAmount, currency)} tip)` : ''}`,
         link: '/walkin',
       }),
       supabase.from('audit_log').insert({
         user_id: ownerId, actor_role: role,
         action: 'payment_walkin', entity_type: 'walk_in',
         entity_id: walkinData.id,
-        details: { client: clientName, amount: total, payment: method },
+        details: { client: clientName, amount: total, payment: payMethod, tip: tipAmount, gift_card: giftPart },
       }),
     ])
 
@@ -1201,11 +1234,58 @@ export default function WalkInPage() {
           <span className="text-2xl font-black text-primary">{formatCurrency(total, currency)}</span>
         </div>
 
+        {/* Tip + gift card */}
+        {orderItemCount > 0 && (
+          <div className="space-y-2">
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-medium text-gray-500 w-8">Tip</span>
+              {[0, 10, 15, 20].map((pct) => {
+                const amt = Math.round(preTaxTotal * pct) / 100
+                const on = pct === 0 ? tipAmount === 0 : Math.abs(tipAmount - amt) < 0.005 && tipAmount > 0
+                return (
+                  <button key={pct} type="button" onClick={() => setTipAmount(amt)}
+                    className={cn('flex-1 rounded-lg border py-1.5 text-xs font-medium transition-colors', on ? 'border-primary bg-primary text-white' : 'border-gray-200 bg-white text-gray-700 hover:border-primary/40')}>
+                    {pct === 0 ? 'None' : `${pct}%`}
+                  </button>
+                )
+              })}
+              <button type="button" onClick={() => { setTipInput(tipAmount ? String(tipAmount) : ''); setTipDialog(true) }}
+                className="flex-1 rounded-lg border border-gray-200 bg-white py-1.5 text-xs font-medium text-gray-700 hover:border-primary/40">Other</button>
+            </div>
+            {tipAmount > 0 && (
+              <div className="flex justify-between text-sm text-gray-600"><span>Tip{staffId ? ` for ${staffList.find((x) => x.id === staffId)?.name ?? 'stylist'}` : ''}</span><span>+{formatCurrency(tipAmount, currency)}</span></div>
+            )}
+            {giftCard ? (
+              <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-2.5 py-1.5 text-sm text-emerald-800">
+                <span className="flex items-center gap-1.5"><Gift className="w-3.5 h-3.5" /> Gift card {giftCard.code}</span>
+                <span className="flex items-center gap-2">−{formatCurrency(giftPart, currency)}
+                  <button type="button" onClick={() => setGiftCard(null)} className="text-emerald-700 hover:text-red-600" aria-label="Remove gift card"><X className="w-3.5 h-3.5" /></button></span>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setGiftDialog(true)} className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
+                <Gift className="w-3.5 h-3.5" /> Pay with a gift card
+              </button>
+            )}
+            {(tipAmount > 0 || giftCard) && (
+              <div className="flex justify-between items-center border-t border-dashed border-gray-200 pt-2">
+                <span className="text-sm font-semibold text-gray-900">To pay now</span>
+                <span className="text-lg font-bold text-gray-900">{formatCurrency(amountDue, currency)}</span>
+              </div>
+            )}
+          </div>
+        )}
+
         {loyaltyEnabled && loyaltyEarned > 0 && (
           <p className="text-xs text-purple-600 text-right -mt-1">+{formatCurrency(loyaltyEarned, currency)} loyalty earned</p>
         )}
 
         {/* Payment buttons */}
+        {giftCard && amountDue <= 0 ? (
+          <button type="button" disabled={submitting || orderItemCount === 0} onClick={() => handleComplete('gift_card' as PaymentMethod)}
+            className="flex w-full items-center justify-center gap-2 py-3 px-4 rounded-xl text-white font-semibold text-sm bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 shadow-sm">
+            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Gift className="w-4 h-4" />} Complete — paid by gift card
+          </button>
+        ) : (
         <div className="grid grid-cols-2 gap-2">
           {paymentMethodConfig.filter(pm => pm.enabled).map(pm => {
             const color = PM_COLORS[pm.value] ?? 'bg-gray-600 hover:bg-gray-700'
@@ -1233,6 +1313,7 @@ export default function WalkInPage() {
             )
           })}
         </div>
+        )}
 
         {/* Notes toggle */}
         <button
@@ -1312,6 +1393,10 @@ export default function WalkInPage() {
             )}
           </button>
         </div>
+        <button type="button" onClick={() => setSellGiftOpen(true)}
+          className="hidden sm:flex items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
+          <Gift className="w-3.5 h-3.5" /> Sell gift card
+        </button>
         {/* Mobile: order button in header */}
         {activeMainTab === 'pos' && (
           <button
@@ -1824,6 +1909,8 @@ export default function WalkInPage() {
                     taxPercentage,
                     taxAmount: (completedWalkIn as { tax_amount?: number }).tax_amount ?? undefined,
                     total: completedWalkIn.total,
+                    tipAmount: Number((completedWalkIn as { tip_amount?: number }).tip_amount ?? 0) || undefined,
+                    giftCardAmount: Number((completedWalkIn as { gift_card_amount?: number }).gift_card_amount ?? 0) || undefined,
                     paymentMethod: completedWalkIn.payment_method,
                     currency,
                   })
@@ -1855,6 +1942,23 @@ export default function WalkInPage() {
       />
 
       <InvoiceModal open={!!invoiceData} onClose={() => setInvoiceData(null)} data={invoiceData} />
+
+      <RedeemGiftCardDialog open={giftDialog} onOpenChange={setGiftDialog} due={total} money={(n) => formatCurrency(n, currency)} onApply={setGiftCard} />
+      <SellGiftCardDialog open={sellGiftOpen} onOpenChange={setSellGiftOpen} branchId={branchId || null} money={(n) => formatCurrency(n, currency)}
+        methods={paymentMethodConfig.filter((pm) => pm.enabled).map((pm) => ({ value: pm.value, label: pm.label }))}
+        defaults={{ name: clientName || undefined, phone: clientPhone || undefined }} />
+      <Dialog open={tipDialog} onOpenChange={setTipDialog}>
+        <DialogContent className="sm:max-w-xs">
+          <DialogHeader><DialogTitle>Tip amount</DialogTitle></DialogHeader>
+          <Input autoFocus type="number" min="0" step="any" value={tipInput} onChange={(e) => setTipInput(e.target.value)} className="h-10"
+            onKeyDown={(e) => { if (e.key === 'Enter') { setTipAmount(Math.max(0, Math.round(Number(tipInput || 0) * 100) / 100)); setTipDialog(false) } }} />
+          <p className="text-xs text-gray-500">Tips go to the stylist on this sale and are paid out with payroll. They aren’t counted as salon revenue.</p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setTipDialog(false)}>Cancel</Button>
+            <Button onClick={() => { setTipAmount(Math.max(0, Math.round(Number(tipInput || 0) * 100) / 100)); setTipDialog(false) }}>Set tip</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* ── Order Detail Dialog ── */}
       <Dialog open={!!selectedOrderDetail} onOpenChange={(o) => { if (!o) setSelectedOrderDetail(null) }}>

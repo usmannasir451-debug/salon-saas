@@ -188,3 +188,15 @@ Existing customers are not affected: current subscribers keep their price, and a
 2. **Deploy:** push to GitHub as usual.
 3. **Optional — AI-written summary on the Insights page:** in Vercel → Settings → Environment Variables add `ANTHROPIC_API_KEY` (from console.anthropic.com), then redeploy. Without it, Insights still works fully; only the "Write a summary" button is hidden.
 4. **Check:** Business → Insights; Payroll → Pay rules; Services → Stylist levels and "Add options" on a service; Staff → "Takes appointments" for front-desk people.
+
+## 13. Front-desk quick wins: processing time, check-in, categories, tips, gift cards, waitlist, self-service links (4 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261204_quick_wins.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run. Run it after the 20261130 file. Existing services, bookings and sales are not changed; every new setting starts switched off or empty (no processing time, no categories, no tips, no gift cards).
+2. **Deploy:** push to GitHub as usual.
+3. **Check:**
+   - Services → **Categories**, and a service's **Processing & buffer time** section.
+   - Calendar → open a booking → **Arrived** → **Start service** → **Checkout**. The **Waitlist** button sits next to Block time.
+   - Checkout → tip buttons, **Pay with a gift card**, and **Sell gift card** at the top. Front desk → **Gift cards** shows every card and what is still owed on it.
+   - Settings → Online booking: **Waitlist** on/off and how close to the appointment clients can still cancel or move online (default 24 hours).
+   - Client emails now carry a **Confirm, change or cancel** button.
+   - New accounts see a **Get your salon ready** list on Home with **Try with sample data** (removable in one click; never touches real data).

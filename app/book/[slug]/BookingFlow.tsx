@@ -1,5 +1,6 @@
 'use client'
 
+import { WaitlistJoin } from './WaitlistJoin'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { ArrowLeft, Check, CalendarPlus, Clock, Loader2, MapPin, Phone, User, Users } from 'lucide-react'
@@ -12,6 +13,7 @@ import { choiceExtra, priceRange, questionsFor, quoteOptions, unitPrice, type Bo
 type Step = 'services' | 'staff' | 'time' | 'details' | 'done'
 type Slot = { slot: string; staff_id: string }
 
+const isoAddDaysLocal = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 const sb = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
 
 function initials(name: string): string {
@@ -163,6 +165,13 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
   const back = () => setStep(step === 'details' ? 'time' : step === 'time' ? 'staff' : 'services')
   const stepIndex = ['services', 'staff', 'time', 'details'].indexOf(step)
 
+  // services under their categories (uncategorised last; no headings when the salon has no categories)
+  const cats = data.categories ?? []
+  const serviceGroups = cats.length
+    ? [...cats.map((c) => ({ id: c.id, name: c.name, list: services.filter((x) => x.category_id === c.id) })),
+       { id: '', name: 'More services', list: services.filter((x) => !x.category_id || !cats.some((c) => c.id === x.category_id)) }].filter((g) => g.list.length)
+    : [{ id: '', name: '', list: services }]
+
   const morning = (slots ?? []).filter((s) => s.slot < '12:00')
   const afternoon = (slots ?? []).filter((s) => s.slot >= '12:00' && s.slot < '17:00')
   const evening = (slots ?? []).filter((s) => s.slot >= '17:00')
@@ -222,8 +231,11 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                   </div>
                 </div>
               )}
-              <ul className="mt-4 divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">
-                {services.map((s) => {
+              {serviceGroups.map(({ id: gid, name: gname, list }) => (
+              <div key={gid || 'all'} className="mt-4">
+                {gname && <h2 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-gray-500">{gname}</h2>}
+              <ul className="divide-y divide-gray-100 overflow-hidden rounded-xl border border-gray-200 bg-white">
+                {list.map((s) => {
                   const on = serviceIds.includes(s.id)
                   return (
                     <li key={s.id}>
@@ -234,6 +246,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                         <span className="min-w-0 flex-1">
                           <span className="block font-medium text-gray-900">{s.name}</span>
                           <span className="text-sm text-gray-500">{formatDuration(s.duration)}</span>
+                          {s.description && <span className="mt-0.5 block text-[13px] leading-snug text-gray-500 line-clamp-2">{s.description}</span>}
                         </span>
                         <span className="text-sm font-semibold text-gray-900">{(() => {
                           const r = priceRange(setup, s, staffIds)
@@ -271,6 +284,8 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                   )
                 })}
               </ul>
+              </div>
+              ))}
             </section>
           )}
 
@@ -333,9 +348,15 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                   {slots === null ? (
                     <div className="mt-6 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>
                   ) : slots.length === 0 ? (
+                    <>
                     <p className="mt-3 rounded-xl border border-dashed border-gray-300 bg-white p-5 text-center text-sm text-gray-500">
                       {slotsError ? 'Couldn’t load times. Please try again.' : `No times left on this day${staffName ? ` with ${staffName}` : ''}. Try another day${staffName ? ' or “Anyone available”' : ''}.`}
                     </p>
+                    {!slotsError && business.waitlist && (
+                      <WaitlistJoin slug={slug} branchId={branchId} serviceIds={serviceIds} staffId={staffId} date={date}
+                        maxDate={isoAddDaysLocal(business.today, business.max_days)} brand={brand} requireEmail={business.require_email} />
+                    )}
+                    </>
                   ) : (
                     [['Morning', morning], ['Afternoon', afternoon], ['Evening', evening]].map(([label, list]) => (list as Slot[]).length > 0 && (
                       <div key={label as string} className="mt-4">
@@ -410,6 +431,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
               </dl>
               <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
                 <button onClick={downloadIcs} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800"><CalendarPlus className="h-4 w-4" /> Add to calendar</button>
+                {result.manage_url && <a href={result.manage_url} className="inline-flex h-11 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800">Change or cancel</a>}
                 <button onClick={() => { setStep('services'); setServiceIds([]); setAnswers({}); setTime(null); setDate(null); setResult(null) }} className="h-11 rounded-lg px-4 text-sm font-semibold" style={{ color: brand }}>Book another appointment</button>
               </div>
               {business.phone && <p className="mt-6 text-sm text-gray-500">Need to change something? Call <a href={`tel:${business.phone}`} className="font-medium text-gray-800 underline">{business.phone}</a></p>}

@@ -117,6 +117,14 @@ export default function PayrollPage() {
         .eq('owner_id', ownerId)
         .gte('date', monthStart).lte('date', monthEnd),
     ])
+    // tips (paid sales only), assigned per stylist at checkout
+    const tipsRes = await supabase.from('walk_in_tips').select('staff_id, amount, walk_ins!inner(payment_status, created_at)')
+      .eq('owner_id', ownerId).eq('walk_ins.payment_status', 'paid')
+      .gte('walk_ins.created_at', monthStart + 'T00:00:00').lte('walk_ins.created_at', monthEnd + 'T23:59:59')
+    const tipsMap: Record<string, number> = {}
+    for (const t of (tipsRes.error ? [] : tipsRes.data ?? []) as { staff_id: string | null; amount: number }[]) {
+      if (t.staff_id) tipsMap[t.staff_id] = Math.round(((tipsMap[t.staff_id] ?? 0) + Number(t.amount)) * 100) / 100
+    }
     const [hoursRes, existingRes, leaveRes] = await Promise.all([
       supabase.from('business_hours').select('weekday').eq('owner_id', ownerId),
       supabase.from('payroll_entries').select('staff_id, is_paid').eq('user_id', ownerId).eq('month', monthStr),
@@ -173,6 +181,7 @@ export default function PayrollPage() {
         attendance_working_days: fixedBase > 0 && (hasAttendance || pay.deductedDays) ? pay.workingDays : null,
         attendance_deduction: pay.deduction > 0 ? pay.deduction : null,
         attendance_detail: fixedBase > 0 && (hasAttendance || pay.deductedDays) ? pay.detail : null,
+        ...(tipsRes.error ? {} : { tips: tipsMap[staff.id] ?? 0 }),
         deduction_breakdown: fixedBase > 0 ? { ...pay.counts, deducted_days: pay.deductedDays, unpaid_leave_days: pay.unpaidLeaveDays, day_rate: pay.dayRate, policy: payPolicy } : null,
         is_paid: false,
       }
@@ -429,6 +438,9 @@ export default function PayrollPage() {
                       {/* Total + action */}
                       <div className="flex flex-col items-end gap-2 flex-shrink-0">
                         <span className="text-base font-bold text-gray-900">{formatCurrency(Number(entry.total_payable), currency)}</span>
+                        {Number((entry as { tips?: number }).tips ?? 0) > 0 && (
+                          <span className="-mt-1.5 text-[11px] text-gray-500">+ {formatCurrency(Number((entry as { tips?: number }).tips), currency)} tips · pay {formatCurrency(Number(entry.total_payable) + Number((entry as { tips?: number }).tips), currency)}</span>
+                        )}
                         {!entry.is_paid && (
                           <Button onClick={() => openMarkPaid(entry)} size="sm"
                             className="bg-primary hover:bg-primary/90 text-xs h-7 px-3">

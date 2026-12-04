@@ -1,6 +1,13 @@
 import type { AppointmentStatus } from '@/lib/types'
 
-export type SvcRef = { id: string; name: string; price: number; duration: number }
+export type SvcRef = { id: string; name: string; price: number; duration: number
+  processing_minutes?: number | null; finishing_minutes?: number | null; buffer_before?: number | null; buffer_after?: number | null }
+
+/** The services of an appointment in order (for timing). */
+export function apptServices(a: CalAppt): SvcRef[] {
+  const list = (a.appointment_services ?? []).map((x) => x.services).filter(Boolean) as SvcRef[]
+  return list.length ? list : a.services ? [a.services] : []
+}
 
 export type CalAppt = {
   id: string
@@ -38,6 +45,8 @@ export type BlockedTime = {
 export const STATUS_STYLE: Record<string, { card: string; dot: string; label: string }> = {
   pending:   { card: 'bg-amber-50 border-amber-400 text-amber-950',     dot: 'bg-amber-400',   label: 'Pending' },
   confirmed: { card: 'bg-emerald-50 border-emerald-500 text-emerald-950', dot: 'bg-emerald-500', label: 'Confirmed' },
+  arrived:   { card: 'bg-violet-50 border-violet-500 text-violet-950',  dot: 'bg-violet-500',  label: 'Arrived · waiting' },
+  in_service:{ card: 'bg-pink-50 border-pink-500 text-pink-950',        dot: 'bg-pink-500',    label: 'In service' },
   completed: { card: 'bg-sky-50 border-sky-500 text-sky-950',           dot: 'bg-sky-500',     label: 'Completed' },
   cancelled: { card: 'bg-zinc-50 border-zinc-300 text-zinc-500',        dot: 'bg-zinc-300',    label: 'Cancelled' },
   no_show:   { card: 'bg-rose-50 border-rose-300 text-rose-700',        dot: 'bg-rose-400',    label: 'No-show' },

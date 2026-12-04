@@ -8,18 +8,21 @@ import { findConflicts, conflictMessage } from '@/lib/appointments'
 import { useUserContext } from '@/components/RoleContext'
 import { canCreate, canDelete, canEdit } from '@/lib/roles'
 import { formatTime } from '@/lib/booking'
+import { statusPatch } from '@/lib/appointment-status'
+import type { AppointmentStatus } from '@/lib/types'
 import { useCurrency } from '@/hooks/useCurrency'
 import {
   DAY_MIN, SNAP_MIN, apptDuration, gridRange, isoAddDays, isoWeekday, layoutLanes, monthDays, nowInZone,
-  outsideWindows, overlappingIds, snap, toMin, toTime, weekStart,
+  outsideWindows, overlappingIds, snap, timingSegments, toMin, toTime, weekStart,
 } from '@/lib/calendar'
 import { Button } from '@/components/ui/button'
+import { WaitlistPanel, covers, useWaitlist } from '@/components/calendar/WaitlistPanel'
 import { ApptDetailDialog, BlockDetailDialog, BlockTimeDialog, WorkingHoursDialog } from '@/components/calendar/CalendarDialogs'
 import {
-  HATCH, serviceNames, serviceColor, primaryServiceId,
+  HATCH, apptServices, serviceNames, serviceColor, primaryServiceId,
   type BizHours, type BlockedTime, type CalAppt, type CalBranch, type CalStaff, type StaffHours,
 } from '@/components/calendar/types'
-import { Ban, Check, ChevronLeft, ChevronRight, Clock3, Globe, Loader2, Plus, RefreshCw } from 'lucide-react'
+import { Ban, Check, ChevronLeft, ChevronRight, Clock3, Globe, ListOrdered, Loader2, Plus, RefreshCw } from 'lucide-react'
 
 // ─── Layout constants ────────────────────────────────────────────────────────
 const PX_PER_MIN = 1.6        // 96px per hour, 24px per 15 min
@@ -43,7 +46,7 @@ type Column = {
 type DragState = { id: string; mode: 'move' | 'resize'; col: string; start: number; dur: number }
 
 const APPT_SELECT =
-  'id, client_name, client_phone, client_email, appointment_date, appointment_time, status, payment_status, notes, source, staff_id, branch_id, service_id, duration_override, services(id, name, price, duration), appointment_services(services(id, name, price, duration))'
+  'id, client_name, client_phone, client_email, appointment_date, appointment_time, status, payment_status, notes, source, staff_id, branch_id, service_id, duration_override, services(id, name, price, duration, processing_minutes, finishing_minutes, buffer_before, buffer_after), appointment_services(services(id, name, price, duration, processing_minutes, finishing_minutes, buffer_before, buffer_after))'
 
 const selectCls = 'h-9 rounded-[10px] border border-input bg-card px-2.5 text-sm shadow-[0_1px_2px_rgb(23_22_58/0.04)] outline-none hover:border-[#c9c7da] focus-visible:ring-4 focus-visible:ring-[#6a5fc9]/15'
 
@@ -77,6 +80,15 @@ export default function CalendarPage() {
   // data
   const [appts, setAppts] = useState<CalAppt[]>([])
   const [staff, setStaff] = useState<CalStaff[]>([])
+  // Waitlist
+  const { entries: waitlist, reload: reloadWaitlist } = useWaitlist(ownerId)
+  const [waitlistOpen, setWaitlistOpen] = useState(false)
+  const [svcList, setSvcList] = useState<{ id: string; name: string }[]>([])
+  useEffect(() => {
+    if (!ownerId) return
+    createClient().from('services').select('id, name').eq('user_id', ownerId).order('name').then(({ data }) => setSvcList(data ?? []))
+    if (new URLSearchParams(window.location.search).get('waitlist')) setWaitlistOpen(true)
+  }, [ownerId])
   const [branches, setBranches] = useState<CalBranch[]>([])
   const [bizHours, setBizHours] = useState<BizHours[]>([])
   const [staffHours, setStaffHours] = useState<StaffHours[]>([])
@@ -111,9 +123,11 @@ export default function CalendarPage() {
         setTimeFormat(data?.time_format === '24h' ? '24h' : '12h')
         setWeekStartsOn(typeof data?.week_starts_on === 'number' ? data.week_starts_on : 1)
         setLocale(data?.locale || 'en-US')
-        setDate(nowInZone(zone).date)
+        const linked = new URLSearchParams(window.location.search).get('date')
+        const linkedOk = !!linked && /^\d{4}-\d{2}-\d{2}$/.test(linked) && !Number.isNaN(Date.parse(linked))
+        setDate(linkedOk ? linked! : nowInZone(zone).date)
         const saved = readPref('sf.calendar.view', ['day', 'week', 'month'] as const)
-        setView(saved ?? (window.innerWidth < 768 ? 'day' : 'week'))
+        setView(linkedOk ? 'day' : saved ?? (window.innerWidth < 768 ? 'day' : 'week'))
         const hide = readPref('sf.calendar.hideCancelled', ['0', '1'] as const)
         if (hide) setHideCancelled(hide === '1')
         setSettingsLoaded(true)
@@ -371,6 +385,7 @@ export default function CalendarPage() {
       const conflicts = await findConflicts(supabase, {
         staffId: next.staff_id, date: next.appointment_date, time: next.appointment_time.slice(0, 5),
         durationMin: d.mode === 'resize' ? d.dur : apptDuration(next), excludeId: a.id,
+        serviceIds: apptServices(next).map((x) => x.id),
       })
       if (conflicts.length && !window.confirm(conflictMessage(staffName(next.staff_id), conflicts))) { setDrag(null); return }
     }
@@ -418,15 +433,21 @@ export default function CalendarPage() {
   }
 
   // ── detail actions ──
-  async function setStatus(status: 'confirmed' | 'cancelled' | 'no_show' | 'pending') {
+  async function setStatus(status: AppointmentStatus) {
     if (!selected) return
+    const was = selected.status
     setBusy(true)
-    const { error } = await createClient().from('appointments').update({ status }).eq('id', selected.id)
+    const { error } = await createClient().from('appointments').update(statusPatch(status)).eq('id', selected.id)
     setBusy(false)
     if (error) { toast.error(error.message); return }
     setAppts((list) => list.map((x) => (x.id === selected.id ? { ...x, status } : x)))
-    toast.success(status === 'confirmed' ? 'Confirmed' : status === 'cancelled' ? 'Cancelled' : status === 'no_show' ? 'Marked as no-show' : 'Restored')
-    if (status === 'confirmed') {
+    toast.success(status === 'confirmed' ? (was === 'pending' ? 'Confirmed' : 'Back to confirmed') : status === 'cancelled' ? 'Cancelled' : status === 'no_show' ? 'Marked as no-show'
+      : status === 'arrived' ? 'Checked in — waiting' : status === 'in_service' ? 'Service started' : 'Restored')
+    if (status === 'cancelled' || status === 'no_show') {
+      const n = (waitlist ?? []).filter((e) => covers(e, selected.appointment_date)).length
+      if (n) toast.message(`${n} ${n === 1 ? 'person is' : 'people are'} on the waitlist for this day`, { action: { label: 'See waitlist', onClick: () => setWaitlistOpen(true) } })
+    }
+    if (status === 'confirmed' && was === 'pending') {
       fetch('/api/appointments/confirmed', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: selected.id }) })
         .then((r) => r.json()).then((r) => { if (r?.emailed) toast.message('Confirmation emailed to the client') }).catch(() => {})
     }
@@ -456,10 +477,10 @@ export default function CalendarPage() {
     const { error } = await supabase.from('appointments').delete().eq('id', selected.id)
     setBusy(false)
     if (error) { toast.error(error.message); return }
-    void supabase.from('audit_log').insert({
+    supabase.from('audit_log').insert({
       user_id: ownerId, actor_role: role, action: 'delete_appointment', entity_type: 'appointment', entity_id: selected.id,
       details: { client: selected.client_name, source: 'calendar' },
-    })
+    }).then(() => {})
     setAppts((list) => list.filter((x) => x.id !== selected.id))
     toast.success('Appointment deleted')
     setSelected(null)
@@ -482,6 +503,8 @@ export default function CalendarPage() {
       const s = toMin(a.appointment_time)
       return { start: s, end: s + apptDuration(a) }
     }
+    // processing gaps and buffers (relative to the start); custom length / drag-resize changes the end
+    const segsOf = (a: CalAppt, sp: { start: number; end: number }) => timingSegments(apptServices(a), sp.end - sp.start)
     const active = all.filter((a) => a.status !== 'cancelled' && a.status !== 'no_show')
     const spans = all.map((a) => ({ id: a.id, ...span(a) }))
     const lanes = layoutLanes(spans)
@@ -494,7 +517,7 @@ export default function CalendarPage() {
       const offs = visibleBlocks
         .filter((b) => b.block_date === col.date && (b.staff_id === null || b.staff_id === sid))
         .map((b) => ({ start: toMin(b.starts), end: toMin(b.ends) }))
-      overlappingIds(list.map((a) => ({ id: a.id, ...span(a) })), offs).forEach((id) => conflictIds.add(id))
+      overlappingIds(list.map((a) => { const sp = span(a); return { id: a.id, ...sp, busy: segsOf(a, sp).filter((x) => x.kind !== 'processing').map((x) => ({ start: sp.start + x.start, end: sp.start + x.end })) } }), offs).forEach((id) => conflictIds.add(id))
     }
 
     return (
@@ -557,9 +580,16 @@ export default function CalendarPage() {
           const names = serviceNames(a)
           const conflict = conflictIds.has(a.id)
           const timeLabel = `${formatTime(toTime(sp.start), timeFormat)} – ${formatTime(toTime(sp.end), timeFormat)}`
+          const timing = faded ? [] : segsOf(a, sp).filter((x) => x.kind !== 'work')
+          const left = `calc(${(ln.lane / ln.lanes) * 100}% + 3px)`, width = `calc(${100 / ln.lanes}% - 6px)`
           return (
+            <div key={a.id} className="contents">
+            {/* buffers: outlined, nothing else can be booked */}
+            {timing.filter((x) => x.kind === 'buffer').map((x, i) => (
+              <div key={`b${i}`} aria-hidden className="pointer-events-none absolute z-[2] rounded-[6px] border border-dashed"
+                style={{ top: y(sp.start + x.start) + 1, height: Math.max(2, (x.end - x.start) * PX_PER_MIN - 2), left, width, borderColor: pal.sub, opacity: 0.55 }} />
+            ))}
             <div
-              key={a.id}
               role="button"
               tabIndex={0}
               data-appt={a.id}
@@ -575,8 +605,7 @@ export default function CalendarPage() {
                 ${mayEdit && !locked && col.droppable ? 'cursor-grab active:cursor-grabbing' : 'cursor-pointer'}`}
               style={{
                 top: y(sp.start) + 1, height: h,
-                left: `calc(${(ln.lane / ln.lanes) * 100}% + 3px)`,
-                width: `calc(${100 / ln.lanes}% - 6px)`,
+                left, width,
                 background: faded ? `repeating-linear-gradient(135deg, ${pal.bg} 0 6px, #ffffff 6px 12px)` : pal.bg,
                 color: pal.text,
               }}
@@ -600,6 +629,18 @@ export default function CalendarPage() {
                 <div className="mt-0.5 truncate text-[10.5px] leading-tight" style={{ color: pal.sub }}>{staffName(a.staff_id)}</div>
               )}
               {a.status === 'pending' && <span className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-amber-500" aria-label="Unconfirmed" />}
+              {(a.status === 'arrived' || a.status === 'in_service') && (
+                <span className={`absolute top-1 right-1 rounded-full px-1.5 text-[9px] font-semibold uppercase leading-[14px] tracking-[0.04em] text-white ${a.status === 'arrived' ? 'bg-violet-600' : 'bg-pink-600'}`}>
+                  {a.status === 'arrived' ? 'Waiting' : 'In service'}
+                </span>
+              )}
+              {/* processing: the stylist is free — drawn see-through */}
+              {timing.filter((x) => x.kind === 'processing').map((x, i) => (
+                <div key={`p${i}`} aria-hidden className="pointer-events-none absolute inset-x-0 flex items-start justify-end px-1.5"
+                  style={{ top: x.start * PX_PER_MIN, height: (x.end - x.start) * PX_PER_MIN, background: 'repeating-linear-gradient(135deg, rgba(255,255,255,.62) 0 5px, rgba(255,255,255,.4) 5px 10px)' }}>
+                  {(x.end - x.start) * PX_PER_MIN > 18 && <span className="mt-0.5 text-[9.5px] font-semibold uppercase tracking-[0.06em]" style={{ color: pal.sub }}>Processing</span>}
+                </div>
+              ))}
               {mayEdit && !locked && !faded && (
                 <div
                   onPointerDown={(e) => onApptPointerDown(e, a, col, 'resize')}
@@ -609,6 +650,7 @@ export default function CalendarPage() {
                   <div className="mx-auto mt-0.5 h-1 w-6 rounded-full bg-current opacity-30" />
                 </div>
               )}
+            </div>
             </div>
           )
         })}
@@ -767,6 +809,14 @@ export default function CalendarPage() {
         </span>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <Button variant="ghost" size="icon-sm" onClick={() => void loadData()} aria-label="Refresh"><RefreshCw /></Button>
+          {waitlist && (
+            <Button variant="outline" size="sm" onClick={() => setWaitlistOpen(true)} className="gap-1.5" aria-label="Waitlist">
+              <ListOrdered className="size-3.5" /><span className="hidden sm:inline">Waitlist</span>
+              {waitlist.filter((e) => covers(e, view === 'day' ? date : now.date)).length > 0 && (
+                <span className="rounded-full bg-primary px-1.5 text-[10.5px] font-semibold leading-4 text-white">{waitlist.filter((e) => covers(e, view === 'day' ? date : now.date)).length}</span>
+              )}
+            </Button>
+          )}
           {isOwner && (
             <Button variant="outline" size="sm" onClick={() => setHoursOpen(true)} className="gap-1.5" aria-label="Working hours"><Clock3 className="size-3.5" /><span className="hidden sm:inline">Working hours</span></Button>
           )}
@@ -841,6 +891,10 @@ export default function CalendarPage() {
           onClose={() => setHoursOpen(false)}
           onSaved={() => { setHoursOpen(false); void loadData(true) }}
         />
+      )}
+      {waitlist && (
+        <WaitlistPanel open={waitlistOpen} onOpenChange={setWaitlistOpen} ownerId={ownerId} date={view === 'day' ? date : now.date}
+          entries={waitlist} reload={reloadWaitlist} services={svcList} staff={staff.filter((x) => x.is_active !== false)} canEdit={mayEdit || mayCreate} />
       )}
     </div>
   )

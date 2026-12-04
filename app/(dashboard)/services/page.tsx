@@ -14,11 +14,14 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Scissors, Plus, Pencil, Trash2, Loader2, Clock, Banknote, Tag, Gift, ListChecks, Layers } from 'lucide-react'
+import { Scissors, Plus, Pencil, Trash2, Loader2, Clock, Banknote, Tag, Gift, ListChecks, Layers, FolderTree, Hourglass } from 'lucide-react'
 import { LevelPricingPanel } from '@/components/services/LevelPricingPanel'
 import { ServiceOptionsDialog } from '@/components/services/ServiceOptionsDialog'
+import { CategoriesDialog, type Category } from '@/components/services/CategoriesDialog'
 
-const emptyServiceForm = { name: '', duration: '', price: '' }
+const emptyServiceForm = { name: '', duration: '', price: '', category_id: '', description: '', processing: '', finishing: '', buffer_before: '', buffer_after: '' }
+type ServiceRow = Service & { category_id?: string | null; description?: string | null; processing_minutes?: number; finishing_minutes?: number; buffer_before?: number; buffer_after?: number }
+const minutes = (v: string) => (v.trim() === '' ? 0 : Math.round(Number(v)))
 const emptyDealForm = { name: '', description: '', price: '', validity_days: '', service_ids: [] as string[] }
 
 export default function ServicesPage() {
@@ -26,7 +29,10 @@ export default function ServicesPage() {
   const router = useRouter()
   const { formatAmount, currency } = useCurrency()
 
-  const [services, setServices] = useState<Service[]>([])
+  const [services, setServices] = useState<ServiceRow[]>([])
+  const [categories, setCategories] = useState<Category[]>([])
+  const [catsOpen, setCatsOpen] = useState(false)
+  const [hasTiming, setHasTiming] = useState(true)
   const [deals, setDeals] = useState<(Deal & { deal_services?: { services: Service }[] })[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -60,6 +66,9 @@ export default function ServicesPage() {
       supabase.from('deals').select('*, deal_services(services(*))').eq('user_id', ownerId).order('name'),
     ])
     setServices(svcRes.data ?? [])
+    setHasTiming(!svcRes.data?.length || 'processing_minutes' in (svcRes.data[0] as object))
+    const cats = await supabase.from('service_categories').select('id, name, sort').eq('owner_id', ownerId).order('sort').order('name')
+    setCategories(cats.error ? [] : (cats.data as Category[]))
     const oq = await supabase.from('service_questions').select('service_id').eq('owner_id', ownerId)
     const counts: Record<string, number> = {}
     for (const q of (oq.error ? [] : oq.data ?? []) as { service_id: string }[]) counts[q.service_id] = (counts[q.service_id] ?? 0) + 1
@@ -78,7 +87,13 @@ export default function ServicesPage() {
 
   function openEditService(service: Service) {
     setEditingServiceId(service.id)
-    setServiceForm({ name: service.name, duration: String(service.duration), price: String(service.price) })
+    const sv = service as ServiceRow
+    setServiceForm({
+      name: sv.name, duration: String(sv.duration), price: String(sv.price),
+      category_id: sv.category_id ?? '', description: sv.description ?? '',
+      processing: sv.processing_minutes ? String(sv.processing_minutes) : '', finishing: sv.finishing_minutes ? String(sv.finishing_minutes) : '',
+      buffer_before: sv.buffer_before ? String(sv.buffer_before) : '', buffer_after: sv.buffer_after ? String(sv.buffer_after) : '',
+    })
     setServiceDialogOpen(true)
   }
 
@@ -88,14 +103,24 @@ export default function ServicesPage() {
       toast.error('Please fill all fields')
       return
     }
+    const duration = parseInt(serviceForm.duration)
+    const t = { p: minutes(serviceForm.processing), f: minutes(serviceForm.finishing), bb: minutes(serviceForm.buffer_before), ba: minutes(serviceForm.buffer_after) }
+    if ([t.p, t.f, t.bb, t.ba].some((x) => !Number.isFinite(x) || x < 0) || t.bb > 120 || t.ba > 120) { toast.error('Check the timing minutes (buffers up to 120)'); return }
+    if (t.p > 0 && t.p + t.f > duration - 5) { toast.error(`Processing + finishing must leave at least 5 minutes of work in a ${duration}-minute service`); return }
     setSaving(true)
     const supabase = createClient()
 
     const payload = {
       name: serviceForm.name.trim(),
-      duration: parseInt(serviceForm.duration),
+      duration,
       price: parseFloat(serviceForm.price),
       user_id: ownerId,
+      // the 4 Dec update adds these columns; older databases save without them
+      ...(hasTiming ? {
+        category_id: serviceForm.category_id || null,
+        description: serviceForm.description.trim() || null,
+        processing_minutes: t.p, finishing_minutes: t.p > 0 ? t.f : 0, buffer_before: t.bb, buffer_after: t.ba,
+      } : {}),
     }
 
     if (editingServiceId) {
@@ -233,6 +258,11 @@ export default function ServicesPage() {
         {/* ── SERVICES TAB ── */}
         <TabsContent value="services">
           <div className="flex justify-end items-center gap-2 mb-4">
+            {hasTiming && (
+              <Button variant="outline" onClick={() => setCatsOpen(true)} className="gap-2">
+                <FolderTree className="w-4 h-4" /> <span className="hidden sm:inline">Categories</span>
+              </Button>
+            )}
             <Button onClick={openCreateService} className="bg-primary hover:bg-primary/90 gap-2">
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">Add Service</span>
@@ -256,8 +286,15 @@ export default function ServicesPage() {
               </Button>
             </div>
           ) : (
+            <div className="space-y-6">
+            {[...categories.map((c) => ({ id: c.id, name: c.name })), { id: '', name: categories.length ? 'Other services' : '' }]
+              .map((g) => ({ g, list: services.filter((sv) => (sv.category_id ?? '') === g.id || (g.id === '' && sv.category_id && !categories.some((c) => c.id === sv.category_id))) }))
+              .filter((x) => x.list.length > 0)
+              .map(({ g, list }) => (
+            <section key={g.id || 'none'}>
+              {g.name && <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-gray-500">{g.name} <span className="font-normal text-gray-400">· {list.length}</span></h3>}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {services.map((service) => (
+              {list.map((service) => (
                 <Card key={service.id} className="border-gray-100 hover:shadow-md transition-shadow group">
                   <CardHeader className="pb-2">
                     <div className="flex items-start justify-between">
@@ -286,6 +323,13 @@ export default function ServicesPage() {
                       <Clock className="w-3.5 h-3.5 text-gray-400" />
                       {service.duration} minutes
                     </div>
+                    {((service.processing_minutes ?? 0) > 0 || (service.buffer_before ?? 0) > 0 || (service.buffer_after ?? 0) > 0) && (
+                      <div className="flex items-center gap-1.5 text-xs text-gray-500">
+                        <Hourglass className="w-3.5 h-3.5 text-gray-400" />
+                        {[(service.processing_minutes ?? 0) > 0 && `${service.processing_minutes} min processing`,
+                          ((service.buffer_before ?? 0) + (service.buffer_after ?? 0)) > 0 && `${(service.buffer_before ?? 0) + (service.buffer_after ?? 0)} min buffer`].filter(Boolean).join(' · ')}
+                      </div>
+                    )}
                     <button type="button" onClick={() => setOptionsFor(service)}
                       className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
                       <ListChecks className="w-3.5 h-3.5" />
@@ -293,6 +337,9 @@ export default function ServicesPage() {
                     </button>
                   </CardContent>
                 </Card>
+              ))}
+            </div>
+            </section>
               ))}
             </div>
           )}
@@ -384,6 +431,8 @@ export default function ServicesPage() {
         </TabsContent>
       </Tabs>
 
+      <CategoriesDialog open={catsOpen} onOpenChange={setCatsOpen} ownerId={ownerId} categories={categories} onChanged={loadAll} />
+
       <ServiceOptionsDialog open={!!optionsFor} onOpenChange={(o) => { if (!o) setOptionsFor(null) }} ownerId={ownerId}
         service={optionsFor} currency={currency}
         onSaved={(n) => optionsFor && setOptionCounts((c) => ({ ...c, [optionsFor.id]: n }))} />
@@ -408,10 +457,48 @@ export default function ServicesPage() {
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="price">Price ({currency})</Label>
-                <Input id="price" type="number" min="0" step="50" placeholder="1500" value={serviceForm.price}
+                <Input id="price" type="number" min="0" step="any" placeholder="0" value={serviceForm.price}
                   onChange={(e) => setServiceForm({ ...serviceForm, price: e.target.value })} required className="h-9" />
               </div>
             </div>
+            {hasTiming && (
+              <>
+                <div className="space-y-1.5">
+                  <Label htmlFor="svc-cat">Category</Label>
+                  <select id="svc-cat" value={serviceForm.category_id} onChange={(e) => setServiceForm({ ...serviceForm, category_id: e.target.value })}
+                    className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm">
+                    <option value="">No category</option>
+                    {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                  {categories.length === 0 && <button type="button" onClick={() => setCatsOpen(true)} className="text-xs text-primary hover:underline">Add categories</button>}
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="svc-desc">Description <span className="font-normal text-gray-400">(shown when booking online)</span></Label>
+                  <textarea id="svc-desc" rows={2} maxLength={1000} value={serviceForm.description} placeholder="What's included, who it's for…"
+                    onChange={(e) => setServiceForm({ ...serviceForm, description: e.target.value })}
+                    className="w-full rounded-md border border-input bg-transparent px-3 py-2 text-sm" />
+                </div>
+                <details className="rounded-lg border border-gray-100 px-3 py-2" open={!!(serviceForm.processing || serviceForm.buffer_before || serviceForm.buffer_after)}>
+                  <summary className="cursor-pointer text-sm font-medium text-gray-800">Processing &amp; buffer time</summary>
+                  <p className="mt-1 text-xs text-gray-500">Processing: the stylist is free to take another client (e.g. while colour develops). Buffer: time blocked before or after for set-up and cleaning.</p>
+                  <div className="mt-2 grid grid-cols-2 gap-2">
+                    {([['processing', 'Processing (min)'], ['finishing', 'Finishing after (min)'], ['buffer_before', 'Buffer before'], ['buffer_after', 'Buffer after']] as const).map(([k, l]) => (
+                      <div key={k} className="space-y-1">
+                        <Label className="text-xs" htmlFor={`svc-${k}`}>{l}</Label>
+                        <Input id={`svc-${k}`} type="number" min="0" max={k.startsWith('buffer') ? 120 : 600} step="5" placeholder="0" value={serviceForm[k]}
+                          disabled={k === 'finishing' && !serviceForm.processing}
+                          onChange={(e) => setServiceForm({ ...serviceForm, [k]: e.target.value })} className="h-9" />
+                      </div>
+                    ))}
+                  </div>
+                  {minutes(serviceForm.processing) > 0 && Number(serviceForm.duration) > 0 && (
+                    <p className="mt-2 text-xs text-gray-600">
+                      Stylist busy for the first {Math.max(0, Number(serviceForm.duration) - minutes(serviceForm.processing) - minutes(serviceForm.finishing))} min, free for {minutes(serviceForm.processing)} min{minutes(serviceForm.finishing) ? `, then busy for the last ${minutes(serviceForm.finishing)} min` : ''}.
+                    </p>
+                  )}
+                </details>
+              </>
+            )}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setServiceDialogOpen(false)} size="sm">Cancel</Button>
               <Button type="submit" className="bg-primary hover:bg-primary/90" size="sm" disabled={saving}>

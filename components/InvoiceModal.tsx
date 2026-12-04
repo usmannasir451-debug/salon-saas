@@ -31,6 +31,10 @@ export interface InvoiceData {
   /** Tax already calculated at checkout. When set, `total` already includes it. */
   taxAmount?: number
   total: number
+  /** tip on top of the total (not part of the sale) */
+  tipAmount?: number
+  /** part of the bill paid with a gift card */
+  giftCardAmount?: number
   paymentMethod?: string
   currency?: string
 }
@@ -125,6 +129,24 @@ function InvoicePrintArea({ data }: { data: InvoiceData }) {
           <span>Total</span>
           <span className="text-primary">{formatMoney(grand, currency)}</span>
         </div>
+        {(data.tipAmount ?? 0) > 0 && (
+          <div className="flex justify-between text-gray-600">
+            <span>Tip</span>
+            <span>{formatMoney(data.tipAmount!, currency)}</span>
+          </div>
+        )}
+        {(data.giftCardAmount ?? 0) > 0 && (
+          <div className="flex justify-between text-gray-600">
+            <span>Paid by gift card</span>
+            <span>-{formatMoney(data.giftCardAmount!, currency)}</span>
+          </div>
+        )}
+        {((data.tipAmount ?? 0) > 0 || (data.giftCardAmount ?? 0) > 0) && (
+          <div className="flex justify-between font-semibold">
+            <span>Amount paid</span>
+            <span>{formatMoney(grand + (data.tipAmount ?? 0) - (data.giftCardAmount ?? 0), currency)}</span>
+          </div>
+        )}
         {data.paymentMethod && (
           <div className="flex justify-between text-xs text-gray-500 pt-1">
             <span>Payment Method</span>
@@ -284,6 +306,21 @@ export default function InvoiceModal({ open, onClose, data }: InvoiceModalProps)
     doc.text('Total', 15, y)
     doc.text(formatMoney(grand, currency), 133, y, { align: 'right' })
     y += 8
+
+    const extra: [string, string][] = []
+    if ((data.tipAmount ?? 0) > 0) extra.push(['Tip', formatMoney(data.tipAmount!, currency)])
+    if ((data.giftCardAmount ?? 0) > 0) extra.push(['Paid by gift card', `-${formatMoney(data.giftCardAmount!, currency)}`])
+    if (extra.length) {
+      extra.push(['Amount paid', formatMoney(grand + (data.tipAmount ?? 0) - (data.giftCardAmount ?? 0), currency)])
+      doc.setFont('helvetica', 'normal')
+      doc.setFontSize(10)
+      doc.setTextColor(80)
+      extra.forEach(([label, value]) => {
+        doc.text(label, 15, y)
+        doc.text(value, 133, y, { align: 'right' })
+        y += 7
+      })
+    }
 
     if (data.paymentMethod) {
       doc.setFont('helvetica', 'normal')

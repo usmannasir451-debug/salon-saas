@@ -8,7 +8,7 @@ export type Conflict = { id: string; client_name: string; appointment_time: stri
  */
 export async function findConflicts(
   supabase: SupabaseClient,
-  args: { staffId: string; date: string; time: string; durationMin: number; excludeId?: string | null },
+  args: { staffId: string; date: string; time: string; durationMin: number; excludeId?: string | null; serviceIds?: string[] },
 ): Promise<Conflict[]> {
   if (!args.staffId || !args.date || !args.time) return []
   const { data, error } = await supabase.rpc('appointment_conflicts', {
@@ -17,6 +17,8 @@ export async function findConflicts(
     p_time: args.time.length === 5 ? `${args.time}:00` : args.time,
     p_duration_min: Math.max(5, Math.round(args.durationMin || 30)),
     p_exclude: args.excludeId ?? null,
+    // with the services, processing gaps (stylist free) and buffers are taken into account
+    ...(args.serviceIds?.length ? { p_service_ids: args.serviceIds } : {}),
   })
   if (error) {
     console.warn('[findConflicts]', error.message)

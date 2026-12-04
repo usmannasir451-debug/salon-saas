@@ -41,6 +41,12 @@ async function run(request: Request) {
     const map = new Map(((logos ?? []) as { id: string; salon_logo_url: string | null }[]).map((p) => [p.id, p.salon_logo_url]))
     for (const r of rows) r.salon_logo_url = map.get(r.owner_id) ?? null
   }
+  // each appointment's private "manage my booking" link
+  if (rows.length) {
+    const { data: tokens } = await admin.from('appointments').select('id, manage_token').in('id', rows.map((r) => r.appointment_id))
+    const tmap = new Map(((tokens ?? []) as { id: string; manage_token: string | null }[]).map((t) => [t.id, t.manage_token]))
+    for (const r of rows) r.manage_token = tmap.get(r.appointment_id) ?? null
+  }
   let sent = 0
   const failed: string[] = []
 

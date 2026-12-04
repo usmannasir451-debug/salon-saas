@@ -33,6 +33,8 @@ export default function BookingSettingsPage() {
     reminders_enabled: true, reminder_hours_before: 24,
   })
   const [salonName, setSalonName] = useState('')
+  // 4 Dec update: online changes window + waitlist (null when the database doesn't have them yet)
+  const [extra, setExtra] = useState<{ booking_change_hours: number | null; booking_waitlist_enabled: boolean } | null>(null)
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([])
   const [scope, setScope] = useState<string>('default') // 'default' or branch id
   const [weeks, setWeeks] = useState<Record<string, Hour[]>>({ default: emptyWeek() })
@@ -66,6 +68,8 @@ export default function BookingSettingsPage() {
           reminder_hours_before: p.data.reminder_hours_before ?? 24,
         })
       }
+      const ex = await supabase.from('profiles').select('booking_change_hours, booking_waitlist_enabled').eq('id', ownerId).single()
+      if (!ex.error && ex.data) setExtra({ booking_change_hours: ex.data.booking_change_hours ?? null, booking_waitlist_enabled: ex.data.booking_waitlist_enabled ?? true })
       setBranches(b.data ?? [])
       const w: Record<string, Hour[]> = { default: emptyWeek().map((d) => ({ ...d, open: false })) }
       const own: Record<string, boolean> = {}
@@ -102,7 +106,7 @@ export default function BookingSettingsPage() {
     if (s.booking_enabled && !staff.some((x) => x.online_bookable)) { toast.error('Turn on at least one team member for online booking'); return }
 
     setSaving(true)
-    const { error } = await supabase.from('profiles').update({ ...s, booking_note: s.booking_note.trim() || null }).eq('id', ownerId)
+    const { error } = await supabase.from('profiles').update({ ...s, ...(extra ?? {}), booking_note: s.booking_note.trim() || null }).eq('id', ownerId)
     if (error) {
       setSaving(false)
       toast.error(error.message.includes('booking_slug_key') ? 'That link is already taken — try another.' : error.message)
@@ -194,7 +198,20 @@ export default function BookingSettingsPage() {
             <span><span className="font-medium text-gray-800">Confirm bookings automatically</span><span className="block text-gray-500">Off: bookings arrive as “pending” and you confirm them in Appointments.</span></span></label>
           <label className="flex items-start gap-2.5"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--primary)]" checked={s.booking_require_email} onChange={(e) => setS({ ...s, booking_require_email: e.target.checked })} />
             <span><span className="font-medium text-gray-800">Require an email address</span><span className="block text-gray-500">Clients always get an email confirmation when they give one.</span></span></label>
+          {extra && (
+            <label className="flex items-start gap-2.5"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--primary)]" checked={extra.booking_waitlist_enabled} onChange={(e) => setExtra({ ...extra, booking_waitlist_enabled: e.target.checked })} />
+              <span><span className="font-medium text-gray-800">Let clients join a waitlist</span><span className="block text-gray-500">When no time suits them, clients can leave their details. You’ll see them on the calendar’s waitlist.</span></span></label>
+          )}
         </div>
+        {extra && (
+          <label className="mt-4 flex flex-wrap items-center gap-2 text-sm text-gray-700">Clients can cancel or move their booking online
+            <select aria-label="Online changes" className={inp} value={extra.booking_change_hours ?? -1}
+              onChange={(e) => setExtra({ ...extra, booking_change_hours: Number(e.target.value) < 0 ? null : Number(e.target.value) })}>
+              {[[2, 'up to 2 hours before'], [12, 'up to 12 hours before'], [24, 'up to 24 hours before'], [48, 'up to 48 hours before'], [72, 'up to 3 days before'], [-1, 'never — they must call']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+            <span className="basis-full text-xs text-gray-500">Every confirmation and reminder email has a “Confirm, change or cancel” button. You’re notified of any change.</span>
+          </label>
+        )}
         <label className="mt-4 block text-sm"><span className="mb-1.5 block font-medium text-gray-700">Message on your booking page <span className="font-normal text-gray-400">(optional)</span></span>
           <textarea rows={2} maxLength={500} value={s.booking_note} onChange={(e) => setS({ ...s, booking_note: e.target.value })} placeholder="e.g. Please arrive 5 minutes early. Cancellations need 24 hours’ notice."
             className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-primary focus:ring-3 focus:ring-primary/15" /></label>

@@ -390,6 +390,44 @@ async function main() {
     await t('passing sender checks are fine', () => assert.equal(S.spamReason({ subject: 'hi', text: 'hello', knownSender: false, headers: { 'authentication-results': 'spf=pass; dkim=pass; dmarc=pass' } }), null))
   }
 
+  console.log('calendar: processing & buffer time')
+  {
+    const C = await import('../lib/calendar')
+    const colour = { duration: 150, processing_minutes: 60, finishing_minutes: 30 }
+    await t('colour: busy 0–60, free 60–120 (processing), busy 120–150', () =>
+      assert.deepEqual(C.timingSegments([colour]).map((x) => [x.start, x.end, x.kind]), [[0, 60, 'work'], [60, 120, 'processing'], [120, 150, 'work']]))
+    await t('processing that leaves under 5 min of work is ignored', () => assert.equal(C.timingSegments([{ duration: 30, processing_minutes: 28 }]).length, 1))
+    await t('buffers: before the first service and after the last', () =>
+      assert.deepEqual(C.busySegments(600, [{ duration: 30, buffer_before: 10 }, { duration: 45, buffer_after: 15 }]), [{ start: 600, end: 630 }, { start: 630, end: 675 }, { start: 590, end: 600 }, { start: 675, end: 690 }]))
+    await t('custom length: extra time busy at the end, buffer after moves', () =>
+      assert.deepEqual(C.timingSegments([{ duration: 60, buffer_after: 10 }], 90).map((x) => [x.start, x.end]), [[0, 60], [60, 90], [90, 100]]))
+    await t('a booking inside another\'s processing gap is not a conflict', () => {
+      const a = { id: 'a', start: 600, end: 750, busy: C.busySegments(600, [colour]) }
+      const b = { id: 'b', start: 660, end: 705, busy: C.busySegments(660, [{ duration: 45 }]) }
+      assert.equal(C.overlappingIds([a, b]).size, 0)
+      const late = { id: 'c', start: 690, end: 735, busy: C.busySegments(690, [{ duration: 45 }]) }
+      assert.deepEqual([...C.overlappingIds([a, late])].sort(), ['a', 'c'])
+    })
+    await t('buffer overlapping time off counts as a conflict', () => {
+      const a = { id: 'a', start: 600, end: 660, busy: C.busySegments(600, [{ duration: 60, buffer_after: 15 }]) }
+      assert.ok(C.overlappingIds([a], [{ start: 665, end: 700 }]).has('a'))
+    })
+  }
+
+  console.log('appointment statuses')
+  {
+    const S = await import('../lib/appointment-status')
+    await t('front desk flow: pending → confirmed → arrived → in service → checkout', () => {
+      assert.equal(S.nextStep('pending'), 'confirmed'); assert.equal(S.nextStep('confirmed'), 'arrived')
+      assert.equal(S.nextStep('arrived'), 'in_service'); assert.equal(S.nextStep('in_service'), 'checkout'); assert.equal(S.nextStep('completed'), null)
+    })
+    await t('arrival time saved; going back to confirmed clears it', () => {
+      assert.ok(typeof S.statusPatch('arrived').arrived_at === 'string')
+      assert.deepEqual(S.statusPatch('confirmed'), { status: 'confirmed', arrived_at: null, started_at: null })
+      assert.deepEqual(S.statusPatch('cancelled'), { status: 'cancelled' })
+    })
+  }
+
   console.log(`\n${passed} passed`)
 }
 main().catch((e) => { console.error(e); process.exit(1) })

@@ -21,10 +21,17 @@ export type AppointmentEmailData = {
   booking_slug?: string | null
   /** salon logo for the email header (falls back to the salon name) */
   salon_logo_url?: string | null
+  /** the appointment's private link: the client confirms, moves or cancels there */
+  manage_token?: string | null
 }
 
 function when(d: AppointmentEmailData) {
   return `${formatDateLong(d.appointment_date, d.locale ?? 'en-US')} at ${formatTime(d.appointment_time.slice(0, 5), (d.time_format as '12h' | '24h') ?? '12h')}`
+}
+
+/** "Confirm, change or cancel" button for client emails. */
+export function manageButton(token: string) {
+  return `<p style="margin:18px 0 0"><a href="${siteUrl()}/my-booking/${encodeURIComponent(token)}" style="display:inline-block;background:#1f1d4f;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 18px;border-radius:10px">Confirm, change or cancel</a></p>`
 }
 
 function body(d: AppointmentEmailData, intro: string) {
@@ -40,7 +47,8 @@ function body(d: AppointmentEmailData, intro: string) {
       ['Where', [d.branch_name, where].filter(Boolean).join(' · ') || null],
       ['Phone', d.salon_phone],
     ])}
-    <p style="font-size:13px;color:#6c6b86;margin-top:18px">Need to change or cancel? Reply to this email${d.salon_phone ? ` or call ${escapeHtml(d.salon_phone)}` : ''}.</p>
+    ${d.manage_token ? manageButton(d.manage_token) : ''}
+    <p style="font-size:13px;color:#6c6b86;margin-top:18px">${d.manage_token ? 'Or reply' : 'Need to change or cancel? Reply'} to this email${d.salon_phone ? ` or call ${escapeHtml(d.salon_phone)}` : ''}.</p>
     ${d.booking_slug ? `<p style="font-size:13px;margin-top:6px"><a href="${siteUrl()}/book/${encodeURIComponent(d.booking_slug)}" style="color:#3c3591">Book your next visit with ${escapeHtml(salon)} →</a></p>` : ''}`
 }
 

@@ -13,6 +13,7 @@ import { usePhonePrefix } from '@/hooks/usePhonePrefix'
 import { whatsappUrl as whatsappLinkFor } from '@/lib/clients'
 import { useCurrency } from '@/hooks/useCurrency'
 import { loadInsights } from '@/lib/insights-load'
+import { SetupChecklist } from '@/components/dashboard/SetupChecklist'
 import type { Insight } from '@/lib/insights'
 import { formatMoney } from '@/lib/region'
 import type { Branch } from '@/lib/types'
@@ -214,6 +215,8 @@ const STAFF_COLORS = ['bg-primary', 'bg-rose-400', 'bg-pink-400', 'bg-fuchsia-40
 const statusConfig: Record<string, { label: string; className: string }> = {
   pending:   { label: 'Pending',   className: 'bg-yellow-50 text-yellow-700 border-yellow-200' },
   confirmed: { label: 'Confirmed', className: 'bg-blue-50 text-blue-700 border-blue-200' },
+  arrived:   { label: 'Arrived',   className: 'bg-violet-50 text-violet-700 border-violet-200' },
+  in_service:{ label: 'In service', className: 'bg-pink-50 text-pink-700 border-pink-200' },
   completed: { label: 'Completed', className: 'bg-green-50 text-green-700 border-green-200' },
   cancelled: { label: 'Cancelled', className: 'bg-red-50 text-red-700 border-red-200' },
   no_show:   { label: 'No Show',   className: 'bg-gray-50 text-gray-600 border-gray-200' },
@@ -536,12 +539,12 @@ export default function DashboardPage() {
           .from('notifications').select('id', { count: 'exact', head: true })
           .eq('user_id', ownerId).eq('type', 'low_inventory').gte('created_at', todayStr + 'T00:00:00')
         if (!count) {
-          void supabase.from('notifications').insert({
+          supabase.from('notifications').insert({
             user_id: ownerId, type: 'low_inventory',
             title: 'Low Inventory Alert',
             message: `${low.length} item(s) running low: ${(low as LowStockItem[]).slice(0, 2).map(i => i.name).join(', ')}`,
             link: '/inventory',
-          })
+          }).then(() => {})
         }
       }
 
@@ -990,6 +993,8 @@ export default function DashboardPage() {
           </div>
         </div>
       </div>
+
+      {role === 'owner' && ownerId && <SetupChecklist ownerId={ownerId} onDataChanged={() => window.location.reload()} />}
 
       {/* ── Alerts ── */}
       {modOn('inventory') && lowStockItems.length > 0 && (

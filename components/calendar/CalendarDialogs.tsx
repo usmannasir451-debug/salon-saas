@@ -11,8 +11,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import {
-  Ban, CalendarClock, Check, Globe, Loader2, MapPin, MessageCircle, Pencil, Phone, Receipt, Trash2, User, UserX, XCircle,
+  Ban, CalendarClock, Check, Globe, Loader2, MapPin, MessageCircle, Pencil, Phone, Play, Receipt, Trash2, Undo2, User, UserCheck, UserX, XCircle,
 } from 'lucide-react'
+import type { AppointmentStatus } from '@/lib/types'
 import {
   STATUS_STYLE, WEEKDAYS,
   type BizHours, type BlockedTime, type CalAppt, type CalBranch, type CalStaff, type StaffHours,
@@ -33,7 +34,7 @@ export function ApptDetailDialog(props: {
   canDelete: boolean
   busy: boolean
   onClose: () => void
-  onStatus: (status: 'confirmed' | 'cancelled' | 'no_show' | 'pending') => void
+  onStatus: (status: AppointmentStatus) => void
   onCheckIn: () => void
   onDelete: () => void
 }) {
@@ -74,6 +75,10 @@ export function ApptDetailDialog(props: {
             {props.canEdit && !closed && (
               a.status === 'pending'
                 ? <Button size="sm" variant="outline" onClick={() => props.onStatus('confirmed')} disabled={props.busy} className="gap-1.5 rounded-full px-4"><Check className="size-3.5" /> Confirm</Button>
+                : a.status === 'confirmed'
+                ? <Button size="sm" variant="outline" onClick={() => props.onStatus('arrived')} disabled={props.busy} className="gap-1.5 rounded-full px-4"><UserCheck className="size-3.5" /> Arrived</Button>
+                : a.status === 'arrived'
+                ? <Button size="sm" variant="outline" onClick={() => props.onStatus('in_service')} disabled={props.busy} className="gap-1.5 rounded-full px-4"><Play className="size-3.5" /> Start service</Button>
                 : <Button size="sm" variant="outline" onClick={props.onCheckIn} disabled={props.busy} className="gap-1.5 rounded-full px-4 uppercase tracking-[0.06em] text-[11.5px]"><Receipt className="size-3.5" /> Checkout</Button>
             )}
           </div>
@@ -152,8 +157,11 @@ export function ApptDetailDialog(props: {
 
           {props.canEdit && (
             <div className="grid grid-cols-2 gap-2 px-5 pb-5">
-              {!closed && a.status === 'pending' && (
+              {!closed && a.status !== 'in_service' && (
                 <Button size="sm" variant="outline" onClick={props.onCheckIn} disabled={props.busy} className="gap-1.5"><Receipt className="size-4" /> Checkout</Button>
+              )}
+              {(a.status === 'arrived' || a.status === 'in_service') && (
+                <Button size="sm" variant="outline" onClick={() => props.onStatus('confirmed')} disabled={props.busy} className="gap-1.5"><Undo2 className="size-4" /> Not arrived</Button>
               )}
               {!closed && (
                 <Button size="sm" variant="outline" onClick={() => props.onStatus('no_show')} disabled={props.busy} className="gap-1.5"><UserX className="size-4" /> No-show</Button>

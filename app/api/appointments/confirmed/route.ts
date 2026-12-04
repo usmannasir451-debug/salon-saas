@@ -17,7 +17,7 @@ export async function POST(request: Request) {
 
   const { data: a } = await supabase
     .from('appointments')
-    .select('id, user_id, status, client_name, client_email, client_phone, appointment_date, appointment_time, staff(name), branches(name, address), services(name), appointment_services(services(name))')
+    .select('id, user_id, status, manage_token, client_name, client_email, client_phone, appointment_date, appointment_time, staff(name), branches(name, address), services(name), appointment_services(services(name))')
     .eq('id', id)
     .maybeSingle()
   if (!a) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -62,6 +62,7 @@ export async function POST(request: Request) {
     time_format: p?.time_format ?? null,
     booking_slug: p?.booking_enabled ? p?.booking_slug : null,
     salon_logo_url: p?.salon_logo_url ?? null,
+    manage_token: (a as { manage_token?: string | null }).manage_token ?? null,
   })
   return NextResponse.json(res.error ? { emailed: false, error: res.error } : { emailed: true })
 }

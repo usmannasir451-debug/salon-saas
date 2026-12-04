@@ -16,6 +16,7 @@ type Sales = {
   by_product: { id: string; name: string; qty: number; amount: number; cost: number }[]
   by_day: { d: string; services: number; products: number }[]
   by_method: { method: string; amount: number; n: number }[]
+  tips?: number; gift_card_redeemed?: number; gift_cards_sold?: number
 }
 type Txn = {
   id: string; created_at: string; client_name: string | null; total: number | null
@@ -78,7 +79,7 @@ export default function SalesReportPage() {
 
   function csv() {
     if (!data) return
-    const out: (string | number)[][] = [['Sales', `${range.from} to ${range.to}`], [], ['Services', data.services], ['Products', data.products], ['Memberships & packages', data.memberships], ['Total (excl. tax)', data.total], ['Discounts', data.discounts], ['Tax', data.tax], ['Refunded', data.refunded_amount], [], ['Service', 'Times sold', 'Amount']]
+    const out: (string | number)[][] = [['Sales', `${range.from} to ${range.to}`], [], ['Services', data.services], ['Products', data.products], ['Memberships & packages', data.memberships], ['Total (excl. tax)', data.total], ['Discounts', data.discounts], ['Tax', data.tax], ['Refunded', data.refunded_amount], ['Tips (not revenue)', data.tips ?? 0], ['Gift cards sold (not revenue)', data.gift_cards_sold ?? 0], [], ['Service', 'Times sold', 'Amount']]
     data.by_service.forEach((r) => out.push([r.name, r.qty, r.amount]))
     out.push([], ['Product', 'Units sold', 'Amount', 'Cost', 'Profit'])
     data.by_product.forEach((r) => out.push([r.name, r.qty, r.amount, r.cost, Number(r.amount) - Number(r.cost)]))
@@ -129,6 +130,9 @@ export default function SalesReportPage() {
               { l: 'Discounts & points redeemed', v: `−${formatAmount(Number(data.discounts))}` },
               { l: 'Tax collected', v: formatAmount(Number(data.tax)) },
               { l: `Refunded (${data.refunds})`, v: formatAmount(Number(data.refunded_amount)) },
+              ...(Number(data.tips) > 0 ? [{ l: 'Tips (paid to staff)', v: formatAmount(Number(data.tips)) }] : []),
+              ...(Number(data.gift_cards_sold) > 0 ? [{ l: 'Gift cards sold (not sales yet)', v: formatAmount(Number(data.gift_cards_sold)) }] : []),
+              ...(Number(data.gift_card_redeemed) > 0 ? [{ l: 'Paid with gift cards', v: formatAmount(Number(data.gift_card_redeemed)) }] : []),
             ].map((c) => (
               <div key={c.l} className="flex items-center justify-between rounded-xl bg-card px-4 py-3 text-sm ring-1 ring-[#e6e5ef] dark:ring-white/8">
                 <span className="text-gray-500">{c.l}</span><span className="font-semibold tabular-nums text-gray-900">{c.v}</span>
@@ -161,6 +165,7 @@ export default function SalesReportPage() {
             </div>
             <div className="rounded-2xl bg-card p-5 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
               <p className="text-sm font-semibold text-gray-900">Payment methods</p>
+              {Number(data.tips) > 0 && <p className="mt-0.5 text-[11.5px] text-gray-500">Money taken, including tips</p>}
               <div className="mt-3 space-y-2.5">
                 {data.by_method.length === 0 && <p className="text-sm text-gray-400">Nothing yet</p>}
                 {data.by_method.map((m) => (

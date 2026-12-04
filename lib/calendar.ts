@@ -38,7 +38,44 @@ export function apptDuration(a: DurationSource): number {
   return Math.max(5, a.services?.duration || 30)
 }
 
-export type Span = { id: string; start: number; end: number }
+export type Timing = { duration?: number | null; processing_minutes?: number | null; finishing_minutes?: number | null; buffer_before?: number | null; buffer_after?: number | null }
+export type Seg = { start: number; end: number; kind: 'work' | 'processing' | 'buffer' }
+
+/**
+ * When the stylist is busy, relative to the start — same rule as public.timing_segments:
+ * services one after another; a processing gap (stylist free) ends `finishing` minutes before each
+ * service's end; extra/fewer minutes from a custom length change the end; buffer before the first
+ * service and after the last. Processing gaps are returned too (kind 'processing') for drawing.
+ */
+export function timingSegments(services: Timing[], total?: number | null): Seg[] {
+  const out: Seg[] = []
+  let t = 0
+  services.forEach((sv) => {
+    const d = sv.duration || 30
+    const p = sv.processing_minutes ?? 0, f = sv.finishing_minutes ?? 0
+    if (p > 0 && p + f <= d - 5) {
+      out.push({ start: t, end: t + d - p - f, kind: 'work' })
+      out.push({ start: t + d - p - f, end: t + d - f, kind: 'processing' })
+      if (f > 0) out.push({ start: t + d - f, end: t + d, kind: 'work' })
+    } else out.push({ start: t, end: t + d, kind: 'work' })
+    t += d
+  })
+  if (!services.length) return out
+  const len = Math.max(5, total && total > 0 ? total : t)
+  if (len > t) out.push({ start: t, end: len, kind: 'work' })
+  const clipped = out.filter((x) => x.start < len).map((x) => ({ ...x, end: Math.min(x.end, len) }))
+  const bb = services[0].buffer_before ?? 0, ba = services[services.length - 1].buffer_after ?? 0
+  if (bb > 0) clipped.push({ start: -bb, end: 0, kind: 'buffer' })
+  if (ba > 0) clipped.push({ start: len, end: len + ba, kind: 'buffer' })
+  return clipped
+}
+
+/** Busy segments only (work + buffers), shifted to `start` — what conflicts are checked against. */
+export function busySegments(start: number, services: Timing[], total?: number | null): { start: number; end: number }[] {
+  return timingSegments(services, total).filter((x) => x.kind !== 'processing').map((x) => ({ start: start + x.start, end: start + x.end }))
+}
+
+export type Span = { id: string; start: number; end: number; busy?: { start: number; end: number }[] }
 export type Lane = { lane: number; lanes: number }
 
 /**
@@ -76,12 +113,15 @@ export function layoutLanes(items: Span[]): Map<string, Lane> {
 export function overlappingIds(items: Span[], blocks: { start: number; end: number }[] = []): Set<string> {
   const ids = new Set<string>()
   const sorted = [...items].sort((a, b) => a.start - b.start)
+  const segs = (x: Span) => x.busy ?? [{ start: x.start, end: x.end }]
+  const clash = (a: Span, b: Span) => segs(a).some((p) => segs(b).some((q) => overlaps(p.start, p.end, q.start, q.end)))
+  const reach = (x: Span) => Math.max(x.end, ...segs(x).map((p) => p.end))
   for (let i = 0; i < sorted.length; i++) {
-    for (let j = i + 1; j < sorted.length && sorted[j].start < sorted[i].end; j++) {
-      ids.add(sorted[i].id)
-      ids.add(sorted[j].id)
+    for (let j = i + 1; j < sorted.length; j++) {
+      if (Math.min(sorted[j].start, ...segs(sorted[j]).map((p) => p.start)) >= reach(sorted[i])) continue
+      if (clash(sorted[i], sorted[j])) { ids.add(sorted[i].id); ids.add(sorted[j].id) }
     }
-    if (blocks.some((b) => overlaps(sorted[i].start, sorted[i].end, b.start, b.end))) ids.add(sorted[i].id)
+    if (blocks.some((b) => segs(sorted[i]).some((p) => overlaps(p.start, p.end, b.start, b.end)))) ids.add(sorted[i].id)
   }
   return ids
 }

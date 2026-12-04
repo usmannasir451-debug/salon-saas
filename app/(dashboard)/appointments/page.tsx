@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { formatMoney } from '@/lib/region'
+import { statusPatch, STATUS_WORD } from '@/lib/appointment-status'
 import { EMPTY_PRICING, loadPricingSetup, unitPrice, type PricingSetup } from '@/lib/pricing'
 import { findConflicts, conflictMessage } from '@/lib/appointments'
 import { useUserContext } from '@/components/RoleContext'
@@ -75,6 +76,8 @@ type AppointmentRow = Appointment & {
 const statusConfig: Record<AppointmentStatus, { label: string; className: string }> = {
   pending: { label: 'Pending', className: 'bg-yellow-50 text-yellow-700 border-yellow-200' },
   confirmed: { label: 'Confirmed', className: 'bg-blue-50 text-blue-700 border-blue-200' },
+  arrived: { label: 'Arrived', className: 'bg-violet-50 text-violet-700 border-violet-200' },
+  in_service: { label: 'In service', className: 'bg-pink-50 text-pink-700 border-pink-200' },
   completed: { label: 'Completed', className: 'bg-green-50 text-green-700 border-green-200' },
   cancelled: { label: 'Cancelled', className: 'bg-red-50 text-red-700 border-red-200' },
   no_show: { label: 'No Show', className: 'bg-gray-50 text-gray-600 border-gray-200' },
@@ -274,6 +277,8 @@ export default function AppointmentsPage() {
 
   // Deep links from the calendar: /appointments?new=1&date=&time=&staff=&branch=  or  ?edit=<id>
   const deepLinkHandled = useRef(false)
+  // booking made from a waitlist entry: marked as booked once saved
+  const fromWaitlist = useRef<string | null>(null)
   useEffect(() => {
     if (loading || deepLinkHandled.current) return
     deepLinkHandled.current = true
@@ -301,7 +306,10 @@ export default function AppointmentsPage() {
         branch_id: branchParam && branches.some((b) => b.id === branchParam) ? branchParam : undefined,
         client_name: q.get('name')?.slice(0, 120) || undefined,
         client_phone: q.get('phone')?.slice(0, 40) || undefined,
+        service_ids: (q.get('services') ?? '').split(',').filter((id) => services.some((sv) => sv.id === id)).slice(0, 10),
       })
+      const wl = q.get('waitlist')
+      fromWaitlist.current = wl && /^[0-9a-f-]{36}$/i.test(wl) ? wl : null
     } else return
     router.replace(window.location.pathname, { scroll: false })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -379,6 +387,7 @@ export default function AppointmentsPage() {
       const durationMin = keptOverride || allServiceIds.reduce((sum, sid) => sum + (services.find((s) => s.id === sid)?.duration ?? 0), 0) || 30
       const conflicts = await findConflicts(supabase, {
         staffId: form.staff_id, date: form.appointment_date, time: form.appointment_time, durationMin, excludeId: editingId,
+        serviceIds: allServiceIds,
       })
       if (conflicts.length && !window.confirm(conflictMessage(staff.find((s) => s.id === form.staff_id)?.name, conflicts))) {
         setSaving(false)
@@ -431,6 +440,10 @@ export default function AppointmentsPage() {
       if (allServiceIds.length > 0 && newAppt) await insertLines(newAppt.id, allServiceIds)
 
       toast.success('Appointment booked')
+      if (fromWaitlist.current && newAppt) {
+        supabase.from('waitlist_entries').update({ status: 'booked', appointment_id: newAppt.id }).eq('id', fromWaitlist.current).then(() => {})
+        fromWaitlist.current = null
+      }
       void Promise.all([
         supabase.from('notifications').insert({
           user_id: ownerId,
@@ -463,14 +476,14 @@ export default function AppointmentsPage() {
     const { error } = await supabase.from('appointments').delete().eq('id', id)
     if (error) { toast.error(error.message) } else {
       toast.success('Appointment deleted')
-      void supabase.from('audit_log').insert({
+      supabase.from('audit_log').insert({
         user_id: ownerId,
         actor_role: role,
         action: 'delete_appointment',
         entity_type: 'appointment',
         entity_id: id,
         details: { client: apptToDelete?.client_name ?? null },
-      })
+      }).then(() => {})
     }
     await loadData()
     setDeleting(null)
@@ -478,9 +491,9 @@ export default function AppointmentsPage() {
 
   async function updateStatus(id: string, status: AppointmentStatus) {
     const supabase = createClient()
-    const { error } = await supabase.from('appointments').update({ status }).eq('id', id)
+    const { error } = await supabase.from('appointments').update(statusPatch(status)).eq('id', id)
     if (error) { toast.error(error.message); return }
-    toast.success(`Marked as ${status}`)
+    toast.success(`Marked as ${STATUS_WORD[status].toLowerCase()}`)
 
     // Let the client know (only sends when we have their email)
     if (status === 'confirmed') {
@@ -711,8 +724,20 @@ export default function AppointmentsPage() {
                           </button>
                         )}
 
-                        {/* Check In / Bill button for confirmed appointments */}
-                        {appt.status === 'confirmed' && canCreate(role) && (
+                        {/* Arrived → In service → Check In / Bill */}
+                        {appt.status === 'confirmed' && canEdit(role) && (
+                          <button onClick={() => updateStatus(appt.id, 'arrived')}
+                            className="text-[10px] px-2 py-1.5 rounded-md bg-violet-50 text-violet-700 hover:bg-violet-100 transition-colors font-semibold">
+                            Arrived
+                          </button>
+                        )}
+                        {appt.status === 'arrived' && canEdit(role) && (
+                          <button onClick={() => updateStatus(appt.id, 'in_service')}
+                            className="text-[10px] px-2 py-1.5 rounded-md bg-pink-50 text-pink-700 hover:bg-pink-100 transition-colors font-semibold">
+                            Start
+                          </button>
+                        )}
+                        {['confirmed', 'arrived', 'in_service'].includes(appt.status) && canCreate(role) && (
                           <button
                             onClick={() => handleCheckIn(appt)}
                             className="flex items-center gap-1 text-[10px] px-2 py-1.5 rounded-md bg-primary text-white hover:bg-primary/90 transition-colors font-semibold"
@@ -1027,6 +1052,8 @@ export default function AppointmentsPage() {
                   <SelectContent>
                     <SelectItem value="pending">Pending</SelectItem>
                     <SelectItem value="confirmed">Confirmed</SelectItem>
+                    <SelectItem value="arrived">Arrived</SelectItem>
+                    <SelectItem value="in_service">In service</SelectItem>
                     <SelectItem value="no_show">No Show</SelectItem>
                     <SelectItem value="cancelled">Cancelled</SelectItem>
                   </SelectContent>
