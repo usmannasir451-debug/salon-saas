@@ -165,7 +165,12 @@ export default function SalesReportPage() {
             </div>
             <div className="rounded-2xl bg-card p-5 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
               <p className="text-sm font-semibold text-gray-900">Payment methods</p>
-              {Number(data.tips) > 0 && <p className="mt-0.5 text-[11.5px] text-gray-500">Money taken, including tips</p>}
+              {(Number(data.tips) > 0 || Number(data.gift_cards_sold) > 0 || Number(data.gift_card_redeemed) > 0) && (
+                <p className="mt-0.5 text-[11.5px] text-gray-500">
+                  Money taken{[Number(data.tips) > 0 && 'tips', Number(data.gift_cards_sold) > 0 && 'gift cards sold'].filter(Boolean).length ? `, including ${[Number(data.tips) > 0 && 'tips', Number(data.gift_cards_sold) > 0 && 'gift cards sold'].filter(Boolean).join(' and ')}` : ''}.
+                  {Number(data.gift_card_redeemed) > 0 && ' “Gift card” is the part of sales paid with cards bought earlier.'}
+                </p>
+              )}
               <div className="mt-3 space-y-2.5">
                 {data.by_method.length === 0 && <p className="text-sm text-gray-400">Nothing yet</p>}
                 {data.by_method.map((m) => (

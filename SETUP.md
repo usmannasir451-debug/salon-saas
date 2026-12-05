@@ -200,3 +200,13 @@ Existing customers are not affected: current subscribers keep their price, and a
    - Settings → Online booking: **Waitlist** on/off and how close to the appointment clients can still cancel or move online (default 24 hours).
    - Client emails now carry a **Confirm, change or cancel** button.
    - New accounts see a **Get your salon ready** list on Home with **Try with sample data** (removable in one click; never touches real data).
+
+## 14. Gift cards in the checkout cart, gift card tax setting, receipts, favicon (6 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261206_gift_card_checkout.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run (after the 20261204 file). Existing gift cards and sales are not changed.
+2. **Deploy:** push to GitHub as usual.
+3. **Check:**
+   - Checkout → add a service, then **Add a gift card to this order** → one payment for both; the receipt shows the bill, the card and the amount paid.
+   - Settings → Tax Settings → **Tax on gift cards** (default: when the card is spent).
+   - Home → Total Revenue shows how much was paid with gift cards and how many gift cards were sold (never counted as revenue).
+4. **Google search icon:** Google refreshes the icon on its own schedule (days to a few weeks). To speed it up: Google Search Console → URL Inspection → enter `https://snip-force.com` → **Request indexing**.

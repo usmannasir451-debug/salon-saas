@@ -189,6 +189,13 @@ export default function HomePage() {
         description: 'Salon and spa software for appointments, point of sale, clients, staff and reporting.',
         publisher: { '@type': 'Organization', name: 'Mettle Technologies' },
       }) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        '@context': 'https://schema.org', '@type': 'Organization', name: 'SnipForce', url: 'https://snip-force.com',
+        logo: 'https://snip-force.com/icon-512.png',
+      }) }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        '@context': 'https://schema.org', '@type': 'WebSite', name: 'SnipForce', url: 'https://snip-force.com',
+      }) }} />
     </MarketingShell>
   )
 }

@@ -70,6 +70,7 @@ type WalkInRow = {
   payment_status?: string | null
   service_total?: number | null
   product_total?: number | null
+  gift_card_amount?: number | null
   staff?: { id: string; name: string } | null
 }
 
@@ -112,6 +113,8 @@ type PeriodData = {
   expenses: ExpenseRow[]
   membershipTx: MembershipTxRow[]
   loyaltyRedeemed: number
+  /** gift cards sold in the period (money owed to clients, never revenue) */
+  giftCards: { initial_amount: number; branch_id: string | null }[]
 }
 
 // ─── Date helpers ─────────────────────────────────────────────────────────────
@@ -343,7 +346,7 @@ export default function DashboardPage() {
           .lte('appointment_date', r.to),
         supabase
           .from('walk_ins')
-          .select('id, client_name, client_phone, staff_id, branch_id, total, created_at, payment_method, discount_amount, tax_amount, loyalty_redeemed, appointment_id, payment_status, service_total, product_total, staff(id, name)')
+          .select('id, client_name, client_phone, staff_id, branch_id, total, created_at, payment_method, discount_amount, tax_amount, loyalty_redeemed, appointment_id, payment_status, service_total, product_total, gift_card_amount, staff(id, name)')
           .eq('user_id', ownerId)
           .gte('created_at', r.from + 'T00:00:00')
           .lte('created_at', r.to + 'T23:59:59'),
@@ -386,6 +389,12 @@ export default function DashboardPage() {
         walkInServices = (wisData as unknown as WalkInServiceRow[]) ?? []
       }
 
+      // gift cards sold in the period; refunded ones drop out (older databases: no gift cards → nothing shown)
+      const gcRes = await supabase.from('gift_cards').select('initial_amount, branch_id, refunded_at')
+        .eq('owner_id', ownerId).gte('created_at', r.from + 'T00:00:00').lte('created_at', r.to + 'T23:59:59')
+      const giftCards = gcRes.error ? [] : ((gcRes.data ?? []) as { initial_amount: number; branch_id: string | null; refunded_at: string | null }[])
+        .filter((g) => !g.refunded_at).map((g) => ({ initial_amount: Number(g.initial_amount), branch_id: g.branch_id }))
+
       // points redeemed at checkout are already deducted from each sale; count them from the sales themselves
       void loyaltyRes
       const loyaltyRedeemed = walkIns.reduce((s, w) => s + Number(w.loyalty_redeemed ?? 0), 0)
@@ -398,6 +407,7 @@ export default function DashboardPage() {
         expenses: ((expenseRes.data as ExpenseRow[]) ?? []).filter(e => e.category !== 'inventory' && (e.approval_status ?? 'approved') === 'approved'),
         membershipTx: (memTxRes.data as MembershipTxRow[]) ?? [],
         loyaltyRedeemed,
+        giftCards,
       }
     },
     [ownerId, modOn],
@@ -644,8 +654,13 @@ export default function DashboardPage() {
     const completionRate = appts.length > 0 ? (completed.length / appts.length) * 100 : 0
     const discountRate = totalRevenue > 0 ? ((discounts + loyalty) / totalRevenue) * 100 : 0
     const revenuePerClient = uniqueClients > 0 ? totalRevenue / uniqueClients : 0
+    // how revenue was paid: part of it came from gift cards bought earlier (not new money today)
+    const giftPaid = walkIns.reduce((s, w) => s + Number(w.gift_card_amount ?? 0), 0)
+    const giftSold = bFilter(currentPeriod.giftCards ?? []).reduce((s, g) => s + g.initial_amount, 0)
 
     return {
+      giftPaid,
+      giftSold,
       apptCount: appts.length,
       walkInCount: walkIns.length,
       completedCount: completed.length,
@@ -1237,6 +1252,12 @@ export default function DashboardPage() {
                   <ChangeBadge pct={revPct} />
                 </div>
                 <p className="text-xs text-gray-500">Total Revenue</p>
+                {((metrics?.giftPaid ?? 0) > 0 || (metrics?.giftSold ?? 0) > 0) && (
+                  <div className="mt-1.5 space-y-0.5 text-[10.5px] leading-tight text-gray-400">
+                    {(metrics?.giftPaid ?? 0) > 0 && <p>incl. {formatAmount(metrics!.giftPaid)} paid with gift cards</p>}
+                    {(metrics?.giftSold ?? 0) > 0 && <p>Gift cards sold: {formatAmount(metrics!.giftSold)} (not revenue)</p>}
+                  </div>
+                )}
               </>
             )}
           </CardContent>

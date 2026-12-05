@@ -25,6 +25,7 @@ export default function GiftCardsPage() {
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<'open' | 'all'>('open')
   const [sellOpen, setSellOpen] = useState(false)
+  const [saleTaxPct, setSaleTaxPct] = useState(0)
   const [methods, setMethods] = useState<{ value: string; label: string }[]>([{ value: 'cash', label: 'Cash' }, { value: 'card', label: 'Card' }])
   const [open, setOpen] = useState<Card | null>(null)
   const [history, setHistory] = useState<Tx[] | null>(null)
@@ -42,6 +43,9 @@ export default function GiftCardsPage() {
     setCards((c.data ?? []).map((x) => ({ ...x, initial_amount: Number(x.initial_amount), balance: Number(x.balance) })) as Card[])
     const pm = (p.data?.payment_methods ?? []) as { value: string; label: string; enabled?: boolean }[]
     if (Array.isArray(pm) && pm.length) setMethods(pm.filter((m) => m.enabled !== false).map((m) => ({ value: m.value, label: m.label })))
+    // tax on gift cards when sold (setting from 6 Dec 2026; older databases just skip it)
+    const t = await sb.from('profiles').select('tax_percentage, gift_card_tax_at_sale').eq('id', ownerId).single()
+    setSaleTaxPct(!t.error && t.data?.gift_card_tax_at_sale ? Number(t.data.tax_percentage ?? 0) : 0)
   }, [ownerId])
   useEffect(() => { void load() }, [load])
 
@@ -131,7 +135,7 @@ export default function GiftCardsPage() {
           </div>
         )}
 
-      <SellGiftCardDialog open={sellOpen} onOpenChange={setSellOpen} methods={methods} branchId={null} money={formatAmount} onSold={load} />
+      <SellGiftCardDialog open={sellOpen} onOpenChange={setSellOpen} methods={methods} branchId={null} money={formatAmount} onSold={load} saleTaxPct={saleTaxPct} />
 
       <Dialog open={!!open} onOpenChange={(o) => { if (!o) setOpen(null) }}>
         <DialogContent className="sm:max-w-md">

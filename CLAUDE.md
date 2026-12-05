@@ -605,3 +605,12 @@ Migration `20261130_insights_staff_pricing.sql` (after f; idempotent). Tests: `t
 - **Waitlist:** `waitlist_entries`; online join via `booking_waitlist_join` (max 3 open per phone); staff panel components/calendar/WaitlistPanel.tsx (calendar `?waitlist=1`). Calendar accepts `?date=YYYY-MM-DD`.
 - **Demo data:** `demo_data_load()/demo_data_clear()` track rows in `demo_records`; dashboard SetupChecklist (owner only).
 - Supabase query builders are lazy: never write `void supabase.from(...)` — the request is never sent. Use `await` or `.then(() => {})`.
+
+## 22. GIFT CARD CHECKOUT & ACCOUNTING (6 Dec 2026) — migration 20261206_gift_card_checkout.sql
+
+- **Revenue is recognised when a card is spent, never when sold.** A sale's `total` is the full value of services/products; `walk_ins.gift_card_amount` is only how part of it was paid. Gift cards sold = liability (Gift cards page "Balance still owed"), reported separately (`gift_cards_sold`) and added to "money taken" by payment method in sales_report, never to sales.
+- Gift cards can be in the checkout cart (`CartGiftCard`, components/checkout/GiftCardDialogs.tsx). On payment: the service sale is saved as a walk_in, then each card is issued with `gift_card_issue(..., p_walk_in_id, p_sale_tax)`. A cart with only gift cards creates NO walk_in. A card can't be paid for with a gift card.
+- Refunding a sale calls `gift_card_refund_sale(walk_in)`: unused cards bought in it are voided and get `refunded_at` (dropped from "sold"); used ones are kept and listed.
+- Tax setting `profiles.gift_card_tax_at_sale` (default false). If true, tax is added when the card is sold (`gift_cards.sale_tax`) and the part of a later bill paid with THAT card isn't taxed again (`gift_card_lookup` → `taxed_at_sale`, per card, so changing the setting never double- or un-taxes old cards).
+- Receipts: `paymentLines()` in components/InvoiceModal.tsx is the single source for Bill total → gift cards bought → tip → paid by gift card → Amount paid (method). The POS receipt (`ReceiptData`) and PDF both use it.
+- Favicon: app/favicon.ico (Next.js serves this one first) + public/favicon-*.png, icon-192/512, app/manifest.ts, Organization JSON-LD with logo on the home page.

@@ -35,6 +35,9 @@ export interface InvoiceData {
   tipAmount?: number
   /** part of the bill paid with a gift card */
   giftCardAmount?: number
+  giftCardCode?: string
+  /** gift cards bought in the same payment (not part of the sale) */
+  giftCardsSold?: { code: string; amount: number; tax: number }[]
   paymentMethod?: string
   currency?: string
 }
@@ -49,12 +52,33 @@ function formatMoney(n: number, currency = 'USD') {
   }
 }
 
+function billLabel(data: InvoiceData, grand: number) { return paymentLines(data, grand).length ? 'Bill total' : 'Total' }
+
 function taxAndGrandTotal(data: InvoiceData): { tax: number; grand: number } {
   if (data.taxAmount != null) return { tax: data.taxAmount, grand: data.total }
   const tax = data.taxPercentage && data.taxPercentage > 0
     ? (data.subtotal - (data.discountAmount ?? 0)) * (data.taxPercentage / 100)
     : 0
   return { tax, grand: data.total + tax }
+}
+
+/** Lines under the bill: gift cards bought, tip, gift card used, and what the client actually paid. */
+export function paymentLines(data: Pick<InvoiceData, 'giftCardsSold' | 'tipAmount' | 'giftCardAmount' | 'giftCardCode' | 'paymentMethod'>, grand: number): { label: string; value: number; sign: '+' | '-' | ''; strong?: boolean }[] {
+  const cards = data.giftCardsSold ?? []
+  const tip = data.tipAmount ?? 0
+  const used = data.giftCardAmount ?? 0
+  const out: { label: string; value: number; sign: '+' | '-' | ''; strong?: boolean }[] = []
+  for (const c of cards) out.push({ label: `Gift card ${c.code}`, value: c.amount, sign: '+' })
+  const cardTax = cards.reduce((t, c) => t + c.tax, 0)
+  if (cardTax > 0) out.push({ label: 'Tax on gift cards', value: cardTax, sign: '+' })
+  if (tip > 0) out.push({ label: 'Tip', value: tip, sign: '+' })
+  if (used > 0) out.push({ label: `Paid by gift card${data.giftCardCode ? ` ${data.giftCardCode}` : ''}`, value: used, sign: '-' })
+  if (out.length) {
+    const paid = Math.round((grand + tip - used + cards.reduce((t, c) => t + c.amount + c.tax, 0)) * 100) / 100
+    const m = data.paymentMethod && data.paymentMethod !== 'gift_card' ? data.paymentMethod.replace(/_/g, ' ') : ''
+    out.push({ label: m ? `Amount paid (${m})` : 'Amount paid', value: paid, sign: '', strong: true })
+  }
+  return out
 }
 
 function InvoicePrintArea({ data }: { data: InvoiceData }) {
@@ -126,27 +150,15 @@ function InvoicePrintArea({ data }: { data: InvoiceData }) {
           </div>
         )}
         <div className="flex justify-between font-bold text-base border-t border-gray-300 pt-2 mt-2">
-          <span>Total</span>
+          <span>{paymentLines(data, grand).length ? 'Bill total' : 'Total'}</span>
           <span className="text-primary">{formatMoney(grand, currency)}</span>
         </div>
-        {(data.tipAmount ?? 0) > 0 && (
-          <div className="flex justify-between text-gray-600">
-            <span>Tip</span>
-            <span>{formatMoney(data.tipAmount!, currency)}</span>
+        {paymentLines(data, grand).map((l) => (
+          <div key={l.label} className={l.strong ? 'flex justify-between font-semibold border-t border-dashed border-gray-200 pt-1.5' : 'flex justify-between text-gray-600'}>
+            <span className={l.strong ? '' : undefined}>{l.label}</span>
+            <span>{l.sign === '-' ? '-' : ''}{formatMoney(l.value, currency)}</span>
           </div>
-        )}
-        {(data.giftCardAmount ?? 0) > 0 && (
-          <div className="flex justify-between text-gray-600">
-            <span>Paid by gift card</span>
-            <span>-{formatMoney(data.giftCardAmount!, currency)}</span>
-          </div>
-        )}
-        {((data.tipAmount ?? 0) > 0 || (data.giftCardAmount ?? 0) > 0) && (
-          <div className="flex justify-between font-semibold">
-            <span>Amount paid</span>
-            <span>{formatMoney(grand + (data.tipAmount ?? 0) - (data.giftCardAmount ?? 0), currency)}</span>
-          </div>
-        )}
+        ))}
         {data.paymentMethod && (
           <div className="flex justify-between text-xs text-gray-500 pt-1">
             <span>Payment Method</span>
@@ -303,15 +315,12 @@ export default function InvoiceModal({ open, onClose, data }: InvoiceModalProps)
     doc.setFont('helvetica', 'bold')
     doc.setFontSize(12)
     doc.setTextColor(30)
-    doc.text('Total', 15, y)
+    doc.text(billLabel(data, grand), 15, y)
     doc.text(formatMoney(grand, currency), 133, y, { align: 'right' })
     y += 8
 
-    const extra: [string, string][] = []
-    if ((data.tipAmount ?? 0) > 0) extra.push(['Tip', formatMoney(data.tipAmount!, currency)])
-    if ((data.giftCardAmount ?? 0) > 0) extra.push(['Paid by gift card', `-${formatMoney(data.giftCardAmount!, currency)}`])
+    const extra: [string, string][] = paymentLines(data, grand).map((l) => [l.label, `${l.sign === '-' ? '-' : ''}${formatMoney(l.value, currency)}`])
     if (extra.length) {
-      extra.push(['Amount paid', formatMoney(grand + (data.tipAmount ?? 0) - (data.giftCardAmount ?? 0), currency)])
       doc.setFont('helvetica', 'normal')
       doc.setFontSize(10)
       doc.setTextColor(80)

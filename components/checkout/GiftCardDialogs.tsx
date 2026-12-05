@@ -9,7 +9,12 @@ import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Copy, Gift, Loader2, Search } from 'lucide-react'
 
-export type AppliedGiftCard = { code: string; amount: number; balance: number }
+export type AppliedGiftCard = { code: string; amount: number; balance: number; taxedAtSale?: boolean }
+/** A gift card waiting in the checkout cart; it is created when the order is paid */
+export type CartGiftCard = { key: string; amount: number; tax: number; code: string; recipientName: string; buyerName: string; buyerPhone: string; expires: string }
+
+/** Tax charged on a gift card when it is sold (only when the salon charges tax at sale) */
+export const giftCardSaleTax = (amount: number, taxPct: number) => (taxPct > 0 ? Math.round(amount * taxPct) / 100 : 0)
 
 const GC_ERRORS: Record<string, string> = {
   CARD_NOT_FOUND: 'No gift card with that code',
@@ -28,10 +33,14 @@ export function giftCardError(message: string): string {
 
 /** Look a card up and choose how much of the bill it pays. Money is only taken when the sale completes. */
 export function RedeemGiftCardDialog({ open, onOpenChange, due, money, onApply }: {
-  open: boolean; onOpenChange: (o: boolean) => void; due: number; money: (n: number) => string; onApply: (g: AppliedGiftCard) => void
+  open: boolean; onOpenChange: (o: boolean) => void
+  /** most of the bill a card may pay; a function when it depends on whether the card was taxed when sold */
+  due: number | ((taxedAtSale: boolean) => number)
+  money: (n: number) => string; onApply: (g: AppliedGiftCard) => void
 }) {
   const [code, setCode] = useState('')
-  const [card, setCard] = useState<{ code: string; balance: number; expired: boolean; status: string; recipient_name: string | null } | null>(null)
+  const [card, setCard] = useState<{ code: string; balance: number; expired: boolean; status: string; recipient_name: string | null; taxed_at_sale?: boolean } | null>(null)
+  const dueFor = (c: { taxed_at_sale?: boolean } | null) => Math.round((typeof due === 'function' ? due(!!c?.taxed_at_sale) : due) * 100) / 100
   const [amount, setAmount] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -42,9 +51,9 @@ export function RedeemGiftCardDialog({ open, onOpenChange, due, money, onApply }
     setBusy(false)
     if (error) { toast.error(giftCardError(error.message)); return }
     if (!data) { toast.error(GC_ERRORS.CARD_NOT_FOUND); setCard(null); return }
-    const c = data as { code: string; balance: number; expired: boolean; status: string; recipient_name: string | null }
+    const c = data as { code: string; balance: number; expired: boolean; status: string; recipient_name: string | null; taxed_at_sale?: boolean }
     setCard({ ...c, balance: Number(c.balance) })
-    setAmount(String(Math.min(Number(c.balance), due)))
+    setAmount(String(Math.min(Number(c.balance), dueFor(c))))
   }
 
   function apply() {
@@ -52,8 +61,9 @@ export function RedeemGiftCardDialog({ open, onOpenChange, due, money, onApply }
     const a = Math.round(Number(amount) * 100) / 100
     if (!(a > 0)) { toast.error('Enter an amount'); return }
     if (a > card.balance) { toast.error(GC_ERRORS.INSUFFICIENT_BALANCE); return }
-    if (a > due) { toast.error(`The bill is only ${money(due)}`); return }
-    onApply({ code: card.code, amount: a, balance: card.balance })
+    const max = dueFor(card)
+    if (a > max) { toast.error(`The bill is only ${money(max)}${card.taxed_at_sale ? ' before tax (tax was paid when this card was sold)' : ''}`); return }
+    onApply({ code: card.code, amount: a, balance: card.balance, taxedAtSale: !!card.taxed_at_sale })
     onOpenChange(false); setCode(''); setCard(null); setAmount('')
   }
 
@@ -74,7 +84,7 @@ export function RedeemGiftCardDialog({ open, onOpenChange, due, money, onApply }
             {!usable && <p className="mt-2 text-red-600">{card.status !== 'active' ? GC_ERRORS.CARD_VOID : card.expired ? GC_ERRORS.CARD_EXPIRED : 'No balance left'}</p>}
             {usable && (
               <div className="mt-3 space-y-1">
-                <Label htmlFor="gc-amt" className="text-xs">Use on this bill (up to {money(Math.min(card.balance, due))})</Label>
+                <Label htmlFor="gc-amt" className="text-xs">Use on this bill (up to {money(Math.min(card.balance, dueFor(card)))})</Label>
                 <Input id="gc-amt" type="number" min="0" step="any" value={amount} onChange={(e) => setAmount(e.target.value)} className="h-9" />
               </div>
             )}
@@ -90,24 +100,49 @@ export function RedeemGiftCardDialog({ open, onOpenChange, due, money, onApply }
 }
 
 /** Sell a new gift card. The money taken is not revenue until the card is spent. */
-export function SellGiftCardDialog({ open, onOpenChange, methods, branchId, money, defaults, onSold }: {
+export function SellGiftCardDialog({ open, onOpenChange, methods, branchId, money, defaults, onSold, saleTaxPct = 0, onAddToCart, takenCodes = [] }: {
   open: boolean; onOpenChange: (o: boolean) => void; methods: { value: string; label: string }[]; branchId: string | null
   money: (n: number) => string; defaults?: { name?: string; phone?: string }; onSold?: () => void
+  /** salon tax rate when tax is charged at the time a card is sold; 0 = taxed when spent */
+  saleTaxPct?: number
+  /** checkout: add the card to the order instead of selling it on its own */
+  onAddToCart?: (card: CartGiftCard) => void
+  takenCodes?: string[]
 }) {
+  const cart = !!onAddToCart
   const [f, setF] = useState({ amount: '', method: '', recipient: '', buyer: '', phone: '', code: '', expires: '', note: '' })
   const [busy, setBusy] = useState(false)
   const [sold, setSold] = useState<{ code: string; amount: number } | null>(null)
   const method = f.method || methods[0]?.value || 'cash'
 
+  const amountNum = Math.round(Number(f.amount) * 100) / 100
+  const tax = amountNum > 0 ? giftCardSaleTax(amountNum, saleTaxPct) : 0
+
   async function sell() {
-    const amount = Number(f.amount)
+    const amount = amountNum
     if (!(amount > 0)) { toast.error('Enter the gift card amount'); return }
+    if (amount > 100000) { toast.error('That amount is too large'); return }
+    const code = f.code.trim().toUpperCase()
+    if (cart) {
+      if (code && !/^[A-Z0-9-]{4,24}$/.test(code)) { toast.error(GC_ERRORS.INVALID_CODE); return }
+      if (code && takenCodes.includes(code)) { toast.error(GC_ERRORS.CODE_TAKEN); return }
+      if (code) {
+        setBusy(true)
+        const { data: hit } = await createClient().rpc('gift_card_lookup', { p_code: code })
+        setBusy(false)
+        if (hit) { toast.error(GC_ERRORS.CODE_TAKEN); return }
+      }
+      onAddToCart!({ key: crypto.randomUUID(), amount, tax, code, recipientName: f.recipient.trim(), buyerName: f.buyer.trim(), buyerPhone: f.phone.trim(), expires: f.expires })
+      close(false)
+      return
+    }
     setBusy(true)
     const { data, error } = await createClient().rpc('gift_card_issue', {
       p_amount: amount, p_code: f.code.trim() || null, p_payment_method: method,
       p_purchaser_name: f.buyer || defaults?.name || null, p_purchaser_phone: f.phone || defaults?.phone || null,
       p_recipient_name: f.recipient || null, p_recipient_phone: null, p_note: f.note || null,
       p_expires_on: f.expires || null, p_branch_id: branchId || null,
+      ...(tax > 0 ? { p_sale_tax: tax } : {}),
     })
     setBusy(false)
     if (error) { toast.error(giftCardError(error.message)); return }
@@ -124,7 +159,7 @@ export function SellGiftCardDialog({ open, onOpenChange, methods, branchId, mone
   return (
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="sm:max-w-md">
-        <DialogHeader><DialogTitle className="flex items-center gap-2"><Gift className="size-4 text-primary" /> Sell a gift card</DialogTitle></DialogHeader>
+        <DialogHeader><DialogTitle className="flex items-center gap-2"><Gift className="size-4 text-primary" /> {cart ? 'Add a gift card to this order' : 'Sell a gift card'}</DialogTitle></DialogHeader>
         {sold ? (
           <div className="space-y-3 text-center">
             <p className="text-sm text-gray-500">Gift card worth {money(sold.amount)} — give the client this code:</p>
@@ -136,20 +171,29 @@ export function SellGiftCardDialog({ open, onOpenChange, methods, branchId, mone
           <>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1"><Label htmlFor="gc-a">Amount</Label><Input id="gc-a" type="number" min="1" step="any" value={f.amount} onChange={(e) => setF({ ...f, amount: e.target.value })} className="h-9" /></div>
+              {cart ? <div /> : (
               <div className="space-y-1"><Label htmlFor="gc-m">Paid by</Label>
                 <select id="gc-m" value={method} onChange={(e) => setF({ ...f, method: e.target.value })} className="h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm">
                   {methods.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
                 </select></div>
+              )}
               <div className="space-y-1"><Label htmlFor="gc-r">For (recipient)</Label><Input id="gc-r" value={f.recipient} maxLength={120} onChange={(e) => setF({ ...f, recipient: e.target.value })} className="h-9" placeholder="Optional" /></div>
               <div className="space-y-1"><Label htmlFor="gc-b">Bought by</Label><Input id="gc-b" value={f.buyer} maxLength={120} onChange={(e) => setF({ ...f, buyer: e.target.value })} className="h-9" placeholder={defaults?.name || 'Optional'} /></div>
               <div className="space-y-1"><Label htmlFor="gc-p">Buyer’s phone</Label><Input id="gc-p" value={f.phone} maxLength={40} onChange={(e) => setF({ ...f, phone: e.target.value })} className="h-9" placeholder={defaults?.phone || 'Optional'} /></div>
               <div className="space-y-1"><Label htmlFor="gc-e">Expires</Label><Input id="gc-e" type="date" value={f.expires} onChange={(e) => setF({ ...f, expires: e.target.value })} className="h-9" /></div>
               <div className="col-span-2 space-y-1"><Label htmlFor="gc-c">Card code</Label><Input id="gc-c" value={f.code} maxLength={24} onChange={(e) => setF({ ...f, code: e.target.value.toUpperCase() })} className="h-9 font-mono uppercase" placeholder="Leave blank to create one (e.g. for a printed card, type its number)" /></div>
             </div>
-            <p className="text-xs text-gray-500">Gift card money isn’t counted as sales until it’s spent on services or products.</p>
+            {tax > 0 && (
+              <div className="rounded-lg bg-gray-50 px-3 py-2 text-sm text-gray-700">
+                <div className="flex justify-between"><span>Card value</span><span>{money(amountNum)}</span></div>
+                <div className="flex justify-between"><span>Tax ({saleTaxPct}%)</span><span>{money(tax)}</span></div>
+                <div className="flex justify-between font-semibold"><span>Client pays</span><span>{money(amountNum + tax)}</span></div>
+              </div>
+            )}
+            <p className="text-xs text-gray-500">Gift card money isn’t counted as sales until it’s spent on services or products.{cart ? ' The card is created when the order is paid.' : ''}</p>
             <DialogFooter>
               <Button variant="outline" onClick={() => close(false)}>Cancel</Button>
-              <Button onClick={sell} disabled={busy}>{busy && <Loader2 className="mr-1 size-4 animate-spin" />}Sell {Number(f.amount) > 0 ? money(Number(f.amount)) : 'gift card'}</Button>
+              <Button onClick={sell} disabled={busy}>{busy && <Loader2 className="mr-1 size-4 animate-spin" />}{cart ? 'Add to order' : `Sell ${amountNum > 0 ? money(amountNum + tax) : 'gift card'}`}</Button>
             </DialogFooter>
           </>
         )}

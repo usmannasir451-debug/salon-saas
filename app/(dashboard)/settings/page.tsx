@@ -115,8 +115,13 @@ export default function SettingsPage() {
     })
   }
 
+  // Gift card tax: null = database not updated yet (setting hidden)
+  const [giftTaxAtSale, setGiftTaxAtSale] = useState<boolean | null>(null)
+
   async function loadProfile() {
     const supabase = createClient()
+    supabase.from('profiles').select('gift_card_tax_at_sale').eq('id', ownerId).single()
+      .then(({ data, error }) => setGiftTaxAtSale(error ? null : !!(data as { gift_card_tax_at_sale?: boolean } | null)?.gift_card_tax_at_sale))
     const { data } = await supabase
       .from('profiles')
       .select('salon_name, salon_address, salon_phone, salon_email, salon_timezone, salon_currency, salon_logo_url, tax_percentage, loyalty_enabled, loyalty_earn_pct, loyalty_expiry_days, payment_methods')
@@ -203,6 +208,10 @@ export default function SettingsPage() {
       })
       .eq('id', ownerId)
 
+    if (!error && giftTaxAtSale !== null) {
+      const { error: gErr } = await supabase.from('profiles').update({ gift_card_tax_at_sale: giftTaxAtSale }).eq('id', ownerId)
+      if (gErr) toast.error(`Gift card tax setting wasn’t saved: ${gErr.message}`)
+    }
     if (error) {
       toast.error(error.message)
     } else {
@@ -492,6 +501,21 @@ export default function SettingsPage() {
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">%</span>
               </div>
             </div>
+            {giftTaxAtSale !== null && (
+              <fieldset className="space-y-2 rounded-xl border border-gray-100 p-3">
+                <legend className="px-1 text-sm font-medium text-gray-800">Tax on gift cards</legend>
+                {([
+                  [false, 'When the card is spent (most common)', 'No tax when a gift card is sold. The services and products it pays for are taxed as usual.'],
+                  [true, 'When the card is sold', 'Tax is added on top of the card value when it’s sold. Later, the part of a bill paid with a gift card isn’t taxed again.'],
+                ] as const).map(([v, label, hint]) => (
+                  <label key={String(v)} className="flex cursor-pointer items-start gap-2.5">
+                    <input type="radio" name="gift_tax" className="mt-1 accent-primary" checked={giftTaxAtSale === v} onChange={() => setGiftTaxAtSale(v)} />
+                    <span><span className="block text-sm text-gray-800">{label}</span><span className="block text-xs text-gray-500">{hint}</span></span>
+                  </label>
+                ))}
+                <p className="text-xs text-gray-400">Check with your accountant which rule applies where you trade. Changing this only affects gift cards sold from now on; cards already sold keep the rule they were sold under.</p>
+              </fieldset>
+            )}
           </CardContent>
         </Card>
 
