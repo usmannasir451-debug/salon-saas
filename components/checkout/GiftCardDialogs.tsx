@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
+import { completeSale, type SaleResult } from '@/lib/checkout/sale'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -137,17 +138,27 @@ export function SellGiftCardDialog({ open, onOpenChange, methods, branchId, mone
       return
     }
     setBusy(true)
-    const { data, error } = await createClient().rpc('gift_card_issue', {
-      p_amount: amount, p_code: f.code.trim() || null, p_payment_method: method,
-      p_purchaser_name: f.buyer || defaults?.name || null, p_purchaser_phone: f.phone || defaults?.phone || null,
-      p_recipient_name: f.recipient || null, p_recipient_phone: null, p_note: f.note || null,
-      p_expires_on: f.expires || null, p_branch_id: branchId || null,
-      ...(tax > 0 ? { p_sale_tax: tax } : {}),
-    })
+    // one till transaction with its own invoice number (falls back to the older call before the 10 Dec database update)
+    let result: SaleResult
+    try {
+      result = await completeSale(createClient(), '', {
+        client_name: f.buyer || defaults?.name || null, client_phone: f.phone || defaults?.phone || null,
+        staff_id: null, branch_id: branchId || null, appointment_id: null, deal_id: null, notes: null,
+        subtotal: 0, service_total: 0, product_total: 0, discount_type: null, discount_value: 0, discount_amount: 0, discount_reason: null,
+        loyalty_redeemed: 0, loyalty_earned: 0, tax_amount: 0, total: 0, tip_amount: 0,
+        services: [], products: [], membership_redemptions: [], package_redemptions: [], balance_use: null, gift_card: null,
+        new_cards: [{ amount, tax, code: f.code.trim(), buyer_name: f.buyer, buyer_phone: f.phone, recipient_name: f.recipient, expires: f.expires, note: f.note }],
+        payments: [{ method, amount: Math.round((amount + tax) * 100) / 100 }],
+      })
+    } catch (e) {
+      setBusy(false)
+      toast.error(giftCardError((e as Error).message))
+      return
+    }
     setBusy(false)
-    if (error) { toast.error(giftCardError(error.message)); return }
-    const card = data as { code: string; initial_amount: number }
-    setSold({ code: card.code, amount: Number(card.initial_amount) })
+    const card = result.cards[0]
+    if (!card) { toast.error('The gift card wasn’t created'); return }
+    setSold({ code: card.code, amount: Number(card.amount) })
     onSold?.()
   }
 

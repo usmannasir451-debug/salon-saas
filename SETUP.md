@@ -210,3 +210,13 @@ Existing customers are not affected: current subscribers keep their price, and a
    - Settings → Tax Settings → **Tax on gift cards** (default: when the card is spent).
    - Home → Total Revenue shows how much was paid with gift cards and how many gift cards were sold (never counted as revenue).
 4. **Google search icon:** Google refreshes the icon on its own schedule (days to a few weeks). To speed it up: Google Search Console → URL Inspection → enter `https://snip-force.com` → **Request indexing**.
+
+## 15. POS foundations: invoice numbers, payment records, one-step checkout, Features page (10 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261210_pos_foundations.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run (after the 20261206 file). It gives every past sale an invoice number (INV-000001 …, oldest first) and a payment record worked out from what it already stores. Existing sales are not changed.
+2. **Deploy:** push to GitHub as usual. (If the app is deployed before step 1, checkout keeps working the old way.)
+3. **Check:**
+   - Checkout → a sale shows its invoice number on the receipt, the PDF invoice and in the Orders tab.
+   - Settings → **Features**: switch tips, gift cards, loyalty and the review request on or off.
+   - Settings → Payment methods: each method now has a type (Cash, Card / POS machine, Bank transfer, Other). Add each bank card machine separately (e.g. "Meezan card", "HBL card").
+   - Refund a test sale from the Orders tab: the toast shows the refund invoice number.

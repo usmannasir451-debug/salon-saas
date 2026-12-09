@@ -1,5 +1,6 @@
 'use client'
 
+import type { FeatureMap } from '@/lib/features-core'
 import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname, useRouter } from 'next/navigation'
@@ -102,7 +103,7 @@ function getEnabledHrefs(enabledModules: string[] | null | undefined): Set<strin
 }
 
 /** Same visibility rules as before: role/permissions, then salon-level modules. */
-export function visibleNavItems(role: UserRole, permissions: string[] | null | undefined, enabledModules: string[] | null | undefined) {
+export function visibleNavItems(role: UserRole, permissions: string[] | null | undefined, enabledModules: string[] | null | undefined, features?: Partial<FeatureMap>) {
   let allowedPaths: string[]
   if (role === 'owner') {
     allowedPaths = ROLE_NAV['owner']
@@ -118,6 +119,8 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
   if (enabledHrefs) {
     allowedPaths = allowedPaths.filter((p) => enabledHrefs.has(p) || p.startsWith('/reports') || p.startsWith('/export') || p.startsWith('/onboarding'))
   }
+  // pages of features the salon switched off (Settings → Features)
+  if (features?.gift_cards === false) allowedPaths = allowedPaths.filter((p) => p !== '/gift-cards')
   return allNavItems.filter((item) => allowedPaths.includes(item.href))
 }
 
@@ -137,6 +140,7 @@ interface SidebarProps {
   ownerId?: string
   permissions?: string[] | null
   enabledModules?: string[] | null
+  features?: FeatureMap
   displayName?: string | null
   roleName?: string | null
   /** Owner hasn't finished setup: hide the workspace menu until they do. */
@@ -151,6 +155,7 @@ export default function Sidebar({
   ownerId,
   permissions,
   enabledModules,
+  features,
   displayName,
   roleName,
   setupMode = false,
@@ -179,7 +184,7 @@ export default function Sidebar({
     localStorage.setItem('theme', next ? 'dark' : 'light')
   }
 
-  const navItems = visibleNavItems(role, permissions, enabledModules)
+  const navItems = visibleNavItems(role, permissions, enabledModules, features)
   const groups = Array.from(new Set(navItems.map((i) => i.group)))
   const home = setupMode ? '/onboarding' : navItems[0]?.href ?? '/appointments'
 

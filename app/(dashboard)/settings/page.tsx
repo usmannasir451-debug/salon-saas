@@ -33,7 +33,21 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { countServiceStaff } from '@/lib/staff-count'
 
-type PaymentMethodConfig = { value: string; label: string; enabled: boolean }
+type MethodType = 'cash' | 'card' | 'bank_transfer' | 'other'
+type PaymentMethodConfig = { value: string; label: string; enabled: boolean; type?: MethodType }
+const METHOD_TYPES: { value: MethodType; label: string }[] = [
+  { value: 'cash', label: 'Cash' }, { value: 'card', label: 'Card / POS machine' },
+  { value: 'bank_transfer', label: 'Bank transfer / mobile wallet' }, { value: 'other', label: 'Other' },
+]
+/** What kind of money a method is — used to count the cash drawer and group card banks in reports */
+function guessType(value: string, label: string): MethodType {
+  const t = `${value} ${label}`.toLowerCase()
+  if (/\bcash\b/.test(t)) return 'cash'
+  if (/(bank|transfer|jazz|easypaisa|raast|ibft|sadapay|nayapay|upaisa)/.test(t)) return 'bank_transfer'
+  if (/(card|visa|master|pos|machine|terminal|meezan|hbl|ubl|alfalah|mcb|faysal|askari|stripe)/.test(t)) return 'card'
+  return 'other'
+}
+const methodSlug = (label: string) => label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 40)
 
 const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig[] = [
   { value: 'cash', label: 'Cash', enabled: true },
@@ -204,7 +218,7 @@ export default function SettingsPage() {
         loyalty_enabled: form.loyalty_enabled,
         loyalty_earn_pct: parseFloat(form.loyalty_earn_pct) || 10,
         loyalty_expiry_days: form.loyalty_expiry_days ? parseInt(form.loyalty_expiry_days) : null,
-        payment_methods: paymentMethods,
+        payment_methods: paymentMethods.map((m) => ({ ...m, type: m.type ?? guessType(m.value, m.label) })),
       })
       .eq('id', ownerId)
 
@@ -252,6 +266,18 @@ export default function SettingsPage() {
         </h1>
         <p className="text-sm text-gray-500 mt-0.5">Business details, logo, tax, payments and loyalty</p>
       </div>
+
+      {/* ── Features ── */}
+      <Link href="/settings/features" className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-white p-4 hover:border-primary/40 hover:bg-primary/5 transition-colors">
+        <span className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10"><ToggleRight className="h-5 w-5 text-primary" /></span>
+          <span>
+            <span className="block font-semibold text-gray-900">Features</span>
+            <span className="text-sm text-gray-500">Turn tips, gift cards, loyalty and review requests on or off</span>
+          </span>
+        </span>
+        <span className="text-sm font-semibold text-primary">Manage →</span>
+      </Link>
 
       {/* ── Online booking ── */}
       <Link href="/settings/booking" className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-white p-4 hover:border-primary/40 hover:bg-primary/5 transition-colors">
@@ -595,13 +621,18 @@ export default function SettingsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-5 space-y-4">
-            <p className="text-xs text-gray-500">Enable or disable payment methods. These will appear in Walk-In and Appointment payment forms.</p>
+            <p className="text-xs text-gray-500">Enable or disable payment methods. These appear at checkout. Add each bank or card machine you take payments on separately (for example “Meezan card” and “HBL card”) so reports and shift totals show them separately; the type tells SnipForce which ones count as cash in the drawer.</p>
 
             <div className="space-y-2">
               {paymentMethods.map((pm, idx) => (
                 <div key={pm.value} className="flex items-center justify-between py-2 px-3 rounded-lg bg-gray-50 border border-gray-100">
                   <span className="text-sm font-medium text-gray-800">{pm.label}</span>
                   <div className="flex items-center gap-2">
+                    <select aria-label={`${pm.label} type`} value={pm.type ?? guessType(pm.value, pm.label)}
+                      onChange={(e) => setPaymentMethods(prev => prev.map((m, i) => i === idx ? { ...m, type: e.target.value as MethodType } : m))}
+                      className="h-8 rounded-md border border-gray-200 bg-white px-2 text-xs text-gray-700">
+                      {METHOD_TYPES.map((t) => <option key={t.value} value={t.value}>{t.label}</option>)}
+                    </select>
                     <button
                       type="button"
                       onClick={() => setPaymentMethods(prev => prev.map((m, i) => i === idx ? { ...m, enabled: !m.enabled } : m))}
@@ -636,12 +667,13 @@ export default function SettingsPage() {
                     e.preventDefault()
                     const trimmed = newMethodName.trim()
                     if (!trimmed) return
-                    const value = trimmed.toLowerCase().replace(/\s+/g, '_')
+                    const value = methodSlug(trimmed)
+                    if (value.length < 2) { toast.error('Use at least two letters or numbers'); return }
                     if (paymentMethods.some(m => m.value === value || m.label.toLowerCase() === trimmed.toLowerCase())) {
                       toast.error('Payment method already exists')
                       return
                     }
-                    setPaymentMethods(prev => [...prev, { value, label: trimmed, enabled: true }])
+                    setPaymentMethods(prev => [...prev, { value, label: trimmed, enabled: true, type: guessType(value, trimmed) }])
                     setNewMethodName('')
                   }
                 }}
@@ -654,12 +686,13 @@ export default function SettingsPage() {
                 onClick={() => {
                   const trimmed = newMethodName.trim()
                   if (!trimmed) return
-                  const value = trimmed.toLowerCase().replace(/\s+/g, '_')
+                  const value = methodSlug(trimmed)
+                  if (value.length < 2) { toast.error('Use at least two letters or numbers'); return }
                   if (paymentMethods.some(m => m.value === value || m.label.toLowerCase() === trimmed.toLowerCase())) {
                     toast.error('Payment method already exists')
                     return
                   }
-                  setPaymentMethods(prev => [...prev, { value, label: trimmed, enabled: true }])
+                  setPaymentMethods(prev => [...prev, { value, label: trimmed, enabled: true, type: guessType(value, trimmed) }])
                   setNewMethodName('')
                 }}
               >

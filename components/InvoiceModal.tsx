@@ -4,6 +4,7 @@ import { useRef } from 'react'
 import { format } from 'date-fns'
 import { Download, Printer, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { formatInvoiceNo } from '@/lib/checkout/sale'
 import {
   Dialog,
   DialogContent,
@@ -36,6 +37,8 @@ export interface InvoiceData {
   /** part of the bill paid with a gift card */
   giftCardAmount?: number
   giftCardCode?: string
+  /** the salon's running invoice number (10 Dec 2026 on) */
+  invoiceNo?: number | null
   /** gift cards bought in the same payment (not part of the sale) */
   giftCardsSold?: { code: string; amount: number; tax: number }[]
   paymentMethod?: string
@@ -61,6 +64,8 @@ function taxAndGrandTotal(data: InvoiceData): { tax: number; grand: number } {
     : 0
   return { tax, grand: data.total + tax }
 }
+
+const invoiceLabel = (d: InvoiceData) => (d.invoiceNo ? formatInvoiceNo(d.invoiceNo) : `#${d.id.slice(-8).toUpperCase()}`)
 
 /** Lines under the bill: gift cards bought, tip, gift card used, and what the client actually paid. */
 export function paymentLines(data: Pick<InvoiceData, 'giftCardsSold' | 'tipAmount' | 'giftCardAmount' | 'giftCardCode' | 'paymentMethod'>, grand: number): { label: string; value: number; sign: '+' | '-' | ''; strong?: boolean }[] {
@@ -102,7 +107,7 @@ function InvoicePrintArea({ data }: { data: InvoiceData }) {
       <div className="flex justify-between text-xs text-gray-500 mb-4">
         <div>
           <p className="font-semibold text-gray-700">INVOICE</p>
-          <p>#{data.id.slice(-8).toUpperCase()}</p>
+          <p>{invoiceLabel(data)}</p>
         </div>
         <div className="text-right">
           <p>{format(new Date(data.date + 'T00:00:00'), 'MMM d, yyyy')}</p>
@@ -242,7 +247,7 @@ export default function InvoiceModal({ open, onClose, data }: InvoiceModalProps)
     doc.setFont('helvetica', 'bold')
     doc.text('INVOICE', 15, y)
     doc.setFont('helvetica', 'normal')
-    doc.text(`#${data.id.slice(-8).toUpperCase()}`, 15, y + 5)
+    doc.text(invoiceLabel(data), 15, y + 5)
     doc.text(format(new Date(data.date + 'T00:00:00'), 'MMM d, yyyy'), 133, y, { align: 'right' })
     if (data.time) doc.text(data.time.slice(0, 5), 133, y + 5, { align: 'right' })
     y += 14
@@ -352,7 +357,7 @@ export default function InvoiceModal({ open, onClose, data }: InvoiceModalProps)
     doc.setFontSize(8)
     doc.text('Powered by Snipforce', 74, y, { align: 'center' })
 
-    doc.save(`invoice-${data.id.slice(-8)}.pdf`)
+    doc.save(`${data.invoiceNo ? formatInvoiceNo(data.invoiceNo) : `invoice-${data.id.slice(-8)}`}.pdf`)
   }
 
   if (!data) return null

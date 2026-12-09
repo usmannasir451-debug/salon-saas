@@ -2,6 +2,7 @@
 
 import { createContext, useContext } from 'react'
 import type { UserRole } from '@/lib/types'
+import type { FeatureMap } from '@/lib/features-core'
 
 export interface UserCtx {
   role: UserRole
@@ -13,6 +14,8 @@ export interface UserCtx {
   displayName?: string | null
   /** Locations this user may use; null/undefined = all */
   branchIds?: string[] | null
+  /** Settings → Features switches */
+  features?: FeatureMap
 }
 
 const defaultCtx: UserCtx = { role: 'owner', ownerId: '', isOwner: true }

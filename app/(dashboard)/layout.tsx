@@ -4,6 +4,7 @@ import Sidebar from '@/components/Sidebar'
 import FloatingWalkIn from '@/components/FloatingWalkIn'
 import { RoleProvider, type UserCtx } from '@/components/RoleContext'
 import { PermissionGuard } from '@/components/PermissionGuard'
+import { resolveFeatures } from '@/lib/features-core'
 import type { UserRole } from '@/lib/types'
 import AccountBanner from '@/components/AccountBanner'
 import { accessState, type AccountAccess } from '@/lib/billing/access'
@@ -47,6 +48,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
     .single()
 
   const enabledModules = (profile?.enabled_modules as string[] | null) ?? null
+  // feature switches (separate read: before the 10 Dec database update the column doesn't exist → defaults)
+  const { data: featRow } = await supabase.from('profiles').select('features').eq('id', ownerId).maybeSingle()
+  const features = resolveFeatures((featRow as { features?: unknown } | null)?.features)
 
   // Account state for the trial / payment banner, and activity for the admin usage view
   const [{ data: access }] = await Promise.all([
@@ -57,7 +61,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   const setupMode = isOwner && !!access && !access.onboarding_completed_at
 
-  const ctx: UserCtx = { role, ownerId, staffId, permissions, enabledModules, isOwner, displayName, branchIds }
+  const ctx: UserCtx = { role, ownerId, staffId, permissions, enabledModules, isOwner, displayName, branchIds, features }
 
   return (
     <div className="sf-app min-h-screen">
@@ -70,6 +74,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           ownerId={ownerId}
           permissions={permissions}
           enabledModules={enabledModules}
+          features={features}
           displayName={displayName ?? (isOwner ? profile?.full_name ?? null : null)}
           roleName={roleName}
           setupMode={setupMode}

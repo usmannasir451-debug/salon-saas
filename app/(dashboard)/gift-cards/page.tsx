@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
+import { useFeatures } from '@/lib/features'
 import { useUserContext } from '@/components/RoleContext'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Button } from '@/components/ui/button'
@@ -22,6 +23,7 @@ export default function GiftCardsPage() {
   const { formatAmount } = useCurrency()
   const [cards, setCards] = useState<Card[] | null>(null)
   const [missing, setMissing] = useState(false)
+  const { features } = useFeatures()
   const [q, setQ] = useState('')
   const [filter, setFilter] = useState<'open' | 'all'>('open')
   const [sellOpen, setSellOpen] = useState(false)
@@ -79,9 +81,10 @@ export default function GiftCardsPage() {
           <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900"><Gift className="h-5 w-5 text-primary" /> Gift cards</h1>
           <p className="mt-1 text-sm text-gray-500">Sell cards at the front desk and take them as payment at checkout. Unspent balances are money you owe clients, not sales yet.</p>
         </div>
-        <Button onClick={() => setSellOpen(true)} disabled={missing} className="gap-2"><Plus className="h-4 w-4" /> Sell gift card</Button>
+        <Button onClick={() => setSellOpen(true)} disabled={missing || !features.gift_cards} className="gap-2"><Plus className="h-4 w-4" /> Sell gift card</Button>
       </div>
 
+      {!features.gift_cards && <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700">Gift cards are switched off in Settings → Features. Existing cards and balances are still shown here; new cards can’t be sold or used at checkout until you switch them back on.</div>}
       {missing && <div className="rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">Run the 4 Dec database update in Supabase to use gift cards.</div>}
 
       <div className="grid gap-3 sm:grid-cols-3">

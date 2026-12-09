@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useMemo, useCallback } from 'react'
+import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { format } from 'date-fns'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -11,8 +11,10 @@ import { useUserContext } from '@/components/RoleContext'
 import type { DiscountType, DiscountReason, PaymentMethod, WalkIn, Service, StaffMember, ClientMembership, ClientPackage, Branch } from '@/lib/types'
 import FeedbackModal from '@/components/FeedbackModal'
 import InvoiceModal, { type InvoiceData } from '@/components/InvoiceModal'
-import { RedeemGiftCardDialog, SellGiftCardDialog, giftCardError, type AppliedGiftCard, type CartGiftCard } from '@/components/checkout/GiftCardDialogs'
+import { RedeemGiftCardDialog, SellGiftCardDialog, type AppliedGiftCard, type CartGiftCard } from '@/components/checkout/GiftCardDialogs'
 import { paymentLines } from '@/components/InvoiceModal'
+import { completeSale, formatInvoiceNo, type SalePayload, type SaleResult } from '@/lib/checkout/sale'
+import { useFeatures } from '@/lib/features'
 import {
   Zap, Loader2, X, Banknote, CreditCard, User, Phone, Search,
   Star, ChevronDown, ChevronUp, CheckCircle2, Receipt, Printer,
@@ -54,6 +56,7 @@ type TodayOrder = {
   created_at: string
   gift_card_amount?: number | null
   tip_amount?: number | null
+  invoice_no?: number | null
   walk_in_services: { services: { name: string } | null }[]
   walk_in_products?: { name: string; quantity: number }[]
 }
@@ -103,14 +106,14 @@ function shiftDate(dateStr: string, days: number) {
 
 /** Everything the receipt shows, worked out once at checkout so the screen, print and PDF agree */
 type ReceiptData = {
-  walkInId: string | null; createdAt: string; clientName: string | null; clientPhone: string | null; staffName: string | null
+  walkInId: string | null; invoiceNo: number | null; createdAt: string; clientName: string | null; clientPhone: string | null; staffName: string | null
   items: string[]; subtotal: number; discount: number; loyalty: number; taxPct: number; tax: number; total: number
   giftUsed: number; giftCode: string | null; tip: number; cards: { code: string; amount: number; tax: number }[]; method: string
 }
 
 function receiptInvoiceData(r: ReceiptData) {
   return {
-    total: r.total, subtotal: r.subtotal, taxAmount: r.tax, taxPercentage: r.taxPct, tipAmount: r.tip || undefined,
+    invoiceNo: r.invoiceNo, total: r.total, subtotal: r.subtotal, taxAmount: r.tax, taxPercentage: r.taxPct, tipAmount: r.tip || undefined,
     giftCardAmount: r.giftUsed || undefined, giftCardCode: r.giftCode ?? undefined, giftCardsSold: r.cards, paymentMethod: r.method,
     date: r.createdAt.slice(0, 10),
   }
@@ -126,7 +129,7 @@ function ReceiptView({ receipt: r, currency, salonName }: { receipt: ReceiptData
     <div id="walkin-receipt" className="bg-white rounded-xl border border-gray-200 p-6 font-mono text-sm max-w-xs mx-auto">
       <div className="text-center mb-4">
         <p className="font-bold text-lg">{salonName || 'Snipforce'}</p>
-        <p className="text-xs text-gray-500">Receipt</p>
+        <p className="text-xs text-gray-500">Receipt{r.invoiceNo ? ` ${formatInvoiceNo(r.invoiceNo)}` : ''}</p>
         <p className="text-xs text-gray-400">{format(new Date(r.createdAt), 'MMM d, yyyy — h:mm a')}</p>
       </div>
       <div className="border-t border-dashed border-gray-300 my-3" />
@@ -173,6 +176,15 @@ function ReceiptView({ receipt: r, currency, salonName }: { receipt: ReceiptData
       </div>
     </div>
   )
+}
+
+/** Invoice numbers for a list of sales (none before the 10 Dec database update) */
+async function withInvoiceNos(rows: TodayOrder[]): Promise<TodayOrder[]> {
+  if (!rows.length) return rows
+  const { data, error } = await createClient().from('pos_transactions').select('walk_in_id, invoice_no').eq('kind', 'sale').in('walk_in_id', rows.map((r) => r.id))
+  if (error || !data) return rows
+  const byId = new Map((data as { walk_in_id: string; invoice_no: number }[]).map((t) => [t.walk_in_id, t.invoice_no]))
+  return rows.map((r) => ({ ...r, invoice_no: byId.get(r.id) ?? null }))
 }
 
 // ──────────────── Main Component ────────────────
@@ -250,6 +262,9 @@ export default function WalkInPage() {
 
   // After completion
   const [feedbackWalkIn, setFeedbackWalkIn] = useState<WalkIn | null>(null)
+  const pendingFeedback = useRef<WalkIn | null>(null)
+  const { features } = useFeatures(ownerId)
+  const reviewPrompt = features.review_prompt
   const [invoiceData, setInvoiceData] = useState<InvoiceData | null>(null)
 
   // View mode & history
@@ -322,7 +337,7 @@ export default function WalkInPage() {
       .gte('created_at', range.start)
       .lte('created_at', range.end)
       .order('created_at', { ascending: false })
-    setTodayOrders((data as unknown as TodayOrder[]) ?? [])
+    setTodayOrders(await withInvoiceNos((data as unknown as TodayOrder[]) ?? []))
   }, [ownerId])
 
   useEffect(() => {
@@ -370,7 +385,7 @@ export default function WalkInPage() {
       .gte('created_at', todayRange.start)
       .lte('created_at', todayRange.end)
       .order('created_at', { ascending: false })
-    setTodayOrders((todayData as unknown as TodayOrder[]) ?? [])
+    setTodayOrders(await withInvoiceNos((todayData as unknown as TodayOrder[]) ?? []))
 
     setLoading(false)
   }
@@ -490,19 +505,31 @@ export default function WalkInPage() {
     const reason = window.prompt(`Refund ${order.client_name || 'this sale'} (${formatCurrency(order.total, currency)})? Products go back into stock, and gift cards bought in this sale are cancelled if unused. Reason (optional):`, '')
     if (reason === null) return
     setRefunding(order.id)
-    const { error } = await createClient().rpc('refund_sale', { p_walk_in: order.id, p_reason: reason || null, p_restock: true })
+    const { data: res, error } = await createClient().rpc('refund_sale', { p_walk_in: order.id, p_reason: reason || null, p_restock: true })
     setRefunding(null)
-    if (error) { toast.error(error.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : error.message); return }
-    // put any gift card money back on the card
-    const { data: gtx } = await createClient().from('gift_card_transactions').select('id').eq('walk_in_id', order.id).eq('kind', 'redeem').is('reversed_by', null)
-    for (const t of (gtx ?? []) as { id: string }[]) await createClient().rpc('gift_card_reverse', { p_tx: t.id })
-    // gift cards bought with this sale: unused ones are cancelled and refunded too
-    const { data: gc } = await createClient().rpc('gift_card_refund_sale', { p_walk_in: order.id })
-    const g = (gc ?? null) as { voided: string[]; kept: string[]; amount: number } | null
-    const parts = [(gtx ?? []).length ? 'gift card balance restored' : '', g?.voided.length ? `gift card ${g.voided.join(', ')} cancelled — also refund ${formatCurrency(Number(g.amount), currency)} for it` : '']
-    toast.success(['Sale refunded', ...parts.filter(Boolean)].join(' — '))
-    if (g?.kept.length) toast.warning(`Gift card ${g.kept.join(', ')} from this sale has already been used, so it was kept. Cancel it from Gift cards if needed.`)
+    if (error) { toast.error(error.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : error.message.includes('ALREADY_REFUNDED') ? 'This sale was already refunded' : error.message); return }
+    const out = res as null | { amount: number; refund_invoice_no: number; gift_card_restored: number; cards_voided: string[]; cards_kept: string[] }
+    if (!out) {
+      // database not updated yet: the older steps
+      const { data: gtx } = await createClient().from('gift_card_transactions').select('id').eq('walk_in_id', order.id).eq('kind', 'redeem').is('reversed_by', null)
+      for (const t of (gtx ?? []) as { id: string }[]) await createClient().rpc('gift_card_reverse', { p_tx: t.id })
+      await createClient().rpc('gift_card_refund_sale', { p_walk_in: order.id })
+      toast.success('Sale refunded')
+    } else {
+      toast.success([
+        `Refunded ${formatCurrency(Number(out.amount), currency)} · ${formatInvoiceNo(out.refund_invoice_no)}`,
+        Number(out.gift_card_restored) > 0 ? `${formatCurrency(Number(out.gift_card_restored), currency)} back on the gift card` : '',
+        out.cards_voided.length ? `gift card ${out.cards_voided.join(', ')} cancelled` : '',
+      ].filter(Boolean).join(' — '))
+      if (out.cards_kept.length) toast.warning(`Gift card ${out.cards_kept.join(', ')} from this sale has already been used, so it was kept. Cancel it from Gift cards if needed.`)
+    }
     setTodayOrders(prev => prev.map(o => o.id === order.id ? { ...o, payment_status: 'refunded' } : o))
+  }
+
+  /** Close the receipt; then (if the salon uses it) ask the client for a review */
+  function closeReceipt() {
+    setReceipt(null)
+    if (pendingFeedback.current) { setFeedbackWalkIn(pendingFeedback.current); pendingFeedback.current = null }
   }
 
   function clearOrder() {
@@ -656,26 +683,6 @@ export default function WalkInPage() {
     return products.filter(p => p.name.toLowerCase().includes(q))
   }, [products, searchQuery])
 
-  /** Create the gift cards bought in this order. Returns the ones created; failures are reported. */
-  async function issueCartCards(supabase: ReturnType<typeof createClient>, method: string, walkInId: string | null) {
-    const out: { code: string; amount: number; tax: number }[] = []
-    for (const c of cartCards) {
-      const base = {
-        p_amount: c.amount, p_code: c.code || null, p_payment_method: method,
-        p_purchaser_name: c.buyerName || clientName.trim() || null, p_purchaser_phone: c.buyerPhone || clientPhone.trim() || null,
-        p_recipient_name: c.recipientName || null, p_recipient_phone: null, p_note: null,
-        p_expires_on: c.expires || null, p_branch_id: branchId || null,
-      }
-      const { data, error } = await supabase.rpc('gift_card_issue', {
-        ...base, ...(walkInId ? { p_walk_in_id: walkInId } : {}), ...(c.tax > 0 ? { p_sale_tax: c.tax } : {}),
-      })
-      if (error) { toast.error(`Gift card ${c.code || formatCurrency(c.amount, currency)} wasn’t created: ${giftCardError(error.message)}`); continue }
-      const card = data as { code: string; initial_amount: number; sale_tax?: number }
-      out.push({ code: card.code, amount: Number(card.initial_amount), tax: Number(card.sale_tax ?? c.tax) })
-    }
-    return out
-  }
-
   async function handleComplete(method: PaymentMethod) {
     const hasSale = saleItemCount > 0
     if (!hasSale && cartCards.length === 0) {
@@ -693,254 +700,88 @@ export default function WalkInPage() {
     setSubmitting(true)
     const supabase = createClient()
 
-    // Only gift cards in the order: no sale is recorded (gift cards are not sales), just the cards
-    if (!hasSale) {
-      const cards = await issueCartCards(supabase, method, null)
-      setSubmitting(false)
-      if (!cards.length) return
-      setReceipt({
-        walkInId: null, createdAt: new Date().toISOString(), clientName: clientName.trim() || null, clientPhone: clientPhone.trim() || null,
-        staffName: null, items: [], subtotal: 0, discount: 0, loyalty: 0, taxPct: taxPercentage, tax: 0, total: 0,
-        giftUsed: 0, giftCode: null, tip: 0, cards, method,
-      })
-      setShowOrderSheet(false)
-      clearOrder()
-      toast.success(cards.length === 1 ? 'Gift card sold' : `${cards.length} gift cards sold`)
-      return
+    // Build the whole order; the database saves it in one go (or not at all)
+    const dealIds = new Set(dealServiceIds)
+    const dealLeft: Record<string, number> = {}
+    dealServiceIds.forEach((id) => { dealLeft[id] = (dealLeft[id] ?? 0) + 1 })
+    const serviceLines = selectedServiceIds.map((sid) => {
+      // deal components and membership/package redemptions keep their existing pricing
+      if (dealIds.has(sid) && dealLeft[sid] > 0) { dealLeft[sid]--; return { service_id: sid, price: null, options: null } }
+      if (membershipRedemptions[sid] || packageRedemptions[sid]) return { service_id: sid, price: null, options: null }
+      const svc = services.find((x) => x.id === sid)
+      const q = quoteOptions(questionsFor(pricing, sid), posAnswers[sid])
+      return { service_id: sid, price: svc ? unitFor(svc) : null, options: q.summary.length ? q.summary : null }
+    })
+    const balanceMembership = activeMemberships.find((m) => (m.membership_plans as { type?: string } | undefined)?.type === 'balance_based')
+    const payload: SalePayload = {
+      client_name: clientName.trim() || null,
+      client_phone: clientPhone.trim() || null,
+      staff_id: staffId || null,
+      branch_id: branchId || null,
+      appointment_id: hasSale ? linkedAppointmentId || null : null,
+      deal_id: hasSale ? selectedDealId || null : null,
+      notes: notes.trim() || null,
+      subtotal, service_total: serviceSubtotal, product_total: productSubtotal,
+      discount_type: discountValue ? discountType : null,
+      discount_value: parseFloat(discountValue) || 0,
+      discount_amount: discountAmount,
+      discount_reason: discountReason || (memberDiscountAmount > 0 ? 'membership' : null),
+      loyalty_redeemed: loyaltyEnabled && clientPhone.trim() ? loyaltyRedeemAmount : 0,
+      loyalty_earned: loyaltyEnabled && clientPhone.trim() ? loyaltyEarned : 0,
+      tax_amount: hasSale ? taxAmount : 0,
+      total: hasSale ? total : 0,
+      tip_amount: hasSale ? tipAmount : 0,
+      services: hasSale ? serviceLines : [],
+      products: hasSale ? selectedProducts.map((p) => ({ item_id: p.id, name: p.name, quantity: productQuantities[p.id], unit_price: Number(p.selling_price) })) : [],
+      membership_redemptions: Object.entries(membershipRedemptions).map(([service_id, membership_id]) => {
+        const svc = services.find((x) => x.id === service_id)
+        return { membership_id, service_id, amount: Number(svc?.price ?? 0), service_name: svc?.name ?? 'Service' }
+      }),
+      package_redemptions: Object.entries(packageRedemptions).map(([service_id, client_package_id]) => ({ client_package_id, service_id })),
+      balance_use: balanceUseAmount > 0 && balanceMembership ? { membership_id: balanceMembership.id, amount: balanceUseAmount } : null,
+      gift_card: hasSale && giftCard && giftPart > 0 ? { code: giftCard.code, amount: giftPart } : null,
+      new_cards: cartCards.map((c) => ({ amount: c.amount, tax: c.tax, code: c.code, buyer_name: c.buyerName, buyer_phone: c.buyerPhone, recipient_name: c.recipientName, expires: c.expires })),
+      // fully paid by gift card: no money payment
+      payments: method === 'gift_card' ? [] : [{ method, amount: amountDue }],
     }
 
-    // Take the gift card part first (locked on the server, so it can't be spent twice); put it back if the sale fails
-    let giftTx: string | null = null
-    if (giftCard && giftPart > 0) {
-      const { data: tx, error: gErr } = await supabase.rpc('gift_card_redeem', { p_code: giftCard.code, p_amount: giftPart })
-      if (gErr) { toast.error(giftCardError(gErr.message)); setGiftCard(null); setSubmitting(false); return }
-      giftTx = tx as string
-    }
-    const payMethod = giftPart > 0 && amountDue <= 0 ? 'gift_card' : method
-
-    // Flat list with quantities (duplicate IDs for qty > 1)
-    const allServiceIds = selectedServiceIds
-    const typedPhone = clientPhone.trim()
-    const { data: lookup } = typedPhone.replace(/\D/g, '').length >= 7
-      ? await supabase.rpc('client_lookup', { p_phone: typedPhone })
-      : { data: null }
-    const existingClient = (lookup as null | { client: { name: string; phone: string; loyalty_balance: number } | null })?.client ?? null
-    const canonicalPhone = existingClient?.phone || typedPhone
-    const resolvedClientName = existingClient?.name || clientName.trim() || canonicalPhone || null
-
-    if (canonicalPhone && !existingClient) {
-      await supabase.from('clients').upsert(
-        { user_id: ownerId, phone: canonicalPhone, name: resolvedClientName || canonicalPhone },
-        { onConflict: 'user_id,phone', ignoreDuplicates: true }
-      )
-    }
-
-    const { data, error } = await supabase
-      .from('walk_ins')
-      .insert({
-        user_id: ownerId,
-        client_name: resolvedClientName,
-        client_phone: canonicalPhone || null,
-        service_id: allServiceIds[0] || null,
-        staff_id: staffId || null,
-        branch_id: branchId || null,
-        payment_method: payMethod,
-        subtotal,
-        service_total: serviceSubtotal,
-        product_total: productSubtotal,
-        discount_type: discountValue ? discountType : null,
-        discount_value: parseFloat(discountValue) || 0,
-        discount_amount: discountAmount,
-        discount_reason: discountReason || (memberDiscountAmount > 0 ? 'membership' : null),
-        loyalty_redeemed: loyaltyRedeemAmount,
-        deal_id: selectedDealId || null,
-        tax_amount: taxAmount,
-        total,
-        payment_status: 'paid',
-        notes: notes.trim() || null,
-        appointment_id: linkedAppointmentId || null,
-        ...(tipAmount > 0 ? { tip_amount: tipAmount } : {}),
-        ...(giftPart > 0 ? { gift_card_amount: giftPart } : {}),
-      })
-      .select('*, services(id, name, price, duration), staff(id, name)')
-      .single()
-
-    if (error) {
-      if (giftTx) await supabase.rpc('gift_card_reverse', { p_tx: giftTx })
-      toast.error(error.message)
+    let result: SaleResult
+    try {
+      result = await completeSale(supabase, ownerId, payload)
+    } catch (e) {
+      const msg = (e as Error).message
+      toast.error(msg)
+      if (/gift card/i.test(msg)) setGiftCard(null)
       setSubmitting(false)
       return
     }
-
-    const walkinData = data as unknown as WalkIn
-    if (giftTx) supabase.rpc('gift_card_attach', { p_tx: giftTx, p_walk_in: walkinData.id }).then(() => {})
-    const soldCards = cartCards.length ? await issueCartCards(supabase, method, walkinData.id) : []
-    if (tipAmount > 0 && staffId) {
-      const { error: tipErr } = await supabase.from('walk_in_tips').insert({ walk_in_id: walkinData.id, owner_id: ownerId, staff_id: staffId, amount: tipAmount })
-      if (tipErr) toast.error(`Sale saved, but the tip wasn’t assigned: ${tipErr.message}`)
-    }
-
-    if (allServiceIds.length > 0) {
-      const dealIds = new Set(dealServiceIds)
-      const dealLeft: Record<string, number> = {}
-      dealServiceIds.forEach((id) => { dealLeft[id] = (dealLeft[id] ?? 0) + 1 })
-      const rows = allServiceIds.map(sid => {
-        // deal components and membership/package redemptions keep their existing pricing
-        if (dealIds.has(sid) && dealLeft[sid] > 0) { dealLeft[sid]--; return { walk_in_id: walkinData.id, service_id: sid, user_id: ownerId } }
-        if (membershipRedemptions[sid] || packageRedemptions[sid]) return { walk_in_id: walkinData.id, service_id: sid, user_id: ownerId }
-        const svc = services.find((x) => x.id === sid)
-        const q = quoteOptions(questionsFor(pricing, sid), posAnswers[sid])
-        return {
-          walk_in_id: walkinData.id, service_id: sid, user_id: ownerId,
-          price: svc ? unitFor(svc) : null,
-          options: q.summary.length ? q.summary : null,
-        }
-      })
-      const { error: lineErr } = await supabase.from('walk_in_services').insert(rows)
-      if (lineErr && /price|options/.test(lineErr.message)) {
-        // database without the 20261130 update
-        await supabase.from('walk_in_services').insert(allServiceIds.map(sid => ({ walk_in_id: walkinData.id, service_id: sid, user_id: ownerId })))
-      }
-    }
-    // Retail products: price and cost come from the product; stock goes down automatically
-    if (selectedProducts.length > 0) {
-      const { error: prodErr } = await supabase.from('walk_in_products').insert(
-        selectedProducts.map(p => ({
-          user_id: ownerId, walk_in_id: walkinData.id, item_id: p.id, name: p.name,
-          quantity: productQuantities[p.id], unit_price: Number(p.selling_price),
-          total: Math.round(Number(p.selling_price) * productQuantities[p.id] * 100) / 100,
-        }))
-      )
-      if (prodErr) toast.error(`Sale saved, but products weren’t recorded: ${prodErr.message}`)
-    }
-
-    if (loyaltyEnabled && canonicalPhone) {
-      const loyaltyTasks: Promise<unknown>[] = []
-      if (loyaltyRedeemAmount > 0) {
-        loyaltyTasks.push(
-          Promise.resolve(supabase.rpc('decrement_loyalty', { p_user_id: ownerId, p_phone: canonicalPhone, p_amount: loyaltyRedeemAmount })),
-          Promise.resolve(supabase.from('loyalty_transactions').insert({
-            user_id: ownerId, client_phone: canonicalPhone,
-            client_name: resolvedClientName,
-            transaction_type: 'redeemed', amount: loyaltyRedeemAmount,
-            reference_id: walkinData.id, reference_type: 'walk_in',
-          }))
-        )
-      }
-      if (loyaltyEarned > 0) {
-        loyaltyTasks.push(
-          Promise.resolve(supabase.from('clients')
-            .update({ loyalty_balance: (existingClient?.loyalty_balance ?? clientProfile?.loyalty_balance ?? 0) - loyaltyRedeemAmount + loyaltyEarned })
-            .eq('user_id', ownerId).eq('phone', canonicalPhone)),
-          Promise.resolve(supabase.from('loyalty_transactions').insert({
-            user_id: ownerId, client_phone: canonicalPhone,
-            client_name: resolvedClientName,
-            transaction_type: 'earned', amount: loyaltyEarned,
-            reference_id: walkinData.id, reference_type: 'walk_in',
-          }))
-        )
-      }
-      await Promise.all(loyaltyTasks)
-    }
-
-    // Handle membership service redemptions
-    const membRedEntries = Object.entries(membershipRedemptions)
-    if (membRedEntries.length > 0) {
-      for (const [serviceId, membershipId] of membRedEntries) {
-        const membership = activeMemberships.find(m => m.id === membershipId)
-        if (!membership) continue
-        const currentRemaining = { ...membership.services_remaining }
-        currentRemaining[serviceId] = Math.max((Number(currentRemaining[serviceId]) || 0) - 1, 0)
-        const allZero = Object.values(currentRemaining).every(v => Number(v) === 0)
-        await supabase.from('client_memberships').update({
-          services_remaining: currentRemaining,
-          ...(allZero ? { status: 'expired' } : {}),
-        }).eq('id', membershipId)
-        const svcPrice = services.find(s => s.id === serviceId)?.price ?? 0
-        const svcName = services.find(s => s.id === serviceId)?.name ?? 'Service'
-        await supabase.from('membership_transactions').insert({
-          owner_id: ownerId,
-          membership_id: membershipId,
-          type: 'service_redemption',
-          amount: svcPrice,
-          description: `Service redeemed at walk-in: ${svcName}`,
-        })
-      }
-    }
-
-    // Handle package service redemptions
-    const pkgRedEntries = Object.entries(packageRedemptions)
-    if (pkgRedEntries.length > 0) {
-      for (const [serviceId, clientPkgId] of pkgRedEntries) {
-        const clientPkg = activePackages.find(p => p.id === clientPkgId)
-        if (!clientPkg) continue
-        const currentRemaining = { ...clientPkg.services_remaining }
-        currentRemaining[serviceId] = Math.max((Number(currentRemaining[serviceId]) || 0) - 1, 0)
-        const allZero = Object.values(currentRemaining).every(v => Number(v) === 0)
-        await supabase.from('client_packages').update({
-          services_remaining: currentRemaining,
-          ...(allZero ? { status: 'used' } : {}),
-        }).eq('id', clientPkgId)
-      }
-    }
-
-    // Handle balance-based membership usage
-    if (balanceUseAmount > 0) {
-      const bm = activeMemberships.find(m => (m.membership_plans as { type?: string } | undefined)?.type === 'balance_based')
-      if (bm) {
-        await supabase.from('client_memberships').update({
-          balance: Math.max(bm.balance - balanceUseAmount, 0),
-        }).eq('id', bm.id)
-        await supabase.from('membership_transactions').insert({
-          owner_id: ownerId,
-          membership_id: bm.id,
-          type: 'balance_credit',
-          amount: balanceUseAmount,
-          description: 'Balance used for walk-in payment',
-        })
-      }
-    }
-
-    void Promise.all([
-      supabase.from('notifications').insert({
-        user_id: ownerId, type: 'payment_received',
-        title: 'Payment Received',
-        message: `${clientName || 'Walk-in client'} paid ${formatCurrency(amountDue, currency)} via ${payMethod}${giftPart > 0 && payMethod !== 'gift_card' ? ` + ${formatCurrency(giftPart, currency)} gift card` : ''}${tipAmount > 0 ? ` (incl. ${formatCurrency(tipAmount, currency)} tip)` : ''}${soldCards.length ? ` (incl. ${soldCards.length} gift card${soldCards.length > 1 ? 's' : ''})` : ''}`,
-        link: '/walkin',
-      }),
-      supabase.from('audit_log').insert({
-        user_id: ownerId, actor_role: role,
-        action: 'payment_walkin', entity_type: 'walk_in',
-        entity_id: walkinData.id,
-        details: { client: clientName, amount: total, payment: payMethod, tip: tipAmount, gift_card: giftPart },
-      }),
-    ])
 
     const svcNames = [
       ...(selectedDeal ? [selectedDeal.name + ' (Deal)'] : []),
       ...additionalServices.map(s => (serviceQuantities[s.id] ?? 1) > 1 ? `${s.name} ×${serviceQuantities[s.id]}` : s.name),
       ...selectedProducts.map(p => (productQuantities[p.id] ?? 1) > 1 ? `${p.name} ×${productQuantities[p.id]}` : p.name),
     ]
-    if (selectedProducts.length) {
+    if (hasSale && selectedProducts.length) {
       setProducts(prev => prev.map(p => productQuantities[p.id] ? { ...p, quantity: Math.max(0, Number(p.quantity) - productQuantities[p.id]) } : p))
     }
-
-    // If this walk-in came from an appointment check-in, mark it completed
-    if (linkedAppointmentId) {
-      await supabase.from('appointments').update({ status: 'completed' }).eq('id', linkedAppointmentId)
-      setLinkedAppointmentId('')
-    }
+    if (hasSale && linkedAppointmentId) setLinkedAppointmentId('')
 
     setReceipt({
-      walkInId: walkinData.id, createdAt: walkinData.created_at, clientName: walkinData.client_name ?? null, clientPhone: walkinData.client_phone ?? null,
-      staffName: (walkinData.staff as StaffMember | undefined)?.name ?? staffList.find((x) => x.id === walkinData.staff_id)?.name ?? null, items: svcNames,
-      subtotal: Number(walkinData.subtotal), discount: Number(walkinData.discount_amount ?? 0), loyalty: Number(walkinData.loyalty_redeemed ?? 0),
-      taxPct: taxPercentage, tax: taxAmount, total, giftUsed: giftPart, giftCode: giftCard?.code ?? null, tip: tipAmount, cards: soldCards, method: payMethod,
+      walkInId: result.walk_in_id, invoiceNo: result.invoice_no, createdAt: result.created_at,
+      clientName: result.client_name ?? payload.client_name, clientPhone: result.client_phone ?? payload.client_phone,
+      staffName: hasSale ? staffList.find((x) => x.id === staffId)?.name ?? null : null, items: hasSale ? svcNames : [],
+      subtotal: hasSale ? subtotal : 0, discount: hasSale ? discountAmount : 0, loyalty: hasSale ? loyaltyRedeemAmount : 0,
+      taxPct: taxPercentage, tax: hasSale ? taxAmount : 0, total: hasSale ? total : 0,
+      giftUsed: hasSale ? giftPart : 0, giftCode: hasSale ? giftCard?.code ?? null : null, tip: hasSale ? tipAmount : 0,
+      cards: result.cards, method: result.payment_method,
     })
-    if (walkinData.staff_id) setFeedbackWalkIn(walkinData)
+    // review request waits until the receipt is closed (and only if the salon uses it)
+    if (hasSale && staffId && reviewPrompt && result.walk_in_id) {
+      pendingFeedback.current = { id: result.walk_in_id, staff_id: staffId, client_name: result.client_name ?? payload.client_name ?? payload.client_phone } as unknown as WalkIn
+    }
     setShowOrderSheet(false)
     clearOrder()
-    toast.success('Walk-in recorded!')
+    toast.success(hasSale ? `Payment complete${result.invoice_no ? ` · ${formatInvoiceNo(result.invoice_no)}` : ''}` : (result.cards.length === 1 ? 'Gift card sold' : `${result.cards.length} gift cards sold`))
 
     // Refresh orders list
     await fetchOrdersForDate(ordersDate)
@@ -1323,7 +1164,7 @@ export default function WalkInPage() {
 
         {/* Tip + gift card */}
         <div className="space-y-2">
-          {saleItemCount > 0 && (<>
+          {saleItemCount > 0 && features.tips && (<>
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-medium text-gray-500 w-8">Tip</span>
               {[0, 10, 15, 20].map((pct) => {
@@ -1349,7 +1190,7 @@ export default function WalkInPage() {
             {cardsTax > 0 && (
               <div className="flex justify-between text-sm text-gray-600"><span>Tax on gift cards</span><span>+{formatCurrency(cardsTax, currency)}</span></div>
             )}
-            {saleItemCount > 0 && (giftCard ? (
+            {saleItemCount > 0 && features.gift_cards && (giftCard ? (
               <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-2.5 py-1.5 text-sm text-emerald-800">
                 <span className="flex items-center gap-1.5"><Gift className="w-3.5 h-3.5" /> Paid by gift card {giftCard.code}</span>
                 <span className="flex items-center gap-2">−{formatCurrency(giftPart, currency)}
@@ -1360,9 +1201,11 @@ export default function WalkInPage() {
                 <Gift className="w-3.5 h-3.5" /> Pay with a gift card
               </button>
             ))}
+            {features.gift_cards && (
             <button type="button" onClick={() => setSellGiftOpen(true)} className="flex items-center gap-1.5 text-xs font-medium text-emerald-700 hover:underline">
               <Plus className="w-3.5 h-3.5" /> Add a gift card to this order
             </button>
+            )}
             {(tipAmount > 0 || giftCard || cartCards.length > 0) && (
               <div className="flex justify-between items-center border-t border-dashed border-gray-200 pt-2">
                 <span className="text-sm font-semibold text-gray-900">To pay now</span>
@@ -1489,10 +1332,10 @@ export default function WalkInPage() {
             )}
           </button>
         </div>
-        <button type="button" onClick={() => { setActiveMainTab('pos'); setSellGiftOpen(true) }}
+        {features.gift_cards && <button type="button" onClick={() => { setActiveMainTab('pos'); setSellGiftOpen(true) }}
           className="hidden sm:flex items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
           <Gift className="w-3.5 h-3.5" /> Sell gift card
-        </button>
+        </button>}
         {/* Mobile: order button in header */}
         {activeMainTab === 'pos' && (
           <button
@@ -1569,6 +1412,7 @@ export default function WalkInPage() {
                     <div className="flex items-center justify-between mb-1">
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-semibold text-gray-900">{order.client_name || 'Walk-in Client'}</span>
+                        {order.invoice_no ? <span className="font-mono text-[11px] text-gray-400">{formatInvoiceNo(order.invoice_no)}</span> : null}
                         <Badge className="bg-green-50 text-green-700 border-green-200 text-xs capitalize">{order.payment_method}</Badge>
                         {refunded && <Badge className="bg-red-50 text-red-700 border-red-200 text-xs">Refunded</Badge>}
                       </div>
@@ -1964,7 +1808,7 @@ export default function WalkInPage() {
       </Dialog>
 
       {/* ── Completion Modal ── */}
-      <Dialog open={!!receipt} onOpenChange={(o) => { if (!o) setReceipt(null) }}>
+      <Dialog open={!!receipt} onOpenChange={(o) => { if (!o) closeReceipt() }}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-green-700">
@@ -2011,6 +1855,7 @@ export default function WalkInPage() {
                     currency,
                   })
                 }
+                pendingFeedback.current = null
                 setReceipt(null)
               }}
             >
@@ -2019,7 +1864,7 @@ export default function WalkInPage() {
             <Button
               size="sm"
               variant="outline"
-              onClick={() => { setReceipt(null)}}
+              onClick={() => closeReceipt()}
             >
               New sale
             </Button>
