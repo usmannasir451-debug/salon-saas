@@ -180,7 +180,7 @@ export default function ClientsPage() {
           <div key={k.label} className="rounded-2xl bg-card p-4 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
             <div className="flex items-center justify-between">
               <p className="text-[12px] font-medium tracking-wide text-gray-500 uppercase">{k.label}</p>
-              <span className="flex size-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#efeefb] to-[#fbe9f2] text-[#3c3591] dark:from-white/5 dark:to-white/5 dark:text-[#cfcbf2]"><k.icon className="size-4" /></span>
+              <span className="flex size-8 items-center justify-center rounded-xl bg-[#f1f0f7] text-[#3c3591] dark:bg-white/5 dark:text-[#cfcbf2]"><k.icon className="size-4" /></span>
             </div>
             <p className="mt-1.5 text-2xl font-bold tracking-tight text-gray-900 tabular-nums">{loading ? '—' : k.value}</p>
             <p className="mt-0.5 text-[12px] text-gray-500">{k.hint}</p>
@@ -249,7 +249,7 @@ export default function ClientsPage() {
           <div className="space-y-2 p-4">{Array.from({ length: 6 }).map((_, i) => <div key={i} className="sf-skeleton h-12" />)}</div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center px-6 py-16 text-center">
-            <span className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#efeefb] to-[#fbe9f2] text-[#3c3591]"><Users className="size-5" /></span>
+            <span className="flex size-12 items-center justify-center rounded-2xl bg-[#f1f0f7] text-[#3c3591]"><Users className="size-5" /></span>
             <p className="mt-3 font-semibold text-gray-900">{rows.length ? 'No clients match these filters' : 'No clients yet'}</p>
             <p className="mt-1 max-w-sm text-sm text-gray-500">{rows.length ? 'Try another segment or clear the filters.' : 'Clients appear here automatically from bookings and checkouts, or add one yourself.'}</p>
           </div>
@@ -278,7 +278,7 @@ export default function ClientsPage() {
                       className="cursor-pointer border-b border-[#f2f1f7] transition-colors last:border-0 hover:bg-[#f8f7fc] dark:border-white/5 dark:hover:bg-white/3">
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-3">
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e0daf8] to-[#f7d6e4] text-[12px] font-semibold text-[#2c2771]">{initials(r.name)}</span>
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#ecebf5] text-[12px] font-semibold text-[#2c2771]">{initials(r.name)}</span>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
                               <Link href={`/clients/${r.key}`} onClick={(e) => e.stopPropagation()} className="truncate font-semibold text-gray-900 hover:underline">{r.name}</Link>

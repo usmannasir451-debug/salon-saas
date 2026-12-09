@@ -178,7 +178,7 @@ export default function TeamPage() {
                     <tr key={m.id} className={`border-b border-[#efeef5] last:border-0 dark:border-white/6 ${m.status !== 'active' ? 'opacity-60' : ''}`}>
                       <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e0daf8] to-[#f7d6e4] text-xs font-semibold text-[#3c3591]">
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[#ecebf5] text-xs font-semibold text-[#3c3591]">
                             {(m.display_name || m.email).slice(0, 2).toUpperCase()}
                           </span>
                           <div className="min-w-0">
@@ -213,7 +213,7 @@ export default function TeamPage() {
           {roles.map((r) => (
             <div key={r.id} className="rounded-2xl bg-card p-5 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
               <div className="flex items-start gap-3">
-                <span className="flex size-10 items-center justify-center rounded-xl bg-gradient-to-br from-[#efeefb] to-[#fbe9f2] text-[#3c3591]"><ShieldCheck className="size-5" /></span>
+                <span className="flex size-10 items-center justify-center rounded-xl bg-[#f1f0f7] text-[#3c3591]"><ShieldCheck className="size-5" /></span>
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold text-gray-900">{r.name}</p>
                   <p className="text-xs text-gray-500">{usersPerRole.get(r.id) ?? 0} user{(usersPerRole.get(r.id) ?? 0) === 1 ? '' : 's'}{r.description ? ` · ${r.description}` : ''}</p>

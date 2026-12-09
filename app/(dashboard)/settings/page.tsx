@@ -32,6 +32,7 @@ import { Label } from '@/components/ui/label'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { countServiceStaff } from '@/lib/staff-count'
+import { BrandLoader } from '@/components/brand/BrandLoader'
 
 type MethodType = 'cash' | 'card' | 'bank_transfer' | 'other'
 type PaymentMethodConfig = { value: string; label: string; enabled: boolean; type?: MethodType }
@@ -251,7 +252,7 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-6 h-6 text-primary animate-spin" />
+        <BrandLoader />
       </div>
     )
   }

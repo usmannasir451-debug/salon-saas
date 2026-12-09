@@ -147,7 +147,7 @@ export default function InventoryPage() {
           <div key={k.label} className="rounded-2xl bg-card p-4 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
             <div className="flex items-center justify-between">
               <p className="text-[12px] font-medium tracking-wide text-gray-500 uppercase">{k.label}</p>
-              <span className={`flex size-8 items-center justify-center rounded-xl ${k.danger ? 'bg-[#fde2e2] text-[#b42318]' : k.warn ? 'bg-[#fce1cf] text-[#9a4a12]' : 'bg-gradient-to-br from-[#efeefb] to-[#fbe9f2] text-[#3c3591] dark:from-white/5 dark:to-white/5 dark:text-[#cfcbf2]'}`}><k.icon className="size-4" /></span>
+              <span className={`flex size-8 items-center justify-center rounded-xl ${k.danger ? 'bg-[#fde2e2] text-[#b42318]' : k.warn ? 'bg-[#fce1cf] text-[#9a4a12]' : 'bg-[#f1f0f7] text-[#3c3591] dark:bg-white/5 dark:text-[#cfcbf2]'}`}><k.icon className="size-4" /></span>
             </div>
             <p className="mt-1.5 text-2xl font-bold tracking-tight text-gray-900 tabular-nums">{loading ? '—' : k.value}</p>
             <p className="mt-0.5 text-[12px] text-gray-500">{k.hint}</p>
@@ -198,7 +198,7 @@ export default function InventoryPage() {
             <div className="space-y-2 p-4">{Array.from({ length: 5 }).map((_, i) => <div key={i} className="sf-skeleton h-12" />)}</div>
           ) : visible.length === 0 ? (
             <div className="flex flex-col items-center px-6 py-16 text-center">
-              <span className="flex size-12 items-center justify-center rounded-2xl bg-gradient-to-br from-[#efeefb] to-[#fbe9f2] text-[#3c3591]"><Package className="size-5" /></span>
+              <span className="flex size-12 items-center justify-center rounded-2xl bg-[#f1f0f7] text-[#3c3591]"><Package className="size-5" /></span>
               <p className="mt-3 font-semibold text-gray-900">{items.length ? 'No products match' : 'No products yet'}</p>
               <p className="mt-1 max-w-sm text-sm text-gray-500">{items.length ? 'Try another search or category.' : 'Add the products you use or sell — colour, developer, shampoo, gel polish — and set a reorder level for each.'}</p>
               {!items.length && canManage && <Button className="mt-4 gap-1.5" onClick={() => setEditing('new')}><Plus className="size-4" /> Add your first product</Button>}

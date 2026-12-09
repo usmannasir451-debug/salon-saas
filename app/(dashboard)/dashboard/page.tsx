@@ -21,15 +21,11 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, PieChart, Pie, Cell,
 } from 'recharts'
-import {
-  CalendarDays, TrendingUp, Scissors, Users, Clock, Loader2, Sparkles,
-  Building2, CheckCircle2, ReceiptText, AlertTriangle, Package,
-  TrendingDown, UserCheck, Star, Gift, CreditCard, Zap, Activity, X,
-  ArrowUpRight, ArrowDownRight, MessageCircle, Crown, Minus,
-} from 'lucide-react'
+import { CalendarDays, TrendingUp, Scissors, Users, Clock, Sparkles, Building2, CheckCircle2, ReceiptText, AlertTriangle, Package, TrendingDown, UserCheck, Star, Gift, CreditCard, Zap, Activity, X, ArrowUpRight, ArrowDownRight, MessageCircle, Crown, Minus } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
+import { BrandLoader } from '@/components/brand/BrandLoader'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -952,7 +948,7 @@ export default function DashboardPage() {
           {Array.from({ length: 3 }).map((_, i) => <SkeletonCard key={i} />)}
         </div>
         <div className="flex items-center justify-center h-32">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+          <BrandLoader />
         </div>
       </div>
     )
@@ -980,32 +976,18 @@ export default function DashboardPage() {
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
 
       {/* ── Header ── */}
-      <div className="relative overflow-hidden rounded-3xl bg-[#1f1d4f] px-6 py-7 text-white shadow-[0_24px_48px_-24px_rgb(31_29_79/0.7)] sm:px-8">
-        <div aria-hidden className="pointer-events-none absolute -top-24 -right-10 size-72 rounded-full bg-[#e9a5c6]/40 blur-3xl" />
-        <div aria-hidden className="pointer-events-none absolute -bottom-28 right-48 size-72 rounded-full bg-[#8a80d9]/45 blur-3xl" />
-        <div aria-hidden className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_1px_1px,rgb(255_255_255/0.06)_1px,transparent_0)] [background-size:22px_22px]" />
-        <div className="relative flex flex-wrap items-end justify-between gap-5">
-          <div>
-            <p className="text-[13px] font-medium text-white/60">
-              {format(new Date(), 'EEEE, MMMM d')} <span className="mx-1.5 text-white/30">·</span> {liveTime}
-            </p>
-            <h1 className="mt-1.5 !text-[28px] !leading-tight font-bold tracking-tight text-white sm:!text-[32px]">
-              {greeting()}{salonName ? <>, <span className="bg-gradient-to-r from-[#f7cfe0] via-[#dcd6f7] to-[#b9cdf7] bg-clip-text text-transparent">{salonName}</span></> : ''}
-            </h1>
-            <p className="mt-1.5 text-sm text-white/75">Here’s how the business is doing. Pick a period below to dig in.</p>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            {modOn('calendar') && (
-              <Link href="/calendar" className="inline-flex h-10 items-center gap-2 rounded-xl bg-white/10 px-4 text-sm font-medium text-white ring-1 ring-white/15 backdrop-blur transition hover:bg-white/15">
-                <CalendarDays className="size-4" /> Open calendar
-              </Link>
-            )}
-            {modOn('walkin') && (
-              <Link href="/walkin" className="inline-flex h-10 items-center gap-2 rounded-xl bg-[#ffffff] px-4 text-sm font-semibold text-[#1f1d4f] shadow-[0_6px_20px_-8px_rgb(0_0_0/0.5)] transition hover:bg-[#f4f2ff]">
-                <Zap className="size-4 text-[#b4246e]" /> New checkout
-              </Link>
-            )}
-          </div>
+      <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#e4e4ea] pb-5 dark:border-white/10">
+        <div>
+          <h1 className="!text-[26px] !leading-tight !font-semibold text-foreground">{greeting()}{salonName ? `, ${salonName}` : ''}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">{format(new Date(), 'EEEE, d MMMM')}, {liveTime}</p>
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {modOn('calendar') && (
+            <Link href="/calendar" className={buttonVariants({ variant: 'outline', className: 'h-9 gap-2' })}><CalendarDays className="size-4" /> Open calendar</Link>
+          )}
+          {modOn('walkin') && (
+            <Link href="/walkin" className={buttonVariants({ className: 'h-9 gap-2' })}><Zap className="size-4" /> New checkout</Link>
+          )}
         </div>
       </div>
 

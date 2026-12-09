@@ -220,3 +220,10 @@ Existing customers are not affected: current subscribers keep their price, and a
    - Settings → **Features**: switch tips, gift cards, loyalty and the review request on or off.
    - Settings → Payment methods: each method now has a type (Cash, Card / POS machine, Bank transfer, Other). Add each bank card machine separately (e.g. "Meezan card", "HBL card").
    - Refund a test sale from the Orders tab: the toast shows the refund invoice number.
+
+## 16. New design: sidebar, type and loading (10 Dec 2026)
+
+No database change. Push to GitHub as usual. Then check:
+- The left menu is a narrow icon bar; move the mouse over it to open it; the pin button at the top keeps it open (remembered on that computer).
+- Pages use the new type and flatter cards; the Home greeting is a plain header.
+- Slow pages show the SnipForce mark animating instead of a spinner.

@@ -5,11 +5,12 @@ import { useRouter } from 'next/navigation'
 import { format } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
-import { Star, MessageSquare, Loader2, TrendingUp } from 'lucide-react'
+import { Star, MessageSquare, TrendingUp } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
+import { BrandLoader } from '@/components/brand/BrandLoader'
 
 type Review = {
   id: string
@@ -98,7 +99,7 @@ export default function ReviewsPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-6 h-6 text-primary animate-spin" />
+        <BrandLoader />
       </div>
     )
   }

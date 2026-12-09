@@ -15,6 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
 import { Users, Plus, Pencil, Trash2, Loader2, Phone, CalendarDays, UserCheck, UserX, Wallet, Percent } from 'lucide-react'
+import { BrandLoader } from '@/components/brand/BrandLoader'
 
 const SALARY_TYPES: { value: SalaryType; label: string; color: string }[] = [
   { value: 'fixed',      label: 'Fixed',      color: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -254,7 +255,7 @@ export default function StaffPage() {
 
       {loading ? (
         <div className="flex items-center justify-center h-48">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+          <BrandLoader />
         </div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-16">

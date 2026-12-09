@@ -27,6 +27,7 @@ import {
   Phone,
   CalendarDays,
 } from 'lucide-react'
+import { BrandLoader } from '@/components/brand/BrandLoader'
 
 const emptyForm = { name: '', address: '', phone: '' }
 
@@ -132,7 +133,7 @@ export default function BranchesPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-6 h-6 text-primary animate-spin" />
+        <BrandLoader />
       </div>
     )
   }

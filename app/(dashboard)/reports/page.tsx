@@ -9,15 +9,13 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   PieChart, Pie, Cell, Legend,
 } from 'recharts'
-import {
-  TrendingUp, Zap, CreditCard, CalendarDays, Users, Package, Receipt,
-  Download, Loader2, BarChart2, RefreshCw,
-} from 'lucide-react'
+import { TrendingUp, Zap, CreditCard, CalendarDays, Users, Package, Receipt, Download, BarChart2, RefreshCw } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { BrandLoader } from '@/components/brand/BrandLoader'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -818,7 +816,7 @@ export default function ReportsPage() {
             </div>
           </div>
           {salesLoading ? (
-            <div className="flex items-center justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
+            <div className="flex items-center justify-center py-16"><BrandLoader /></div>
           ) : salesData ? (
             <>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -875,7 +873,7 @@ export default function ReportsPage() {
               </div>
             </div>
             {walkinLoading ? (
-              <div className="flex items-center justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
+              <div className="flex items-center justify-center py-16"><BrandLoader /></div>
             ) : walkinData ? (
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -944,7 +942,7 @@ export default function ReportsPage() {
             </div>
           </div>
           {payLoading ? (
-            <div className="flex items-center justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
+            <div className="flex items-center justify-center py-16"><BrandLoader /></div>
           ) : payData ? (
             <div className="grid md:grid-cols-2 gap-4">
               <Card>
@@ -997,7 +995,7 @@ export default function ReportsPage() {
               </div>
             </div>
             {apptLoading ? (
-              <div className="flex items-center justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
+              <div className="flex items-center justify-center py-16"><BrandLoader /></div>
             ) : apptData ? (
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
@@ -1039,7 +1037,7 @@ export default function ReportsPage() {
               </div>
             </div>
             {staffLoading ? (
-              <div className="flex items-center justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
+              <div className="flex items-center justify-center py-16"><BrandLoader /></div>
             ) : staffPerf ? (
               <Card>
                 <CardContent className="p-0">
@@ -1086,7 +1084,7 @@ export default function ReportsPage() {
               </div>
             </div>
             {clientLoading ? (
-              <div className="flex items-center justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
+              <div className="flex items-center justify-center py-16"><BrandLoader /></div>
             ) : clientData ? (
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -1127,7 +1125,7 @@ export default function ReportsPage() {
               </div>
             </div>
             {invLoading ? (
-              <div className="flex items-center justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
+              <div className="flex items-center justify-center py-16"><BrandLoader /></div>
             ) : invData ? (
               <>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
@@ -1188,7 +1186,7 @@ export default function ReportsPage() {
               </div>
             </div>
             {expLoading ? (
-              <div className="flex items-center justify-center py-16"><Loader2 className="w-6 h-6 animate-spin text-primary" /></div>
+              <div className="flex items-center justify-center py-16"><BrandLoader /></div>
             ) : expData ? (
               <>
                 <StatCard label="Total Expenses" value={formatAmount(expData.total)} />

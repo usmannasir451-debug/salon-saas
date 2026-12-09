@@ -48,6 +48,7 @@ import {
   User,
 } from 'lucide-react'
 import type { MembershipPlan, Package as PkgType, ClientMembership, ClientPackage, Service } from '@/lib/types'
+import { BrandLoader } from '@/components/brand/BrandLoader'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -682,7 +683,7 @@ export default function MembershipsPage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[60vh]">
-        <Loader2 className="w-6 h-6 text-primary animate-spin" />
+        <BrandLoader />
       </div>
     )
   }

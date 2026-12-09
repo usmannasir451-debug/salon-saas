@@ -18,6 +18,7 @@ import { Scissors, Plus, Pencil, Trash2, Loader2, Clock, Banknote, Tag, Gift, Li
 import { LevelPricingPanel } from '@/components/services/LevelPricingPanel'
 import { ServiceOptionsDialog } from '@/components/services/ServiceOptionsDialog'
 import { CategoriesDialog, type Category } from '@/components/services/CategoriesDialog'
+import { BrandLoader } from '@/components/brand/BrandLoader'
 
 const emptyServiceForm = { name: '', duration: '', price: '', category_id: '', description: '', processing: '', finishing: '', buffer_before: '', buffer_after: '' }
 type ServiceRow = Service & { category_id?: string | null; description?: string | null; processing_minutes?: number; finishing_minutes?: number; buffer_before?: number; buffer_after?: number }
@@ -272,7 +273,7 @@ export default function ServicesPage() {
 
           {loading ? (
             <div className="flex items-center justify-center h-48">
-              <Loader2 className="w-6 h-6 text-primary animate-spin" />
+              <BrandLoader />
             </div>
           ) : services.length === 0 ? (
             <div className="text-center py-16">
@@ -356,7 +357,7 @@ export default function ServicesPage() {
 
           {loading ? (
             <div className="flex items-center justify-center h-48">
-              <Loader2 className="w-6 h-6 text-primary animate-spin" />
+              <BrandLoader />
             </div>
           ) : deals.length === 0 ? (
             <div className="text-center py-16">

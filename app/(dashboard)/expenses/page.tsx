@@ -424,7 +424,7 @@ export default function ExpensesPage() {
           <div key={c.label} className="rounded-2xl bg-card p-4 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
             <div className="flex items-start justify-between">
               <p className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-gray-500">{c.label}</p>
-              <span className="flex size-8 items-center justify-center rounded-[10px] bg-gradient-to-br from-[#efeefb] to-[#fbe9f2] text-[#3c3591] dark:from-white/5 dark:to-white/5"><c.icon className="size-4" /></span>
+              <span className="flex size-8 items-center justify-center rounded-[10px] bg-[#f1f0f7] text-[#3c3591] dark:bg-white/5"><c.icon className="size-4" /></span>
             </div>
             <p className="mt-1 text-[22px] font-bold tracking-tight text-gray-900 tabular-nums">{c.value}</p>
             <p className="mt-0.5 truncate text-xs text-gray-500">{c.hint}</p>

@@ -13,6 +13,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { cn } from '@/lib/utils'
+import { BrandLoader } from '@/components/brand/BrandLoader'
 
 type AttendanceRow = { staff_id: string; date: string; status: AttendanceStatus }
 
@@ -157,7 +158,7 @@ export default function AttendancePage() {
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
-        <Loader2 className="w-6 h-6 text-primary animate-spin" />
+        <BrandLoader />
       </div>
     )
   }

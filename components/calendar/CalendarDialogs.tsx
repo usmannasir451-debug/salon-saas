@@ -98,7 +98,7 @@ export function ApptDetailDialog(props: {
           {/* client */}
           <div className="border-b border-[#efeef5] px-5 py-4 dark:border-white/8">
             <div className="flex items-center gap-3">
-              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#e06a9f] to-[#b4246e] text-sm font-semibold text-white">{initials}</span>
+              <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#b4246e] text-sm font-semibold text-white">{initials}</span>
               <div className="min-w-0 flex-1">
                 <Link href={`/clients/${a.client_phone && a.client_phone.replace(/\D/g, '').length >= 5 ? (a.client_phone.replace(/\D/g, '').length >= 10 ? a.client_phone.replace(/\D/g, '').slice(-10) : a.client_phone.replace(/\D/g, '')) : encodeURIComponent(a.client_name)}`} className="block truncate text-[15px] font-semibold hover:underline">{a.client_name}</Link>
                 {a.client_phone && <a href={`tel:${a.client_phone.replace(/[^\d+]/g, '')}`} className="text-[13px] text-muted-foreground hover:text-foreground">{a.client_phone}</a>}

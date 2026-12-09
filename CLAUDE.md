@@ -624,3 +624,12 @@ Migration `20261130_insights_staff_pricing.sql` (after f; idempotent). Tests: `t
 - **Feature switches**: `profiles.features` jsonb; definitions + defaults in lib/features-core.ts (`FEATURES`); server reads them in the dashboard layout into the role context; client code uses `useFeatures()`; SQL uses `salon_feature(owner, key, default)`. Only list a feature there once it is fully built. Settings → Features page: app/(dashboard)/settings/features.
 - Payment methods JSON items now carry `type`; new method values are slugged to `[a-z0-9_]`.
 - The review request (FeedbackModal) opens after the receipt is closed, never on top of it.
+
+## 24. DESIGN SYSTEM (10 Dec 2026 redesign)
+
+- **Type:** one family, Instrument Sans (OFL; woff2 files in public/fonts, @font-face in globals.css), base 14.5px; tabular figures on numbers. Headings semibold, sentence case. No ALL-CAPS labels (globals.css neutralises `.uppercase` inside the app).
+- **Colour:** canvas #f4f4f6, surfaces white, lines #e4e4ea, ink #16152b, primary #3c3591 (hover #2f2978), accent berry #b4246e only for the main "New" action, logo pink #f2a7c9 only for small brand marks (sidebar active bar, salon chip). No gradients, glows or glass: `sf-gradient` helpers are now flat tints.
+- **Shape:** radius 8px base (cards `rounded-lg`, dialogs `rounded-xl`); cards = 1px ring #e4e4ea, no drop shadow; buttons flat (no shadows).
+- **Page header:** plain h1 + one-line description; the h1's leading icon is hidden by CSS.
+- **Sidebar:** solid #1b1a3f; 64px icon rail that opens to 240px over the page on hover/keyboard focus; the pin button keeps it open and moves the page (`--sf-sidebar-w`, `html[data-sidebar="pinned"]`, localStorage `sf.sidebar.pinned`, restored before first paint by the inline script in the dashboard layout). Group headers keep the same height open or closed so items never move under the pointer.
+- **Loading:** `BrandLoader` / `PageLoader` (components/brand/BrandLoader.tsx) — the logo halves slide in and out; invisible for the first 300 ms. Use it for page or panel loads; keep `Loader2` only inside buttons. `app/(dashboard)/loading.tsx` covers route loads. Shimmer skeletons (`sf-skeleton`) stay for list placeholders.

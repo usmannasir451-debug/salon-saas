@@ -74,7 +74,7 @@ export default function Topbar({ navItems, ownerId, role, isDark, onToggleDark }
 
   return (
     <>
-      <div className="sf-glass fixed top-0 right-0 left-[248px] z-30 hidden h-14 items-center gap-3 border-b border-[#e6e5ef]/80 px-6 lg:flex dark:border-white/8">
+      <div className="fixed top-0 right-0 left-[var(--sf-sidebar-w)] z-30 hidden h-14 items-center gap-3 border-b border-[#e4e4ea] bg-white px-6 transition-[left] duration-200 ease-out lg:flex dark:border-white/8 dark:bg-[#141332]">
         <div className="flex min-w-0 items-center gap-1.5 text-[13px]">
           {crumbGroup && <span className="text-[#8c8ba3]">{crumbGroup}</span>}
           {crumbGroup && <ChevronRight className="size-3.5 text-[#c0bfd0]" />}
@@ -110,7 +110,7 @@ export default function Topbar({ navItems, ownerId, role, isDark, onToggleDark }
                 <div className="absolute top-[calc(100%+6px)] right-0 w-60 rounded-xl bg-popover p-1.5 shadow-sf-pop ring-1 ring-[#e6e5ef] dark:ring-white/10">
                   {actions.map((a) => (
                     <Link key={a.id} href={a.href} className="flex items-center gap-3 rounded-lg px-2.5 py-2 text-sm hover:bg-[#f2f1fc] dark:hover:bg-white/5">
-                      <span className="flex size-8 items-center justify-center rounded-lg bg-gradient-to-br from-[#efeefb] to-[#fbe9f2] text-[#3c3591] dark:from-white/5 dark:to-white/5 dark:text-[#cfcbf2]"><a.icon className="size-4" /></span>
+                      <span className="flex size-8 items-center justify-center rounded-lg bg-[#f1f0f7] text-[#3c3591] dark:bg-white/5 dark:text-[#cfcbf2]"><a.icon className="size-4" /></span>
                       {a.label}
                     </Link>
                   ))}

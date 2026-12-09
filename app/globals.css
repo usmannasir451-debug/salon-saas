@@ -53,9 +53,33 @@
 
 
 /* Self-hosted fonts (no runtime request to Google) */
+/* Instrument Sans (OFL), served from /public/fonts */
+/* instrument-sans-latin-ext-wght-normal */
+@font-face {
+  font-family: 'Instrument Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url(/fonts/instrument-sans-latin-ext-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF;
+}
+
+/* instrument-sans-latin-wght-normal */
+@font-face {
+  font-family: 'Instrument Sans Variable';
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400 700;
+  src: url(/fonts/instrument-sans-latin-wght-normal.woff2) format('woff2-variations');
+  unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD;
+}
+
 :root {
-  --font-inter: 'Inter Variable';
-  --font-manrope: 'Manrope Variable';
+  /* One family for the whole product: Instrument Sans (tabular figures on for numbers) */
+  --font-inter: 'Instrument Sans Variable';
+  --font-manrope: 'Instrument Sans Variable';
+  /* Sidebar width: 64px rail, 240px when pinned open (set before first paint, see dashboard layout) */
+  --sf-sidebar-w: 64px;
 }
 
 @theme inline {
@@ -117,20 +141,20 @@
   --color-popover: var(--popover);
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
-  --shadow-sf-card: 0 1px 2px rgb(23 22 58 / 0.04), 0 6px 20px -10px rgb(23 22 58 / 0.10);
-  --shadow-sf-pop: 0 2px 6px rgb(23 22 58 / 0.06), 0 24px 48px -16px rgb(23 22 58 / 0.22);
+  --shadow-sf-card: 0 1px 2px rgb(22 21 43 / 0.04);
+  --shadow-sf-pop: 0 1px 3px rgb(22 21 43 / 0.08), 0 12px 32px -12px rgb(22 21 43 / 0.24);
   --radius-sm: calc(var(--radius) * 0.6);
   --radius-md: calc(var(--radius) * 0.8);
   --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) * 1.4);
-  --radius-2xl: calc(var(--radius) * 1.8);
-  --radius-3xl: calc(var(--radius) * 2.2);
-  --radius-4xl: calc(var(--radius) * 2.6);
+  --radius-xl: calc(var(--radius) * 1.25);
+  --radius-2xl: calc(var(--radius) * 1.5);
+  --radius-3xl: calc(var(--radius) * 1.75);
+  --radius-4xl: calc(var(--radius) * 2);
 }
 
 :root {
-  --background: #f7f7fa;
-  --foreground: #17163a;
+  --background: #f4f4f6;
+  --foreground: #16152b;
   --card: #ffffff;
   --card-foreground: #17163a;
   --popover: #ffffff;
@@ -145,16 +169,16 @@
   --accent: #efeefb;
   --accent-foreground: #2c2771;
   --destructive: #d43c3c;
-  --border: #e6e5ef;
-  --input: #dddce8;
+  --border: #e4e4ea;
+  --input: #d6d6df;
   --ring: #6a5fc9;
   --chart-1: #3c3591;
   --chart-2: #cc4486;
   --chart-3: #3fb187;
   --chart-4: #8a80d9;
   --chart-5: #f0a35e;
-  --radius: 0.625rem;
-  --sidebar: #1f1d4f;
+  --radius: 0.5rem;
+  --sidebar: #1b1a3f;
   --sidebar-foreground: #e9e8f7;
   --sidebar-primary: #ffffff;
   --sidebar-primary-foreground: #1f1d4f;
@@ -162,9 +186,11 @@
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgb(255 255 255 / 0.08);
   --sidebar-ring: #8a80d9;
-  --sf-gradient: linear-gradient(120deg, #f7cfe0 0%, #e2d4f6 45%, #cfdaf7 100%);
-  --sf-gradient-strong: linear-gradient(120deg, #e9a5c6 0%, #b9a8ee 50%, #9fb6f0 100%);
+  /* gradients retired (Dec 2026 redesign): the helpers now give a flat tint */
+  --sf-gradient: linear-gradient(#f1f0f7, #f1f0f7);
+  --sf-gradient-strong: linear-gradient(#e6e4f4, #e6e4f4);
 }
+:root[data-sidebar="pinned"] { --sf-sidebar-w: 240px; }
 
 .dark {
   --background: #12112a;
@@ -198,8 +224,8 @@
   --sidebar-accent-foreground: #ffffff;
   --sidebar-border: rgb(255 255 255 / 0.07);
   --sidebar-ring: #a49cf0;
-  --sf-gradient: linear-gradient(120deg, #3a2347 0%, #2a2659 50%, #1e2b52 100%);
-  --sf-gradient-strong: linear-gradient(120deg, #6b2f5c 0%, #4a3d9a 50%, #2f4a8f 100%);
+  --sf-gradient: linear-gradient(#22214a, #22214a);
+  --sf-gradient-strong: linear-gradient(#2a2858, #2a2858);
 }
 
 @layer base {
@@ -210,9 +236,9 @@
     @apply bg-background text-foreground;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
-    font-feature-settings: "cv11", "ss01";
+    font-size: 14.5px;
   }
-  h1, h2, h3 { font-family: var(--font-heading); letter-spacing: -0.015em; }
+  h1, h2, h3 { font-family: var(--font-heading); letter-spacing: -0.01em; }
   ::selection { background: #dcd6f7; color: #17163a; }
   button:not(:disabled), [role="button"]:not([aria-disabled="true"]), a { -webkit-tap-highlight-color: transparent; }
   html {
@@ -247,33 +273,28 @@
 
 
 /* ── SnipForce app polish (applies across every dashboard page) ──────────── */
-.sf-app { background:
-  radial-gradient(1200px 400px at 100% -10%, rgb(220 214 247 / 0.45), transparent 60%),
-  radial-gradient(900px 300px at -10% -10%, rgb(247 207 224 / 0.35), transparent 60%),
-  var(--background); }
+.sf-app { background: var(--background); }
 .dark .sf-app { background: var(--background); }
 
-/* Page titles: consistent weight, size and an icon chip for the leading icon */
-.sf-main h1 { font-family: var(--font-heading); letter-spacing: -0.02em; }
-.sf-main h1.text-2xl, .sf-main h1.text-xl { font-size: 1.5rem; line-height: 2rem; font-weight: 700; }
-.sf-main h1 > svg:first-child {
-  box-sizing: content-box; width: 18px; height: 18px; padding: 8px; border-radius: 12px;
-  color: var(--primary); background: linear-gradient(135deg, #efeefb, #fbe9f2);
-  box-shadow: inset 0 0 0 1px rgb(60 53 145 / 0.08);
-}
-.dark .sf-main h1 > svg:first-child { background: #2a2858; box-shadow: none; }
+/* Page titles: plain type, no icon chips */
+.sf-main h1 { font-family: var(--font-heading); letter-spacing: -0.015em; }
+.sf-main h1.text-2xl, .sf-main h1.text-xl, .sf-main h1.text-3xl { font-size: 1.5rem; line-height: 2rem; font-weight: 600; }
+.sf-main h1 > svg:first-child { display: none; }
 .sf-main h1 + p { color: var(--muted-foreground); }
+
+/* Labels in sentence case: no tracked-out capitals anywhere in the app */
+.sf-main .uppercase, .sf-app aside .uppercase { text-transform: none; letter-spacing: 0; }
 
 /* Native form controls used across older pages */
 .sf-main select:not([data-slot]), .sf-main input[type="date"], .sf-main input[type="time"], .sf-main input[type="month"] { accent-color: var(--primary); }
 .sf-main input[type="checkbox"], .sf-main input[type="radio"] { accent-color: var(--primary); }
 
 /* Tables: quieter headers, airy rows */
-.sf-main table thead th { font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted-foreground); }
+.sf-main table thead th { font-size: 12.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted-foreground); }
 .sf-main table tbody tr { transition: background-color .12s ease; }
 
 /* Numbers line up */
-.sf-main .tabular, .sf-main td { font-variant-numeric: tabular-nums; }
+.sf-main .tabular, .sf-main td, .sf-main [class*="font-bold"], .sf-main [class*="font-semibold"] { font-variant-numeric: tabular-nums; }
 
 /* Thin, quiet scrollbars */
 .sf-app * { scrollbar-width: thin; scrollbar-color: #d0cfdc transparent; }
@@ -318,8 +339,15 @@
 .dark .text-lime-700, .dark .text-lime-800, .dark .text-lime-900 { color: var(--color-lime-300) !important; }
 .dark .text-fuchsia-700, .dark .text-fuchsia-800, .dark .text-fuchsia-900 { color: var(--color-fuchsia-300) !important; }
 
-/* Gentle page entrance */
-@keyframes sf-in { from { opacity: 0; transform: translateY(4px) } to { opacity: 1; transform: none } }
-.sf-main > div:not(:first-child) { animation: sf-in .28s ease-out both; }
-@media (prefers-reduced-motion: reduce) { .sf-main > div { animation: none !important; } }
+/* SnipForce loader: logo halves slide in and out; hidden for the first 300 ms */
+.sf-loader { opacity: 0; animation: sf-loader-show .2s ease-out .3s forwards; }
+@keyframes sf-loader-show { to { opacity: 1 } }
+.sf-loader-top { animation: sf-half-top 1.4s cubic-bezier(.65,0,.35,1) infinite; }
+.sf-loader-bottom { animation: sf-half-bottom 1.4s cubic-bezier(.65,0,.35,1) infinite; }
+@keyframes sf-half-top { 0% { transform: translateX(34px); opacity: 0 } 30%, 70% { transform: none; opacity: 1 } 100% { transform: translateX(-34px); opacity: 0 } }
+@keyframes sf-half-bottom { 0%, 10% { transform: translateX(-34px); opacity: 0 } 40%, 80% { transform: none; opacity: 1 } 100% { transform: translateX(34px); opacity: 0 } }
+@media (prefers-reduced-motion: reduce) {
+  .sf-loader-top, .sf-loader-bottom { animation: sf-pulse 1.6s ease-in-out infinite; }
+  @keyframes sf-pulse { 50% { opacity: .35 } }
+}
 .dark .border-gray-50, .dark .divide-gray-50 > * + *, .dark .divide-gray-100 > * + * { border-color: rgb(255 255 255 / 0.07) !important; }

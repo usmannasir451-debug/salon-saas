@@ -5,13 +5,14 @@ import { useRouter } from 'next/navigation'
 import { format } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
-import { Shield, Loader2, ArrowLeft, Search, Filter } from 'lucide-react'
+import { Shield, ArrowLeft, Search, Filter } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
+import { BrandLoader } from '@/components/brand/BrandLoader'
 
 type AuditEntry = {
   id: string
@@ -157,7 +158,7 @@ export default function AuditLogPage() {
         <CardContent className="p-0">
           {loading ? (
             <div className="flex items-center justify-center h-40">
-              <Loader2 className="w-6 h-6 animate-spin text-primary" />
+              <BrandLoader />
             </div>
           ) : (
             <div className="overflow-x-auto">

@@ -178,9 +178,8 @@ export default function ClientProfilePage() {
 
       {/* Header */}
       <div className="relative overflow-hidden rounded-3xl bg-card p-5 shadow-sf-card ring-1 ring-[#e6e5ef] sm:p-6 dark:ring-white/8">
-        <div aria-hidden className="sf-gradient pointer-events-none absolute inset-x-0 top-0 h-20 opacity-70" />
         <div className="relative flex flex-wrap items-end gap-4">
-          <span className="flex size-20 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#4a41b0] to-[#1f1d4f] text-2xl font-bold text-white shadow-[0_12px_28px_-12px_rgb(31_29_79/0.7)] ring-4 ring-white dark:ring-[#1b1a3a]">
+          <span className="flex size-20 shrink-0 items-center justify-center rounded-2xl bg-[#1f1d4f] text-2xl font-bold text-white shadow-[0_12px_28px_-12px_rgb(31_29_79/0.7)] ring-4 ring-white dark:ring-[#1b1a3a]">
             {s.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('')}
           </span>
           <div className="min-w-0 flex-1">
@@ -306,7 +305,7 @@ export default function ClientProfilePage() {
                         <span className="text-[12.5px] text-gray-500">{x.n}× · last {fmtDate(x.last)}</span>
                       </div>
                       <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#efeef5] dark:bg-white/8">
-                        <div className="h-full rounded-full bg-gradient-to-r from-[#8a80d9] to-[#cc4486]" style={{ width: `${(x.n / maxSvc) * 100}%` }} />
+                        <div className="h-full rounded-full bg-primary" style={{ width: `${(x.n / maxSvc) * 100}%` }} />
                       </div>
                     </div>
                   ))}
@@ -361,7 +360,7 @@ export default function ClientProfilePage() {
             ) : (
               <div className="mt-3 space-y-2.5">
                 {data.memberships.map((m) => (
-                  <div key={m.id} className="rounded-xl bg-gradient-to-br from-[#f4f1fd] to-[#fbeef5] p-3 ring-1 ring-[#e9e3fa] dark:from-white/5 dark:to-white/5 dark:ring-white/8">
+                  <div key={m.id} className="rounded-xl bg-[#f7f6fb] p-3 ring-1 ring-[#e9e8f2] dark:bg-white/5 dark:ring-white/8">
                     <div className="flex items-center justify-between">
                       <p className="flex items-center gap-1.5 font-semibold text-[#2c2771] dark:text-white"><Gem className="size-3.5" /> {m.name}</p>
                       <StatusPill status={m.status} />

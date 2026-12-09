@@ -55,6 +55,7 @@ import {
   Star,
   Zap,
 } from 'lucide-react'
+import { BrandLoader } from '@/components/brand/BrandLoader'
 
 type ServiceRef = { id: string; name: string; price: number; duration: number }
 
@@ -621,7 +622,7 @@ export default function AppointmentsPage() {
 
       {loading ? (
         <div className="flex items-center justify-center h-48">
-          <Loader2 className="w-6 h-6 text-primary animate-spin" />
+          <BrandLoader />
         </div>
       ) : filtered.length === 0 ? (
         <div className="text-center py-16 bg-white rounded-2xl border border-gray-100">

@@ -65,6 +65,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <div className="sf-app min-h-screen">
+      {/* pinned sidebar is restored before the first paint, so the page doesn't jump */}
+      <script dangerouslySetInnerHTML={{ __html: "try{document.documentElement.dataset.sidebar=localStorage.getItem('sf.sidebar.pinned')==='1'?'pinned':'rail'}catch(e){}" }} />
       <RoleProvider value={ctx}>
         <Sidebar
           salonName={profile?.salon_name ?? undefined}
@@ -79,13 +81,13 @@ export default async function DashboardLayout({ children }: { children: React.Re
           roleName={roleName}
           setupMode={setupMode}
         />
-        <div className="lg:pl-[248px]">
+        <div className="transition-[padding] duration-200 ease-out lg:pl-[var(--sf-sidebar-w)]">
           <main className="sf-main min-h-screen pt-14">
             <AccountBanner state={state} isOwner={isOwner} />
             <PermissionGuard>{children}</PermissionGuard>
           </main>
-          <footer className="py-4 text-center text-[11px] text-[#a3a2b8]">
-            SnipForce · a Mettle Technologies product
+          <footer className="py-4 text-center text-[12px] text-[#a3a2b8]">
+            SnipForce, a Mettle Technologies product
           </footer>
         </div>
         {!setupMode && <FloatingWalkIn />}
