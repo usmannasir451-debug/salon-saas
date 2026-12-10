@@ -465,6 +465,24 @@ async function main() {
     })
   }
 
+  {
+    const L = await import('../lib/dashboard-layout')
+    await t('dashboard: no layout = default order, all shown', () => {
+      const r = L.resolveLayout(null)
+      assert.equal(r[0].id, 'pulse'); assert.equal(r.length, L.WIDGETS.length); assert.ok(r.every((w) => !w.hidden))
+    })
+    await t('dashboard: saved order first, unknown dropped, new cards appended', () => {
+      const r = L.resolveLayout({ widgets: [{ id: 'staff' }, { id: 'nope' }, { id: 'pulse', hidden: true }, { id: 'staff' }] })
+      assert.deepEqual(r.slice(0, 2).map((w) => [w.id, w.hidden]), [['staff', false], ['pulse', true]])
+      assert.equal(r.length, L.WIDGETS.length)
+    })
+    await t('dashboard: modules that are off are left out; save keeps hidden flags', () => {
+      const r = L.resolveLayout(null, (w) => w.module !== 'inventory')
+      assert.ok(!r.some((w) => w.id === 'stock'))
+      assert.deepEqual(L.toLayout([{ ...L.WIDGETS[0], hidden: true }, { ...L.WIDGETS[1], hidden: false }]), { widgets: [{ id: 'pulse', hidden: true }, { id: 'insights' }] })
+    })
+  }
+
   console.log(`\n${passed} passed`)
 }
 main().catch((e) => { console.error(e); process.exit(1) })

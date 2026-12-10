@@ -8,6 +8,8 @@ import {
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { resolveLayout, SIZE_CLASS } from '@/lib/dashboard-layout'
+import { CustomizeDashboard, type LayoutData } from '@/components/dashboard/CustomizeDashboard'
 import { loadSplits, shareByMethod, type SplitLine } from '@/lib/checkout/split'
 import { useUserContext } from '@/components/RoleContext'
 import { usePhonePrefix } from '@/hooks/usePhonePrefix'
@@ -22,7 +24,7 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, PieChart, Pie, Cell,
 } from 'recharts'
-import { CalendarDays, TrendingUp, Scissors, Users, Clock, Sparkles, Building2, CheckCircle2, ReceiptText, AlertTriangle, Package, TrendingDown, UserCheck, Star, Gift, CreditCard, Zap, Activity, X, ArrowUpRight, ArrowDownRight, MessageCircle, Crown, Minus } from 'lucide-react'
+import { CalendarDays, TrendingUp, Scissors, Users, Clock, Sparkles, Building2, CheckCircle2, ReceiptText, AlertTriangle, Package, TrendingDown, UserCheck, Star, Gift, CreditCard, Zap, Activity, X, ArrowUpRight, ArrowDownRight, MessageCircle, Crown, Minus, LayoutGrid } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -328,6 +330,17 @@ export default function DashboardPage() {
   const [smartInsights, setSmartInsights] = useState<Insight[] | null>(null)
   const [pnlNet, setPnlNet]                 = useState<number | null>(null)
   const [trendYear, setTrendYear]           = useState(() => new Date().getFullYear())
+  // ── Layout: the person's own, else the salon default, else the standard order ──
+  const [layoutData, setLayoutData] = useState<LayoutData | null>(null)
+  const [customizing, setCustomizing] = useState(false)
+  useEffect(() => {
+    if (!ownerId) return
+    createClient().rpc('dashboard_layout_get').then(({ data, error }) => { if (!error && data) setLayoutData(data as LayoutData) })
+  }, [ownerId])
+  const layoutItems = useMemo(
+    () => resolveLayout(layoutData?.mine ?? layoutData?.salon ?? null, (w) => !w.module || modOn(w.module)),
+    [layoutData, modOn],
+  )
   const [liveTime, setLiveTime]             = useState(() => format(new Date(), 'h:mm a'))
 
   // ── Live clock ────────────────────────────────────────────────────────────
@@ -976,6 +989,692 @@ export default function DashboardPage() {
   const PeriodLoader = () =>
     periodLoading ? <div className="h-full bg-gray-50 animate-pulse rounded min-h-[56px]" /> : null
 
+  // ── The dashboard's cards (order and visibility come from the saved layout: Customize) ──
+  const cards: Record<string, React.ReactNode> = {
+    pulse: (
+        <Card className="border-gray-100 overflow-hidden">
+          <CardHeader className="pb-2 border-b border-gray-50">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <CardTitle className="text-base flex items-center gap-2">
+                <Activity className="w-4 h-4 text-primary" /> Business Pulse
+              </CardTitle>
+              <span className="text-xs text-gray-400">{customLabel ?? filterLabels[activeFilter]}</span>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-4 space-y-4">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
+                <p className="text-[11px] text-gray-500 mb-1">Avg Ticket</p>
+                <p className="text-lg font-bold text-gray-900">{formatAmount(metrics?.avgTicket ?? 0)}</p>
+                <p className="text-[10px] text-gray-400 mt-0.5">
+                  {metrics?.totalOrders ?? 0} paid order{(metrics?.totalOrders ?? 0) !== 1 ? 's' : ''}
+                </p>
+              </div>
+              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
+                <p className="text-[11px] text-gray-500 mb-1">Revenue / Client</p>
+                <p className="text-lg font-bold text-gray-900">{formatAmount(metrics?.revenuePerClient ?? 0)}</p>
+                <p className="text-[10px] text-gray-400 mt-0.5">
+                  {metrics?.uniqueClients ?? 0} unique client{(metrics?.uniqueClients ?? 0) !== 1 ? 's' : ''}
+                </p>
+              </div>
+              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
+                <p className="text-[11px] text-gray-500 mb-1">Completion</p>
+                <p className="text-lg font-bold text-gray-900">{formatPercent(metrics?.completionRate ?? 0)}</p>
+                <p className="text-[10px] text-gray-400 mt-0.5">appointments completed</p>
+              </div>
+              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
+                <p className="text-[11px] text-gray-500 mb-1">Discount Load</p>
+                <p className={`text-lg font-bold ${(metrics?.discountRate ?? 0) >= 12 ? 'text-amber-600' : 'text-gray-900'}`}>
+                  {formatPercent(metrics?.discountRate ?? 0)}
+                </p>
+                <p className="text-[10px] text-gray-400 mt-0.5">discounts + loyalty</p>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-semibold text-gray-700">Daily Sales Pace</p>
+                <p className="text-[10px] text-gray-400">revenue by business day</p>
+              </div>
+              {periodLoading ? (
+                <div className="h-44 bg-gray-50 animate-pulse rounded-xl" />
+              ) : dailySalesData.every(d => d.revenue === 0) ? (
+                <EmptyState icon={TrendingUp} message="No daily sales for this range yet" />
+              ) : (
+                <ResponsiveContainer width="100%" height={180}>
+                  <BarChart data={dailySalesData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" vertical={false} />
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9d9cb2' }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: '#9d9cb2' }} axisLine={false} tickLine={false}
+                      tickFormatter={v => Number(v) >= 1000 ? `${Math.round(Number(v) / 1000)}k` : String(v)} width={34} />
+                    <Tooltip formatter={(v: unknown) => formatAmount(Number(v ?? 0))} />
+                    <Bar dataKey="revenue" fill="#5b50c4" radius={[4, 4, 0, 0]} maxBarSize={34} />
+                  </BarChart>
+                </ResponsiveContainer>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+    ),
+    insights: (
+        <Card className="border-gray-100">
+          <CardHeader className="pb-2 border-b border-gray-50">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-primary" /> Business insights
+              <Link href="/reports/insights" className="ml-auto text-[11px] font-semibold text-primary hover:underline">See all</Link>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
+            <div className="space-y-3">
+              {smartInsights && smartInsights.length > 0 && <p className="text-[11px] text-gray-500 -mt-1">Your top priorities from the last 30 days</p>}
+              {(smartInsights && smartInsights.length > 0
+                ? smartInsights.map((i) => ({ title: i.title, body: i.detail, tone: (i.kind === 'good' ? 'good' : i.kind === 'growth' ? 'info' : 'warn') as 'good' | 'warn' | 'info', href: i.action?.href }))
+                : businessInsights).map((insight) => (
+                <div key={insight.title} className={`rounded-xl border px-3 py-3 ${
+                  insight.tone === 'good'
+                    ? 'border-green-100 bg-green-50'
+                    : insight.tone === 'warn'
+                      ? 'border-amber-100 bg-amber-50'
+                      : 'border-blue-100 bg-blue-50'
+                }`}>
+                  <div className="flex items-start gap-2">
+                    <div className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${
+                      insight.tone === 'good' ? 'bg-green-500' : insight.tone === 'warn' ? 'bg-amber-500' : 'bg-blue-500'
+                    }`} />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-gray-900">{insight.title}</p>
+                      <p className="text-[11px] leading-relaxed text-gray-600 mt-0.5">{insight.body}</p>
+                      {insight.href && (
+                        <Link href={insight.href} className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary mt-2 hover:underline">
+                          Review <ArrowUpRight className="w-3 h-3" />
+                        </Link>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </CardContent>
+        </Card>
+    ),
+    revenue: (
+        <Card className="border-gray-100 hover:shadow-md transition-shadow">
+          <CardContent className="pt-5 pb-4">
+            {periodLoading ? <PeriodLoader /> : (
+              <>
+                <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center mb-3">
+                  <TrendingUp className="w-5 h-5 text-blue-600" />
+                </div>
+                <div className="flex items-start justify-between gap-1 mb-0.5">
+                  <p className="text-xl font-bold text-gray-900 dark:text-white leading-tight">
+                    {formatAmount(metrics?.totalRevenue ?? 0)}
+                  </p>
+                  <ChangeBadge pct={revPct} />
+                </div>
+                <p className="text-xs text-gray-500">Total Revenue</p>
+                {((metrics?.giftPaid ?? 0) > 0 || (metrics?.giftSold ?? 0) > 0) && (
+                  <div className="mt-1.5 space-y-0.5 text-[10.5px] leading-tight text-gray-400">
+                    {(metrics?.giftPaid ?? 0) > 0 && <p>incl. {formatAmount(metrics!.giftPaid)} paid with gift cards</p>}
+                    {(metrics?.giftSold ?? 0) > 0 && <p>Gift cards sold: {formatAmount(metrics!.giftSold)} (not revenue)</p>}
+                  </div>
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+    ),
+    appointments: (
+        <Card className="border-gray-100 hover:shadow-md transition-shadow">
+          <CardContent className="pt-5 pb-4">
+            {periodLoading ? <PeriodLoader /> : (
+              <>
+                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mb-3">
+                  <CalendarDays className="w-5 h-5 text-primary" />
+                </div>
+                <div className="flex items-start justify-between gap-1 mb-0.5">
+                  <p className="text-xl font-bold text-gray-900 dark:text-white leading-tight">{metrics?.apptCount ?? 0}</p>
+                  <ChangeBadge pct={apptPct} />
+                </div>
+                <p className="text-xs text-gray-500">Appointments</p>
+              </>
+            )}
+          </CardContent>
+        </Card>
+    ),
+    walkins: (
+        <Card className="border-gray-100 hover:shadow-md transition-shadow">
+          <CardContent className="pt-5 pb-4">
+            {periodLoading ? <PeriodLoader /> : (
+              <>
+                <div className="w-10 h-10 rounded-xl bg-orange-50 flex items-center justify-center mb-3">
+                  <Zap className="w-5 h-5 text-orange-500" />
+                </div>
+                <div className="flex items-start justify-between gap-1 mb-0.5">
+                  <p className="text-xl font-bold text-gray-900 dark:text-white leading-tight">{metrics?.walkInCount ?? 0}</p>
+                  <ChangeBadge pct={wiPct} />
+                </div>
+                <p className="text-xs text-gray-500">Walk-Ins</p>
+              </>
+            )}
+          </CardContent>
+        </Card>
+    ),
+    discounts: (
+        <Card className="border-gray-100 hover:shadow-md transition-shadow">
+          <CardContent className="pt-5 pb-4">
+            {periodLoading ? <PeriodLoader /> : (
+              <>
+                <div className="w-10 h-10 rounded-xl bg-yellow-50 flex items-center justify-center mb-3">
+                  <ReceiptText className="w-5 h-5 text-yellow-600" />
+                </div>
+                <p className="text-xl font-bold text-gray-900 dark:text-white mb-0.5 leading-tight">
+                  {formatAmount(metrics?.discounts ?? 0)}
+                </p>
+                <p className="text-xs text-gray-500">Discounts Given</p>
+              </>
+            )}
+          </CardContent>
+        </Card>
+    ),
+    net_revenue: (
+        <Card className="border-gray-100 hover:shadow-md transition-shadow">
+          <CardContent className="pt-5 pb-4">
+            {periodLoading ? <PeriodLoader /> : (
+              <>
+                <div className="w-10 h-10 rounded-xl bg-green-50 flex items-center justify-center mb-3">
+                  <CheckCircle2 className="w-5 h-5 text-green-600" />
+                </div>
+                <p className="text-xl font-bold text-gray-900 dark:text-white mb-0.5 leading-tight">
+                  {formatAmount(metrics?.netRevenue ?? 0)}
+                </p>
+                <p className="text-xs text-gray-500">Net Revenue</p>
+                {(metrics?.productSales ?? 0) > 0 && (
+                  <p className="text-[10px] text-gray-400 mt-0.5">
+                    Services {formatAmount(metrics!.serviceSales)} · Products {formatAmount(metrics!.productSales)}
+                  </p>
+                )}
+                {(metrics?.loyalty ?? 0) > 0 && (
+                  <p className="text-[10px] text-gray-400 mt-0.5">
+                    incl. {formatAmount(metrics!.loyalty)} loyalty redeemed
+                  </p>
+                )}
+              </>
+            )}
+          </CardContent>
+        </Card>
+    ),
+    rating: (
+        <Card className="border-gray-100 hover:shadow-md transition-shadow">
+          <CardContent className="pt-5 pb-4">
+            <div className="w-10 h-10 rounded-xl bg-yellow-50 flex items-center justify-center mb-3">
+              <Star className="w-5 h-5 text-yellow-500" />
+            </div>
+            <div className="flex items-baseline gap-1">
+              <p className="text-xl font-bold text-gray-900 dark:text-white leading-tight">
+                {avgRating > 0 ? avgRating.toFixed(1) : '—'}
+              </p>
+              {avgRating > 0 && <span className="text-yellow-400 text-sm">★</span>}
+            </div>
+            <p className="text-xs text-gray-500">Avg Rating</p>
+            {totalReviews > 0 && <p className="text-[10px] text-gray-400 mt-0.5">{totalReviews} review{totalReviews !== 1 ? 's' : ''}</p>}
+          </CardContent>
+        </Card>
+    ),
+    profit: modOn('expenses') ? (
+          <Card className={`border-2 ${(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'border-green-200 bg-green-50 dark:bg-green-900/10 dark:border-green-800' : 'border-red-200 bg-red-50 dark:bg-red-900/10 dark:border-red-800'}`}>
+            <CardContent className="pt-5 pb-4">
+              {periodLoading ? <PeriodLoader /> : (
+                <>
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'bg-green-100' : 'bg-red-100'}`}>
+                    {(pnlNet ?? metrics?.netProfit ?? 0) >= 0
+                      ? <TrendingUp className="w-5 h-5 text-green-700" />
+                      : <TrendingDown className="w-5 h-5 text-red-600" />}
+                  </div>
+                  <p className={`text-xl font-bold leading-tight mb-0.5 ${(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'text-green-700' : 'text-red-600'}`}>
+                    {formatAmount(Math.abs(pnlNet ?? metrics?.netProfit ?? 0))}
+                  </p>
+                  <p className="text-xs text-gray-500">Net {(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'Profit' : 'Loss'}</p>
+                  {(metrics?.totalExpenses ?? 0) > 0 && (
+                    <p className="text-[10px] text-gray-400 mt-0.5">Expenses: {formatAmount(metrics!.totalExpenses)}{pnlNet !== null ? ' · after product costs' : ''}</p>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+    ) : null,
+    clients: (
+        <Card className="border-gray-100 hover:shadow-md transition-shadow">
+          <CardContent className="pt-5 pb-4">
+            {periodLoading ? <PeriodLoader /> : (
+              <>
+                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mb-3">
+                  <UserCheck className="w-5 h-5 text-primary" />
+                </div>
+                <p className="text-xl font-bold text-gray-900 dark:text-white mb-0.5 leading-tight">
+                  {metrics?.uniqueClients ?? 0}
+                </p>
+                <p className="text-xs text-gray-500">Unique Clients</p>
+              </>
+            )}
+          </CardContent>
+        </Card>
+    ),
+    completed: (
+        <Card className="border-gray-100 hover:shadow-md transition-shadow">
+          <CardContent className="pt-5 pb-4">
+            {periodLoading ? <PeriodLoader /> : (
+              <>
+                <div className="w-10 h-10 rounded-xl bg-green-50 flex items-center justify-center mb-3">
+                  <CheckCircle2 className="w-5 h-5 text-green-600" />
+                </div>
+                <p className="text-xl font-bold text-gray-900 dark:text-white mb-0.5 leading-tight">
+                  {metrics?.completedCount ?? 0}
+                </p>
+                <p className="text-xs text-gray-500">Completed</p>
+              </>
+            )}
+          </CardContent>
+        </Card>
+    ),
+    memberships: modOn('memberships') ? (
+          <Card className="border-gray-100 hover:shadow-md transition-shadow">
+            <CardContent className="pt-5 pb-4">
+              {periodLoading ? <PeriodLoader /> : (
+                <>
+                  <div className="w-10 h-10 rounded-xl bg-purple-50 flex items-center justify-center mb-3">
+                    <Crown className="w-5 h-5 text-purple-600" />
+                  </div>
+                  <p className="text-xl font-bold text-gray-900 dark:text-white mb-0.5 leading-tight">
+                    {metrics?.memSold ?? 0}
+                  </p>
+                  <p className="text-xs text-gray-500">Memberships Sold</p>
+                  {(metrics?.memRevenue ?? 0) > 0 && (
+                    <p className="text-[10px] text-purple-600 mt-0.5">{formatAmount(metrics!.memRevenue)}</p>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
+    ) : null,
+    trend: modOn('reports') ? (
+          <Card className="border-gray-100">
+            <CardHeader className="pb-2 border-b border-gray-50">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Activity className="w-4 h-4 text-primary" /> Monthly Sales Trend
+                </CardTitle>
+                <select value={trendYear} onChange={e => setTrendYear(Number(e.target.value))}
+                  className="h-7 px-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary/50 dark:bg-gray-900 dark:border-gray-700">
+                  {[new Date().getFullYear(), new Date().getFullYear() - 1, new Date().getFullYear() - 2].map(y => (
+                    <option key={y} value={y}>{y}</option>
+                  ))}
+                </select>
+              </div>
+            </CardHeader>
+            <CardContent className="pt-4">
+              {revenueTrendData.every(d => d.revenue === 0) ? (
+                <EmptyState icon={TrendingUp} message={`No revenue data for ${trendYear}`} />
+              ) : (
+                <ResponsiveContainer width="100%" height={200}>
+                  <LineChart data={revenueTrendData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" />
+                    <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false} />
+                    <YAxis tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false}
+                      tickFormatter={v => v >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : String(v)} width={36} />
+                    <Tooltip content={<ChartTooltip formatAmount={formatAmount} />} />
+                    <Line type="monotone" dataKey="revenue" stroke="#5b50c4" strokeWidth={2.5}
+                      dot={{ fill: '#5b50c4', r: 4 }} activeDot={{ r: 6 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              )}
+            </CardContent>
+          </Card>
+    ) : null,
+    sources: modOn('reports') ? (
+          <Card className="border-gray-100">
+            <CardHeader className="pb-2 border-b border-gray-50">
+              <CardTitle className="text-base flex items-center gap-2">
+                <CreditCard className="w-4 h-4 text-primary" /> Sales by Source
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4">
+              {periodLoading ? (
+                <div className="h-40 bg-gray-50 animate-pulse rounded" />
+              ) : salesBySource.length === 0 ? (
+                <EmptyState icon={TrendingUp} message="No sales data for this period" />
+              ) : (
+                <div className="flex items-center gap-4">
+                  <ResponsiveContainer width={140} height={140}>
+                    <PieChart>
+                      <Pie data={salesBySource} dataKey="value" nameKey="name"
+                        cx="50%" cy="50%" innerRadius={38} outerRadius={60} paddingAngle={3}>
+                        {salesBySource.map((entry, i) => <Cell key={i} fill={entry.color} />)}
+                      </Pie>
+                      <Tooltip formatter={(v: unknown) => formatAmount(Number(v ?? 0))} />
+                    </PieChart>
+                  </ResponsiveContainer>
+                  <div className="flex-1 space-y-2">
+                    {salesBySource.map(entry => {
+                      const total = salesBySource.reduce((s, e) => s + e.value, 0)
+                      return (
+                        <div key={entry.name} className="flex items-center gap-2">
+                          <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: entry.color }} />
+                          <span className="text-xs text-gray-600 dark:text-gray-400 flex-1">{entry.name}</span>
+                          <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">
+                            {Math.round((entry.value / total) * 100)}%
+                          </span>
+                        </div>
+                      )
+                    })}
+                    <p className="text-[10px] text-gray-400 mt-1">Total: {formatAmount(metrics?.totalRevenue ?? 0)}</p>
+                  </div>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+    ) : null,
+    services: (
+        <Card className="border-gray-100">
+          <CardHeader className="pb-2 border-b border-gray-50">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Scissors className="w-4 h-4 text-primary" /> Top Services
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
+            {periodLoading ? (
+              <div className="h-40 bg-gray-50 animate-pulse rounded" />
+            ) : servicePopularity.length === 0 ? (
+              <EmptyState icon={Scissors} message="No services data for this period" />
+            ) : (
+              <ResponsiveContainer width="100%" height={Math.max(120, servicePopularity.length * 42)}>
+                <BarChart data={servicePopularity} layout="vertical" margin={{ top: 0, right: 32, left: 8, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" horizontal={false} />
+                  <XAxis type="number" tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false} allowDecimals={false} />
+                  <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#6f6e87' }} axisLine={false} tickLine={false} width={110} />
+                  <Tooltip formatter={(v: unknown) => [Number(v ?? 0), 'Bookings']} />
+                  <Bar dataKey="count" fill="#5b50c4" radius={[0, 4, 4, 0]} maxBarSize={28} />
+                </BarChart>
+              </ResponsiveContainer>
+            )}
+          </CardContent>
+        </Card>
+    ),
+    payments: (
+        <Card className="border-gray-100">
+          <CardHeader className="pb-2 border-b border-gray-50">
+            <CardTitle className="text-base flex items-center gap-2">
+              <CreditCard className="w-4 h-4 text-primary" /> Payment Methods
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
+            {periodLoading ? (
+              <div className="h-40 bg-gray-50 animate-pulse rounded" />
+            ) : paymentBreakdown.length === 0 ? (
+              <EmptyState icon={CreditCard} message="No payment data for this period" />
+            ) : (
+              <div className="flex items-center gap-4">
+                <ResponsiveContainer width={140} height={140}>
+                  <PieChart>
+                    <Pie data={paymentBreakdown} dataKey="amount" nameKey="method"
+                      cx="50%" cy="50%" innerRadius={38} outerRadius={60} paddingAngle={3}>
+                      {paymentBreakdown.map((_, i) => <Cell key={i} fill={DONUT_COLORS[i % DONUT_COLORS.length]} />)}
+                    </Pie>
+                    <Tooltip formatter={(v: unknown) => formatAmount(Number(v ?? 0))} />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="flex-1 space-y-2">
+                  {paymentBreakdown.map(({ method, amount }, i) => {
+                    const total = paymentBreakdown.reduce((s, p) => s + p.amount, 0)
+                    return (
+                      <div key={method} className="flex items-center gap-2">
+                        <div className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                          style={{ backgroundColor: DONUT_COLORS[i % DONUT_COLORS.length] }} />
+                        <span className="text-xs text-gray-600 dark:text-gray-400 flex-1 truncate">{method}</span>
+                        <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">
+                          {Math.round((amount / total) * 100)}%
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+    ),
+    staff: (
+        <Card className="border-gray-100">
+          <CardHeader className="pb-2 border-b border-gray-50">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Users className="w-4 h-4 text-primary" /> Staff Performance
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
+            {periodLoading ? (
+              <div className="h-40 bg-gray-50 animate-pulse rounded" />
+            ) : staffPerformance.length === 0 ? (
+              <EmptyState icon={Users} message="No staff data for this period" />
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-gray-400 border-b border-gray-100">
+                      <th className="text-left pb-2 font-medium">Staff</th>
+                      <th className="text-right pb-2 font-medium">Appts</th>
+                      <th className="text-right pb-2 font-medium">Walk-ins</th>
+                      <th className="text-right pb-2 font-medium">Revenue</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-50">
+                    {staffPerformance.slice(0, 8).map((s, i) => (
+                      <tr key={s.name} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
+                        <td className="py-2">
+                          <div className="flex items-center gap-2">
+                            <div className={`w-6 h-6 rounded-lg ${STAFF_COLORS[i] ?? STAFF_COLORS[0]} flex items-center justify-center flex-shrink-0`}>
+                              <span className="text-white text-[10px] font-bold">{s.name[0]?.toUpperCase()}</span>
+                            </div>
+                            <span className="font-medium text-gray-800 dark:text-gray-200 truncate max-w-[90px]">{s.name}</span>
+                          </div>
+                        </td>
+                        <td className="py-2 text-right text-gray-600 dark:text-gray-400">{s.appts}</td>
+                        <td className="py-2 text-right text-gray-600 dark:text-gray-400">{s.walkIns}</td>
+                        <td className="py-2 text-right font-semibold text-gray-800 dark:text-gray-200">{formatAmount(s.revenue)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+    ),
+    busy: (
+        <Card className="border-gray-100">
+          <CardHeader className="pb-2 border-b border-gray-50">
+            <CardTitle className="text-base flex items-center gap-2">
+              <Clock className="w-4 h-4 text-primary" /> Busy Hours
+              <span className="text-xs font-normal text-gray-400">8AM–10PM</span>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="pt-4">
+            {periodLoading ? (
+              <div className="h-40 bg-gray-50 animate-pulse rounded" />
+            ) : Object.keys(peakHeatmap.map).length === 0 ? (
+              <EmptyState icon={Clock} message="No activity data for this period" />
+            ) : (
+              <div className="overflow-x-auto">
+                <div className="min-w-[340px]">
+                  <div className="flex mb-1">
+                    <div className="w-7 flex-shrink-0" />
+                    {HOURS.map(h => (
+                      <div key={h} className="flex-1 text-center text-[8px] text-gray-400 font-medium">
+                        {h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`}
+                      </div>
+                    ))}
+                  </div>
+                  {WEEK_DAYS.map((day, wdIdx) => (
+                    <div key={day} className="flex items-center mb-0.5">
+                      <div className="w-7 text-[9px] text-gray-500 font-medium flex-shrink-0">{day}</div>
+                      {HOURS.map(hour => {
+                        const count     = peakHeatmap.map[`${wdIdx}-${hour}`] ?? 0
+                        const intensity = count / peakHeatmap.max
+                        return (
+                          <div key={hour}
+                            className="flex-1 mx-px h-5 rounded-sm flex items-center justify-center"
+                            style={{ backgroundColor: count === 0 ? '#efeef5' : `rgba(91,80,196,${0.15 + intensity * 0.85})` }}
+                            title={`${day} ${hour}:00 — ${count}`}>
+                            {count > 0 && (
+                              <span className="text-[7px] font-bold" style={{ color: intensity > 0.5 ? '#fff' : '#5b50c4' }}>
+                                {count}
+                              </span>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  ))}
+                  <div className="flex items-center gap-1.5 mt-2 justify-end">
+                    <span className="text-[8px] text-gray-400">Low</span>
+                    {[0.15, 0.4, 0.65, 0.9].map(o => (
+                      <div key={o} className="w-3.5 h-2.5 rounded-sm" style={{ backgroundColor: `rgba(91,80,196,${o})` }} />
+                    ))}
+                    <span className="text-[8px] text-gray-400">High</span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+    ),
+    schedule: (
+        <Card className="border-gray-100">
+          <CardHeader className="pb-2 border-b border-gray-50">
+            <div className="flex items-center justify-between">
+              <CardTitle className="text-base flex items-center gap-2">
+                <Clock className="w-4 h-4 text-primary" /> Today&apos;s Schedule
+              </CardTitle>
+              <Badge className="bg-primary/10 text-primary border-primary/20 text-xs">{todayAppts.length}</Badge>
+            </div>
+          </CardHeader>
+          <CardContent className="pt-3">
+            {todayAppts.length === 0 ? (
+              <div className="flex flex-col items-center justify-center py-6 text-gray-400">
+                <CalendarDays className="w-7 h-7 mb-2 opacity-30" />
+                <p className="text-xs">No appointments today</p>
+                <p className="text-[10px] text-gray-300 mt-0.5">Start booking to see schedule</p>
+              </div>
+            ) : (
+              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                {todayAppts.map(a => {
+                  const sc = statusConfig[a.status] ?? statusConfig.pending
+                  return (
+                    <div key={a.id} className="flex items-start gap-2 text-xs">
+                      <span className="font-bold text-primary w-10 flex-shrink-0 mt-0.5">{a.appointment_time.slice(0, 5)}</span>
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium text-gray-800 dark:text-gray-200 truncate">{a.client_name}</p>
+                        {a.services && <p className="text-gray-400 text-[10px] truncate">{a.services.name}</p>}
+                      </div>
+                      <Badge className={`text-[9px] border ${sc.className} flex-shrink-0`}>{sc.label}</Badge>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+            <Link href="/appointments">
+              <Button variant="ghost" size="sm" className="w-full mt-2 text-xs text-primary hover:bg-primary/5">
+                View All Appointments
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+    ),
+    stock: modOn('inventory') ? (
+          <Card className="border-gray-100">
+            <CardHeader className="pb-2 border-b border-gray-50">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Package className="w-4 h-4 text-amber-500" /> Stock
+                </CardTitle>
+                {lowStockItems.length > 0 && (
+                  <Badge className="bg-amber-50 text-amber-700 border-amber-200 text-xs">{lowStockItems.length}</Badge>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="pt-3">
+              {stockSummary && stockSummary.items > 0 && (
+                <div className="grid grid-cols-3 gap-2 mb-3 text-center">
+                  <div className="rounded-lg bg-gray-50 dark:bg-white/5 py-2"><p className="text-sm font-bold text-gray-900">{formatAmount(stockSummary.value)}</p><p className="text-[10px] text-gray-500">on the shelf</p></div>
+                  <div className="rounded-lg bg-gray-50 dark:bg-white/5 py-2"><p className="text-sm font-bold text-gray-900">{formatAmount(stockSummary.used30)}</p><p className="text-[10px] text-gray-500">used · 30 days</p></div>
+                  <div className={`rounded-lg py-2 ${lowStockItems.length ? 'bg-amber-50 dark:bg-amber-500/10' : 'bg-gray-50 dark:bg-white/5'}`}><p className={`text-sm font-bold ${lowStockItems.length ? 'text-amber-700' : 'text-gray-900'}`}>{lowStockItems.length}</p><p className="text-[10px] text-gray-500">low</p></div>
+                </div>
+              )}
+              {lowStockItems.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-6 text-gray-400">
+                  <Package className="w-7 h-7 mb-2 opacity-30" />
+                  <p className="text-xs">All stock levels OK</p>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                  {lowStockItems.map(item => (
+                    <div key={item.id} className="flex items-center justify-between text-xs">
+                      <span className="font-medium text-gray-800 dark:text-gray-200 truncate flex-1 mr-2">{item.name}</span>
+                      <span className="text-amber-600 font-semibold flex-shrink-0">
+                        {item.quantity} {item.unit}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <Link href="/inventory">
+                <Button variant="ghost" size="sm" className="w-full mt-2 text-xs text-amber-600 hover:bg-amber-50">
+                  Manage Inventory
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+    ) : null,
+    expiring: modOn('memberships') ? (
+          <Card className="border-gray-100">
+            <CardHeader className="pb-2 border-b border-gray-50">
+              <div className="flex items-center justify-between">
+                <CardTitle className="text-base flex items-center gap-2">
+                  <Crown className="w-4 h-4 text-purple-500" /> Expiring Soon
+                </CardTitle>
+                {expiringItems.length > 0 && (
+                  <Badge className="bg-purple-50 text-purple-700 border-purple-200 text-xs">{expiringItems.length}</Badge>
+                )}
+              </div>
+            </CardHeader>
+            <CardContent className="pt-3">
+              {expiringItems.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-6 text-gray-400">
+                  <Crown className="w-7 h-7 mb-2 opacity-30" />
+                  <p className="text-xs">No memberships expiring this week</p>
+                </div>
+              ) : (
+                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                  {expiringItems.map((item, i) => (
+                    <div key={i} className="flex items-start gap-2 text-xs">
+                      <div className={`w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0 ${item.type === 'membership' ? 'bg-purple-400' : 'bg-blue-400'}`} />
+                      <div className="flex-1 min-w-0">
+                        <p className="font-medium text-gray-800 dark:text-gray-200 truncate">{item.client_name}</p>
+                        <p className="text-gray-400 text-[10px] truncate">{item.plan_name}</p>
+                      </div>
+                      <span className="text-gray-400 flex-shrink-0">{format(parseISO(item.expires_at), 'MMM d')}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <Link href="/memberships">
+                <Button variant="ghost" size="sm" className="w-full mt-2 text-xs text-purple-600 hover:bg-purple-50">
+                  Manage Memberships
+                </Button>
+              </Link>
+            </CardContent>
+          </Card>
+    ) : null,
+  }
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto space-y-6">
 
@@ -992,6 +1691,7 @@ export default function DashboardPage() {
           {modOn('walkin') && (
             <Link href="/walkin" className={buttonVariants({ className: 'h-9 gap-2' })}><Zap className="size-4" /> New checkout</Link>
           )}
+          <Button variant="outline" className="h-9 gap-2" onClick={() => setCustomizing(true)}><LayoutGrid className="size-4" /> Customize</Button>
         </div>
       </div>
 
@@ -1116,701 +1816,19 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {/* ── ROW 1: Key Metrics ── */}
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
-        <Card className="xl:col-span-2 border-gray-100 overflow-hidden">
-          <CardHeader className="pb-2 border-b border-gray-50">
-            <div className="flex items-center justify-between gap-3 flex-wrap">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Activity className="w-4 h-4 text-primary" /> Business Pulse
-              </CardTitle>
-              <span className="text-xs text-gray-400">{customLabel ?? filterLabels[activeFilter]}</span>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-4 space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
-                <p className="text-[11px] text-gray-500 mb-1">Avg Ticket</p>
-                <p className="text-lg font-bold text-gray-900">{formatAmount(metrics?.avgTicket ?? 0)}</p>
-                <p className="text-[10px] text-gray-400 mt-0.5">
-                  {metrics?.totalOrders ?? 0} paid order{(metrics?.totalOrders ?? 0) !== 1 ? 's' : ''}
-                </p>
-              </div>
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
-                <p className="text-[11px] text-gray-500 mb-1">Revenue / Client</p>
-                <p className="text-lg font-bold text-gray-900">{formatAmount(metrics?.revenuePerClient ?? 0)}</p>
-                <p className="text-[10px] text-gray-400 mt-0.5">
-                  {metrics?.uniqueClients ?? 0} unique client{(metrics?.uniqueClients ?? 0) !== 1 ? 's' : ''}
-                </p>
-              </div>
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
-                <p className="text-[11px] text-gray-500 mb-1">Completion</p>
-                <p className="text-lg font-bold text-gray-900">{formatPercent(metrics?.completionRate ?? 0)}</p>
-                <p className="text-[10px] text-gray-400 mt-0.5">appointments completed</p>
-              </div>
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
-                <p className="text-[11px] text-gray-500 mb-1">Discount Load</p>
-                <p className={`text-lg font-bold ${(metrics?.discountRate ?? 0) >= 12 ? 'text-amber-600' : 'text-gray-900'}`}>
-                  {formatPercent(metrics?.discountRate ?? 0)}
-                </p>
-                <p className="text-[10px] text-gray-400 mt-0.5">discounts + loyalty</p>
-              </div>
-            </div>
+      <CustomizeDashboard open={customizing} onOpenChange={setCustomizing} items={layoutItems} data={layoutData} onSaved={setLayoutData} />
 
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <p className="text-xs font-semibold text-gray-700">Daily Sales Pace</p>
-                <p className="text-[10px] text-gray-400">revenue by business day</p>
-              </div>
-              {periodLoading ? (
-                <div className="h-44 bg-gray-50 animate-pulse rounded-xl" />
-              ) : dailySalesData.every(d => d.revenue === 0) ? (
-                <EmptyState icon={TrendingUp} message="No daily sales for this range yet" />
-              ) : (
-                <ResponsiveContainer width="100%" height={180}>
-                  <BarChart data={dailySalesData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" vertical={false} />
-                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#9d9cb2' }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 10, fill: '#9d9cb2' }} axisLine={false} tickLine={false}
-                      tickFormatter={v => Number(v) >= 1000 ? `${Math.round(Number(v) / 1000)}k` : String(v)} width={34} />
-                    <Tooltip formatter={(v: unknown) => formatAmount(Number(v ?? 0))} />
-                    <Bar dataKey="revenue" fill="#5b50c4" radius={[4, 4, 0, 0]} maxBarSize={34} />
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="border-gray-100">
-          <CardHeader className="pb-2 border-b border-gray-50">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Sparkles className="w-4 h-4 text-primary" /> Business insights
-              <Link href="/reports/insights" className="ml-auto text-[11px] font-semibold text-primary hover:underline">See all</Link>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4">
-            <div className="space-y-3">
-              {smartInsights && smartInsights.length > 0 && <p className="text-[11px] text-gray-500 -mt-1">Your top priorities from the last 30 days</p>}
-              {(smartInsights && smartInsights.length > 0
-                ? smartInsights.map((i) => ({ title: i.title, body: i.detail, tone: (i.kind === 'good' ? 'good' : i.kind === 'growth' ? 'info' : 'warn') as 'good' | 'warn' | 'info', href: i.action?.href }))
-                : businessInsights).map((insight) => (
-                <div key={insight.title} className={`rounded-xl border px-3 py-3 ${
-                  insight.tone === 'good'
-                    ? 'border-green-100 bg-green-50'
-                    : insight.tone === 'warn'
-                      ? 'border-amber-100 bg-amber-50'
-                      : 'border-blue-100 bg-blue-50'
-                }`}>
-                  <div className="flex items-start gap-2">
-                    <div className={`w-2 h-2 rounded-full mt-1.5 flex-shrink-0 ${
-                      insight.tone === 'good' ? 'bg-green-500' : insight.tone === 'warn' ? 'bg-amber-500' : 'bg-blue-500'
-                    }`} />
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-gray-900">{insight.title}</p>
-                      <p className="text-[11px] leading-relaxed text-gray-600 mt-0.5">{insight.body}</p>
-                      {insight.href && (
-                        <Link href={insight.href} className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary mt-2 hover:underline">
-                          Review <ArrowUpRight className="w-3 h-3" />
-                        </Link>
-                      )}
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="border-gray-100 hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            {periodLoading ? <PeriodLoader /> : (
-              <>
-                <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center mb-3">
-                  <TrendingUp className="w-5 h-5 text-blue-600" />
-                </div>
-                <div className="flex items-start justify-between gap-1 mb-0.5">
-                  <p className="text-xl font-bold text-gray-900 dark:text-white leading-tight">
-                    {formatAmount(metrics?.totalRevenue ?? 0)}
-                  </p>
-                  <ChangeBadge pct={revPct} />
-                </div>
-                <p className="text-xs text-gray-500">Total Revenue</p>
-                {((metrics?.giftPaid ?? 0) > 0 || (metrics?.giftSold ?? 0) > 0) && (
-                  <div className="mt-1.5 space-y-0.5 text-[10.5px] leading-tight text-gray-400">
-                    {(metrics?.giftPaid ?? 0) > 0 && <p>incl. {formatAmount(metrics!.giftPaid)} paid with gift cards</p>}
-                    {(metrics?.giftSold ?? 0) > 0 && <p>Gift cards sold: {formatAmount(metrics!.giftSold)} (not revenue)</p>}
-                  </div>
-                )}
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="border-gray-100 hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            {periodLoading ? <PeriodLoader /> : (
-              <>
-                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mb-3">
-                  <CalendarDays className="w-5 h-5 text-primary" />
-                </div>
-                <div className="flex items-start justify-between gap-1 mb-0.5">
-                  <p className="text-xl font-bold text-gray-900 dark:text-white leading-tight">{metrics?.apptCount ?? 0}</p>
-                  <ChangeBadge pct={apptPct} />
-                </div>
-                <p className="text-xs text-gray-500">Appointments</p>
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="border-gray-100 hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            {periodLoading ? <PeriodLoader /> : (
-              <>
-                <div className="w-10 h-10 rounded-xl bg-orange-50 flex items-center justify-center mb-3">
-                  <Zap className="w-5 h-5 text-orange-500" />
-                </div>
-                <div className="flex items-start justify-between gap-1 mb-0.5">
-                  <p className="text-xl font-bold text-gray-900 dark:text-white leading-tight">{metrics?.walkInCount ?? 0}</p>
-                  <ChangeBadge pct={wiPct} />
-                </div>
-                <p className="text-xs text-gray-500">Walk-Ins</p>
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="border-gray-100 hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            {periodLoading ? <PeriodLoader /> : (
-              <>
-                <div className="w-10 h-10 rounded-xl bg-yellow-50 flex items-center justify-center mb-3">
-                  <ReceiptText className="w-5 h-5 text-yellow-600" />
-                </div>
-                <p className="text-xl font-bold text-gray-900 dark:text-white mb-0.5 leading-tight">
-                  {formatAmount(metrics?.discounts ?? 0)}
-                </p>
-                <p className="text-xs text-gray-500">Discounts Given</p>
-              </>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* ── ROW 2: Financial ── */}
-      <div className={`grid grid-cols-2 gap-4 ${modOn('expenses') ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}>
-        <Card className="border-gray-100 hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            {periodLoading ? <PeriodLoader /> : (
-              <>
-                <div className="w-10 h-10 rounded-xl bg-green-50 flex items-center justify-center mb-3">
-                  <CheckCircle2 className="w-5 h-5 text-green-600" />
-                </div>
-                <p className="text-xl font-bold text-gray-900 dark:text-white mb-0.5 leading-tight">
-                  {formatAmount(metrics?.netRevenue ?? 0)}
-                </p>
-                <p className="text-xs text-gray-500">Net Revenue</p>
-                {(metrics?.productSales ?? 0) > 0 && (
-                  <p className="text-[10px] text-gray-400 mt-0.5">
-                    Services {formatAmount(metrics!.serviceSales)} · Products {formatAmount(metrics!.productSales)}
-                  </p>
-                )}
-                {(metrics?.loyalty ?? 0) > 0 && (
-                  <p className="text-[10px] text-gray-400 mt-0.5">
-                    incl. {formatAmount(metrics!.loyalty)} loyalty redeemed
-                  </p>
-                )}
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="border-gray-100 hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            <div className="w-10 h-10 rounded-xl bg-yellow-50 flex items-center justify-center mb-3">
-              <Star className="w-5 h-5 text-yellow-500" />
-            </div>
-            <div className="flex items-baseline gap-1">
-              <p className="text-xl font-bold text-gray-900 dark:text-white leading-tight">
-                {avgRating > 0 ? avgRating.toFixed(1) : '—'}
-              </p>
-              {avgRating > 0 && <span className="text-yellow-400 text-sm">★</span>}
-            </div>
-            <p className="text-xs text-gray-500">Avg Rating</p>
-            {totalReviews > 0 && <p className="text-[10px] text-gray-400 mt-0.5">{totalReviews} review{totalReviews !== 1 ? 's' : ''}</p>}
-          </CardContent>
-        </Card>
-
-        {modOn('expenses') && (
-          <Card className={`border-2 ${(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'border-green-200 bg-green-50 dark:bg-green-900/10 dark:border-green-800' : 'border-red-200 bg-red-50 dark:bg-red-900/10 dark:border-red-800'}`}>
-            <CardContent className="pt-5 pb-4">
-              {periodLoading ? <PeriodLoader /> : (
-                <>
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'bg-green-100' : 'bg-red-100'}`}>
-                    {(pnlNet ?? metrics?.netProfit ?? 0) >= 0
-                      ? <TrendingUp className="w-5 h-5 text-green-700" />
-                      : <TrendingDown className="w-5 h-5 text-red-600" />}
-                  </div>
-                  <p className={`text-xl font-bold leading-tight mb-0.5 ${(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'text-green-700' : 'text-red-600'}`}>
-                    {formatAmount(Math.abs(pnlNet ?? metrics?.netProfit ?? 0))}
-                  </p>
-                  <p className="text-xs text-gray-500">Net {(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'Profit' : 'Loss'}</p>
-                  {(metrics?.totalExpenses ?? 0) > 0 && (
-                    <p className="text-[10px] text-gray-400 mt-0.5">Expenses: {formatAmount(metrics!.totalExpenses)}{pnlNet !== null ? ' · after product costs' : ''}</p>
-                  )}
-                </>
-              )}
-            </CardContent>
-          </Card>
+      {/* ── Cards, in the order chosen under Customize ── */}
+      <div className="grid grid-cols-2 lg:grid-cols-12 gap-4">
+        {layoutItems.filter((w) => !w.hidden).map((w) => {
+          const el = cards[w.id]
+          return el ? <div key={w.id} data-widget={w.id} className={`${SIZE_CLASS[w.size]} min-w-0 [&>*]:h-full`}>{el}</div> : null
+        })}
+        {layoutItems.every((w) => w.hidden) && (
+          <div className="col-span-2 lg:col-span-12 rounded-lg border border-dashed border-gray-300 py-12 text-center text-sm text-gray-500">
+            All cards are hidden. Use Customize to choose what Home shows.
+          </div>
         )}
-      </div>
-
-      {/* ── ROW 3: Clients + Completed + Memberships ── */}
-      <div className={`grid grid-cols-2 gap-4 ${modOn('memberships') ? 'lg:grid-cols-3' : 'lg:grid-cols-2'}`}>
-        <Card className="border-gray-100 hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            {periodLoading ? <PeriodLoader /> : (
-              <>
-                <div className="w-10 h-10 rounded-xl bg-primary/10 flex items-center justify-center mb-3">
-                  <UserCheck className="w-5 h-5 text-primary" />
-                </div>
-                <p className="text-xl font-bold text-gray-900 dark:text-white mb-0.5 leading-tight">
-                  {metrics?.uniqueClients ?? 0}
-                </p>
-                <p className="text-xs text-gray-500">Unique Clients</p>
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="border-gray-100 hover:shadow-md transition-shadow">
-          <CardContent className="pt-5 pb-4">
-            {periodLoading ? <PeriodLoader /> : (
-              <>
-                <div className="w-10 h-10 rounded-xl bg-green-50 flex items-center justify-center mb-3">
-                  <CheckCircle2 className="w-5 h-5 text-green-600" />
-                </div>
-                <p className="text-xl font-bold text-gray-900 dark:text-white mb-0.5 leading-tight">
-                  {metrics?.completedCount ?? 0}
-                </p>
-                <p className="text-xs text-gray-500">Completed</p>
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        {modOn('memberships') && (
-          <Card className="border-gray-100 hover:shadow-md transition-shadow">
-            <CardContent className="pt-5 pb-4">
-              {periodLoading ? <PeriodLoader /> : (
-                <>
-                  <div className="w-10 h-10 rounded-xl bg-purple-50 flex items-center justify-center mb-3">
-                    <Crown className="w-5 h-5 text-purple-600" />
-                  </div>
-                  <p className="text-xl font-bold text-gray-900 dark:text-white mb-0.5 leading-tight">
-                    {metrics?.memSold ?? 0}
-                  </p>
-                  <p className="text-xs text-gray-500">Memberships Sold</p>
-                  {(metrics?.memRevenue ?? 0) > 0 && (
-                    <p className="text-[10px] text-purple-600 mt-0.5">{formatAmount(metrics!.memRevenue)}</p>
-                  )}
-                </>
-              )}
-            </CardContent>
-          </Card>
-        )}
-      </div>
-
-      {/* ── ROW 4: Revenue Trend + Sales by Source ── */}
-      {modOn('reports') && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          <Card className="border-gray-100">
-            <CardHeader className="pb-2 border-b border-gray-50">
-              <div className="flex items-center justify-between flex-wrap gap-2">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Activity className="w-4 h-4 text-primary" /> Monthly Sales Trend
-                </CardTitle>
-                <select value={trendYear} onChange={e => setTrendYear(Number(e.target.value))}
-                  className="h-7 px-2 text-xs border border-gray-200 rounded-lg bg-white focus:outline-none focus:ring-1 focus:ring-primary/50 dark:bg-gray-900 dark:border-gray-700">
-                  {[new Date().getFullYear(), new Date().getFullYear() - 1, new Date().getFullYear() - 2].map(y => (
-                    <option key={y} value={y}>{y}</option>
-                  ))}
-                </select>
-              </div>
-            </CardHeader>
-            <CardContent className="pt-4">
-              {revenueTrendData.every(d => d.revenue === 0) ? (
-                <EmptyState icon={TrendingUp} message={`No revenue data for ${trendYear}`} />
-              ) : (
-                <ResponsiveContainer width="100%" height={200}>
-                  <LineChart data={revenueTrendData} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" />
-                    <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false}
-                      tickFormatter={v => v >= 1000 ? `${(Number(v) / 1000).toFixed(0)}k` : String(v)} width={36} />
-                    <Tooltip content={<ChartTooltip formatAmount={formatAmount} />} />
-                    <Line type="monotone" dataKey="revenue" stroke="#5b50c4" strokeWidth={2.5}
-                      dot={{ fill: '#5b50c4', r: 4 }} activeDot={{ r: 6 }} />
-                  </LineChart>
-                </ResponsiveContainer>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="border-gray-100">
-            <CardHeader className="pb-2 border-b border-gray-50">
-              <CardTitle className="text-base flex items-center gap-2">
-                <CreditCard className="w-4 h-4 text-primary" /> Sales by Source
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="pt-4">
-              {periodLoading ? (
-                <div className="h-40 bg-gray-50 animate-pulse rounded" />
-              ) : salesBySource.length === 0 ? (
-                <EmptyState icon={TrendingUp} message="No sales data for this period" />
-              ) : (
-                <div className="flex items-center gap-4">
-                  <ResponsiveContainer width={140} height={140}>
-                    <PieChart>
-                      <Pie data={salesBySource} dataKey="value" nameKey="name"
-                        cx="50%" cy="50%" innerRadius={38} outerRadius={60} paddingAngle={3}>
-                        {salesBySource.map((entry, i) => <Cell key={i} fill={entry.color} />)}
-                      </Pie>
-                      <Tooltip formatter={(v: unknown) => formatAmount(Number(v ?? 0))} />
-                    </PieChart>
-                  </ResponsiveContainer>
-                  <div className="flex-1 space-y-2">
-                    {salesBySource.map(entry => {
-                      const total = salesBySource.reduce((s, e) => s + e.value, 0)
-                      return (
-                        <div key={entry.name} className="flex items-center gap-2">
-                          <div className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: entry.color }} />
-                          <span className="text-xs text-gray-600 dark:text-gray-400 flex-1">{entry.name}</span>
-                          <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">
-                            {Math.round((entry.value / total) * 100)}%
-                          </span>
-                        </div>
-                      )
-                    })}
-                    <p className="text-[10px] text-gray-400 mt-1">Total: {formatAmount(metrics?.totalRevenue ?? 0)}</p>
-                  </div>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
-
-      {/* ── ROW 5: Service Popularity + Payment Methods ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card className="border-gray-100">
-          <CardHeader className="pb-2 border-b border-gray-50">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Scissors className="w-4 h-4 text-primary" /> Top Services
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4">
-            {periodLoading ? (
-              <div className="h-40 bg-gray-50 animate-pulse rounded" />
-            ) : servicePopularity.length === 0 ? (
-              <EmptyState icon={Scissors} message="No services data for this period" />
-            ) : (
-              <ResponsiveContainer width="100%" height={Math.max(120, servicePopularity.length * 42)}>
-                <BarChart data={servicePopularity} layout="vertical" margin={{ top: 0, right: 32, left: 8, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#efeef5" horizontal={false} />
-                  <XAxis type="number" tick={{ fontSize: 11, fill: '#9d9cb2' }} axisLine={false} tickLine={false} allowDecimals={false} />
-                  <YAxis type="category" dataKey="name" tick={{ fontSize: 11, fill: '#6f6e87' }} axisLine={false} tickLine={false} width={110} />
-                  <Tooltip formatter={(v: unknown) => [Number(v ?? 0), 'Bookings']} />
-                  <Bar dataKey="count" fill="#5b50c4" radius={[0, 4, 4, 0]} maxBarSize={28} />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="border-gray-100">
-          <CardHeader className="pb-2 border-b border-gray-50">
-            <CardTitle className="text-base flex items-center gap-2">
-              <CreditCard className="w-4 h-4 text-primary" /> Payment Methods
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4">
-            {periodLoading ? (
-              <div className="h-40 bg-gray-50 animate-pulse rounded" />
-            ) : paymentBreakdown.length === 0 ? (
-              <EmptyState icon={CreditCard} message="No payment data for this period" />
-            ) : (
-              <div className="flex items-center gap-4">
-                <ResponsiveContainer width={140} height={140}>
-                  <PieChart>
-                    <Pie data={paymentBreakdown} dataKey="amount" nameKey="method"
-                      cx="50%" cy="50%" innerRadius={38} outerRadius={60} paddingAngle={3}>
-                      {paymentBreakdown.map((_, i) => <Cell key={i} fill={DONUT_COLORS[i % DONUT_COLORS.length]} />)}
-                    </Pie>
-                    <Tooltip formatter={(v: unknown) => formatAmount(Number(v ?? 0))} />
-                  </PieChart>
-                </ResponsiveContainer>
-                <div className="flex-1 space-y-2">
-                  {paymentBreakdown.map(({ method, amount }, i) => {
-                    const total = paymentBreakdown.reduce((s, p) => s + p.amount, 0)
-                    return (
-                      <div key={method} className="flex items-center gap-2">
-                        <div className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                          style={{ backgroundColor: DONUT_COLORS[i % DONUT_COLORS.length] }} />
-                        <span className="text-xs text-gray-600 dark:text-gray-400 flex-1 truncate">{method}</span>
-                        <span className="text-xs font-semibold text-gray-800 dark:text-gray-200">
-                          {Math.round((amount / total) * 100)}%
-                        </span>
-                      </div>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* ── ROW 6: Staff Performance + Busy Hours ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <Card className="border-gray-100">
-          <CardHeader className="pb-2 border-b border-gray-50">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Users className="w-4 h-4 text-primary" /> Staff Performance
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4">
-            {periodLoading ? (
-              <div className="h-40 bg-gray-50 animate-pulse rounded" />
-            ) : staffPerformance.length === 0 ? (
-              <EmptyState icon={Users} message="No staff data for this period" />
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs">
-                  <thead>
-                    <tr className="text-gray-400 border-b border-gray-100">
-                      <th className="text-left pb-2 font-medium">Staff</th>
-                      <th className="text-right pb-2 font-medium">Appts</th>
-                      <th className="text-right pb-2 font-medium">Walk-ins</th>
-                      <th className="text-right pb-2 font-medium">Revenue</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-50">
-                    {staffPerformance.slice(0, 8).map((s, i) => (
-                      <tr key={s.name} className="hover:bg-gray-50 dark:hover:bg-gray-800/50">
-                        <td className="py-2">
-                          <div className="flex items-center gap-2">
-                            <div className={`w-6 h-6 rounded-lg ${STAFF_COLORS[i] ?? STAFF_COLORS[0]} flex items-center justify-center flex-shrink-0`}>
-                              <span className="text-white text-[10px] font-bold">{s.name[0]?.toUpperCase()}</span>
-                            </div>
-                            <span className="font-medium text-gray-800 dark:text-gray-200 truncate max-w-[90px]">{s.name}</span>
-                          </div>
-                        </td>
-                        <td className="py-2 text-right text-gray-600 dark:text-gray-400">{s.appts}</td>
-                        <td className="py-2 text-right text-gray-600 dark:text-gray-400">{s.walkIns}</td>
-                        <td className="py-2 text-right font-semibold text-gray-800 dark:text-gray-200">{formatAmount(s.revenue)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="border-gray-100">
-          <CardHeader className="pb-2 border-b border-gray-50">
-            <CardTitle className="text-base flex items-center gap-2">
-              <Clock className="w-4 h-4 text-primary" /> Busy Hours
-              <span className="text-xs font-normal text-gray-400">8AM–10PM</span>
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="pt-4">
-            {periodLoading ? (
-              <div className="h-40 bg-gray-50 animate-pulse rounded" />
-            ) : Object.keys(peakHeatmap.map).length === 0 ? (
-              <EmptyState icon={Clock} message="No activity data for this period" />
-            ) : (
-              <div className="overflow-x-auto">
-                <div className="min-w-[340px]">
-                  <div className="flex mb-1">
-                    <div className="w-7 flex-shrink-0" />
-                    {HOURS.map(h => (
-                      <div key={h} className="flex-1 text-center text-[8px] text-gray-400 font-medium">
-                        {h < 12 ? `${h}a` : h === 12 ? '12p' : `${h - 12}p`}
-                      </div>
-                    ))}
-                  </div>
-                  {WEEK_DAYS.map((day, wdIdx) => (
-                    <div key={day} className="flex items-center mb-0.5">
-                      <div className="w-7 text-[9px] text-gray-500 font-medium flex-shrink-0">{day}</div>
-                      {HOURS.map(hour => {
-                        const count     = peakHeatmap.map[`${wdIdx}-${hour}`] ?? 0
-                        const intensity = count / peakHeatmap.max
-                        return (
-                          <div key={hour}
-                            className="flex-1 mx-px h-5 rounded-sm flex items-center justify-center"
-                            style={{ backgroundColor: count === 0 ? '#efeef5' : `rgba(91,80,196,${0.15 + intensity * 0.85})` }}
-                            title={`${day} ${hour}:00 — ${count}`}>
-                            {count > 0 && (
-                              <span className="text-[7px] font-bold" style={{ color: intensity > 0.5 ? '#fff' : '#5b50c4' }}>
-                                {count}
-                              </span>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  ))}
-                  <div className="flex items-center gap-1.5 mt-2 justify-end">
-                    <span className="text-[8px] text-gray-400">Low</span>
-                    {[0.15, 0.4, 0.65, 0.9].map(o => (
-                      <div key={o} className="w-3.5 h-2.5 rounded-sm" style={{ backgroundColor: `rgba(91,80,196,${o})` }} />
-                    ))}
-                    <span className="text-[8px] text-gray-400">High</span>
-                  </div>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* ── ROW 7: Quick Info ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Today's Appointments */}
-        <Card className="border-gray-100">
-          <CardHeader className="pb-2 border-b border-gray-50">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-base flex items-center gap-2">
-                <Clock className="w-4 h-4 text-primary" /> Today&apos;s Schedule
-              </CardTitle>
-              <Badge className="bg-primary/10 text-primary border-primary/20 text-xs">{todayAppts.length}</Badge>
-            </div>
-          </CardHeader>
-          <CardContent className="pt-3">
-            {todayAppts.length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-6 text-gray-400">
-                <CalendarDays className="w-7 h-7 mb-2 opacity-30" />
-                <p className="text-xs">No appointments today</p>
-                <p className="text-[10px] text-gray-300 mt-0.5">Start booking to see schedule</p>
-              </div>
-            ) : (
-              <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                {todayAppts.map(a => {
-                  const sc = statusConfig[a.status] ?? statusConfig.pending
-                  return (
-                    <div key={a.id} className="flex items-start gap-2 text-xs">
-                      <span className="font-bold text-primary w-10 flex-shrink-0 mt-0.5">{a.appointment_time.slice(0, 5)}</span>
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-gray-800 dark:text-gray-200 truncate">{a.client_name}</p>
-                        {a.services && <p className="text-gray-400 text-[10px] truncate">{a.services.name}</p>}
-                      </div>
-                      <Badge className={`text-[9px] border ${sc.className} flex-shrink-0`}>{sc.label}</Badge>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-            <Link href="/appointments">
-              <Button variant="ghost" size="sm" className="w-full mt-2 text-xs text-primary hover:bg-primary/5">
-                View All Appointments
-              </Button>
-            </Link>
-          </CardContent>
-        </Card>
-
-        {/* Low Stock */}
-        {modOn('inventory') ? (
-          <Card className="border-gray-100">
-            <CardHeader className="pb-2 border-b border-gray-50">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Package className="w-4 h-4 text-amber-500" /> Stock
-                </CardTitle>
-                {lowStockItems.length > 0 && (
-                  <Badge className="bg-amber-50 text-amber-700 border-amber-200 text-xs">{lowStockItems.length}</Badge>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className="pt-3">
-              {stockSummary && stockSummary.items > 0 && (
-                <div className="grid grid-cols-3 gap-2 mb-3 text-center">
-                  <div className="rounded-lg bg-gray-50 dark:bg-white/5 py-2"><p className="text-sm font-bold text-gray-900">{formatAmount(stockSummary.value)}</p><p className="text-[10px] text-gray-500">on the shelf</p></div>
-                  <div className="rounded-lg bg-gray-50 dark:bg-white/5 py-2"><p className="text-sm font-bold text-gray-900">{formatAmount(stockSummary.used30)}</p><p className="text-[10px] text-gray-500">used · 30 days</p></div>
-                  <div className={`rounded-lg py-2 ${lowStockItems.length ? 'bg-amber-50 dark:bg-amber-500/10' : 'bg-gray-50 dark:bg-white/5'}`}><p className={`text-sm font-bold ${lowStockItems.length ? 'text-amber-700' : 'text-gray-900'}`}>{lowStockItems.length}</p><p className="text-[10px] text-gray-500">low</p></div>
-                </div>
-              )}
-              {lowStockItems.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-6 text-gray-400">
-                  <Package className="w-7 h-7 mb-2 opacity-30" />
-                  <p className="text-xs">All stock levels OK</p>
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                  {lowStockItems.map(item => (
-                    <div key={item.id} className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-gray-800 dark:text-gray-200 truncate flex-1 mr-2">{item.name}</span>
-                      <span className="text-amber-600 font-semibold flex-shrink-0">
-                        {item.quantity} {item.unit}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <Link href="/inventory">
-                <Button variant="ghost" size="sm" className="w-full mt-2 text-xs text-amber-600 hover:bg-amber-50">
-                  Manage Inventory
-                </Button>
-              </Link>
-            </CardContent>
-          </Card>
-        ) : <div />}
-
-        {/* Expiring Memberships */}
-        {modOn('memberships') ? (
-          <Card className="border-gray-100">
-            <CardHeader className="pb-2 border-b border-gray-50">
-              <div className="flex items-center justify-between">
-                <CardTitle className="text-base flex items-center gap-2">
-                  <Crown className="w-4 h-4 text-purple-500" /> Expiring Soon
-                </CardTitle>
-                {expiringItems.length > 0 && (
-                  <Badge className="bg-purple-50 text-purple-700 border-purple-200 text-xs">{expiringItems.length}</Badge>
-                )}
-              </div>
-            </CardHeader>
-            <CardContent className="pt-3">
-              {expiringItems.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-6 text-gray-400">
-                  <Crown className="w-7 h-7 mb-2 opacity-30" />
-                  <p className="text-xs">No memberships expiring this week</p>
-                </div>
-              ) : (
-                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
-                  {expiringItems.map((item, i) => (
-                    <div key={i} className="flex items-start gap-2 text-xs">
-                      <div className={`w-1.5 h-1.5 rounded-full mt-1.5 flex-shrink-0 ${item.type === 'membership' ? 'bg-purple-400' : 'bg-blue-400'}`} />
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-gray-800 dark:text-gray-200 truncate">{item.client_name}</p>
-                        <p className="text-gray-400 text-[10px] truncate">{item.plan_name}</p>
-                      </div>
-                      <span className="text-gray-400 flex-shrink-0">{format(parseISO(item.expires_at), 'MMM d')}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <Link href="/memberships">
-                <Button variant="ghost" size="sm" className="w-full mt-2 text-xs text-purple-600 hover:bg-purple-50">
-                  Manage Memberships
-                </Button>
-              </Link>
-            </CardContent>
-          </Card>
-        ) : <div />}
       </div>
 
     </div>

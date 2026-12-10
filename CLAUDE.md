@@ -673,3 +673,11 @@ Migration `20261130_insights_staff_pricing.sql` (after f; idempotent). Tests: `t
 - **Blind count:** cashiers don't see the expected cash of an open shift (only owner/managers, `shift_supervisor`); everyone sees the result after closing.
 - **Tips:** cash tips stay in the drawer; "Pay tips" records a `tips_payout` to a team member (the dialog suggests what they earned this shift). The report lists tips earned and paid per person.
 - **UI:** /shifts (Front desk; shown only when the feature is on; starts on the location last used at the till, `localStorage sf.lastBranch`), components/shifts/* (dialogs, `ShiftReportView` for screen / 80 / 58 mm / A4), print page /print/shift/[id]?paper=80|58|a4&auto=1 (A4 → browser "Save as PDF"). Checkout shows "No shift open… Open shift" and disables payment buttons when needed; in multi-location salons it asks for the location first.
+
+## 29. CUSTOMIZABLE HOME DASHBOARD (15 Dec 2026) — migration 20261215_dashboard_layouts.sql
+
+- **Cards:** every Home card is a widget listed in `lib/dashboard-layout.ts` (`WIDGETS`: id, label, size, optional module). The page builds `cards[id]` (null when its module is off) and renders them in one grid (2 columns on phones, 12 on large screens) in the order of the resolved layout. Header, setup checklist, alerts and date filters stay fixed above.
+- **Adding a card:** add it to `WIDGETS` (it appears at the end for everyone, shown, even where layouts are saved) and to `cards` in the page.
+- **Layouts:** `dashboard_layouts` (owner_id, user_id null = salon default). `{widgets: [{id, hidden?}]}` only orders and hides; it never grants access. Resolution: own layout → salon default → standard order (`resolveLayout`, which drops unknown ids and appends new cards).
+- **Functions:** `dashboard_layout_get()` → {mine, salon, can_set_salon}; `dashboard_layout_save(layout, 'me' | 'salon')` ('salon' owner only; also clears the owner's own so they follow it); `dashboard_layout_reset()`. No direct table access.
+- **UI:** "Customize" on Home → `components/dashboard/CustomizeDashboard.tsx` (show/hide, move up/down; owner: Save just for me / Save as salon default; others: Save; "Use salon default" resets).

@@ -270,3 +270,11 @@ No database change. Push to GitHub as usual. Then check:
    - Front desk → **Shifts**: Cash in, Cash out (with a reason), Pay tips (to a team member), and **Close shift**: count the drawer, then see whether it balances, is short or over.
    - Print the shift report on the receipt printer, or as A4 (choose "Save as PDF" in the print window for a PDF). Past shifts are listed with their reports.
    - Cashiers don't see the expected cash before counting; owners and managers do.
+
+## 21. Customizable Home dashboard (15 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261215_dashboard_layouts.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run (after the 20261214 file).
+2. **Deploy:** push to GitHub as usual.
+3. **Check:** Home → **Customize**: untick cards to hide them, use the arrows to change the order.
+   - Owner: **Save as salon default** (what the team sees) or **Save just for me**.
+   - Team members: **Save** changes only their own Home; **Use salon default** goes back.
