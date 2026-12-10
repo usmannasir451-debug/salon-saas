@@ -16,10 +16,10 @@ import { nowInZone } from '@/lib/calendar'
 import { csvBlob, download, xlsxBlob } from '@/lib/xlsx'
 
 type Row = {
-  id: string; invoice_no: number; kind: 'sale' | 'gift_card_sale'; created_at: string; walk_in_id: string | null
+  id: string; invoice_no: number; kind: 'sale' | 'gift_card_sale' | 'wallet_topup'; created_at: string; walk_in_id: string | null
   client_name: string | null; client_phone: string | null; staff: string | null; items: string
   total: number; tax: number; discount: number; tip: number; gift_card: number; amount: number
-  methods: { method: string; amount: number }[]; status: 'paid' | 'refunded' | 'gift_card_sale'
+  methods: { method: string; amount: number }[]; status: 'paid' | 'refunded' | 'gift_card_sale' | 'wallet_topup'
 }
 type Result = { total: number; sums: { sales: number; money: number; tips: number; refunded: number }; rows: Row[] }
 type Opt = { id: string; name: string }
@@ -29,6 +29,7 @@ const STATUS: Record<Row['status'], { label: string; cls: string }> = {
   paid: { label: 'Paid', cls: 'bg-emerald-50 text-emerald-800' },
   refunded: { label: 'Refunded', cls: 'bg-red-50 text-red-700' },
   gift_card_sale: { label: 'Gift card', cls: 'bg-[#f1f0f7] text-[#3c3591]' },
+  wallet_topup: { label: 'Wallet top-up', cls: 'bg-amber-50 text-amber-800' },
 }
 
 function addDays(iso: string, d: number) {
@@ -74,7 +75,7 @@ export default function OrdersPage() {
       const d = nowInZone(zone).date
       setToday(d); setFrom(d); setTo(d)
       const pm = (Array.isArray(p.data?.payment_methods) ? p.data?.payment_methods : [{ value: 'cash', label: 'Cash' }, { value: 'card', label: 'Card' }]) as { value: string; label: string }[]
-      setMethods([...pm.map((m) => ({ value: m.value, label: m.label })), { value: 'gift_card', label: 'Gift card' }])
+      setMethods([...pm.map((m) => ({ value: m.value, label: m.label })), { value: 'gift_card', label: 'Gift card' }, { value: 'wallet', label: 'Wallet' }])
       setStaff((st.data ?? []) as Opt[]); setServices((sv.data ?? []) as Opt[]); setBranches((br.data ?? []) as Opt[])
     })()
   }, [ownerId, sb])
@@ -114,12 +115,12 @@ export default function OrdersPage() {
 
   async function refund(row: Row) {
     if (!row.walk_in_id) return
-    const reason = window.prompt(`Refund ${formatInvoiceNo(row.invoice_no)} (${money(row.amount)})? Products go back into stock; unused gift cards bought in this sale are cancelled. Reason (optional):`, '')
+    const reason = window.prompt(`Refund ${formatInvoiceNo(row.invoice_no)} (${money(row.amount)})? Products go back into stock; unused gift cards bought in this sale are cancelled; anything paid from the wallet goes back into it. Reason (optional):`, '')
     if (reason === null) return
     const { data: res, error: e } = await sb.rpc('refund_sale', { p_walk_in: row.walk_in_id, p_reason: reason || null, p_restock: true })
     if (e) { toast.error(e.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : e.message.includes('ALREADY_REFUNDED') ? 'This sale was already refunded' : e.message); return }
-    const out = res as { amount: number; refund_invoice_no: number } | null
-    toast.success(out ? `Refunded ${money(out.amount)} · ${formatInvoiceNo(out.refund_invoice_no)}` : 'Sale refunded')
+    const out = res as { amount: number; refund_invoice_no: number; wallet_restored?: number } | null
+    toast.success(out ? `Refunded ${money(out.amount)} · ${formatInvoiceNo(out.refund_invoice_no)}${Number(out.wallet_restored) > 0 ? ` (${money(Number(out.wallet_restored))} back in the client’s wallet)` : ''}` : 'Sale refunded')
     setOpen(null); void load()
   }
 
@@ -194,7 +195,7 @@ export default function OrdersPage() {
             <option value="">All payments</option>{methods.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
           </select>
           <select aria-label="Status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} className={sel}>
-            <option value="">Any status</option><option value="paid">Paid</option><option value="refunded">Refunded</option><option value="gift_card_sale">Gift card only</option>
+            <option value="">Any status</option><option value="paid">Paid</option><option value="refunded">Refunded</option><option value="gift_card_sale">Gift card only</option><option value="wallet_topup">Wallet top-ups</option>
           </select>
         </div>
       </div>
@@ -234,7 +235,7 @@ export default function OrdersPage() {
                       <td className="max-w-[260px] px-4 py-3 text-gray-700"><span className="line-clamp-2">{r.items || '—'}</span></td>
                       <td className="px-4 py-3 text-gray-700">{r.staff ?? '—'}</td>
                       <td className="px-4 py-3 text-gray-700">{r.methods.map((m) => methods.find((x) => x.value === m.method)?.label ?? m.method).join(' + ') || '—'}</td>
-                      <td className="px-4 py-3 text-right font-medium whitespace-nowrap text-gray-900">{money(r.kind === 'gift_card_sale' ? r.amount : r.total)}{Number(r.tip) > 0 && <span className="block text-xs font-normal text-gray-500">+ {money(r.tip)} tip</span>}</td>
+                      <td className="px-4 py-3 text-right font-medium whitespace-nowrap text-gray-900">{money(r.kind === 'sale' ? r.total : r.amount)}{Number(r.tip) > 0 && <span className="block text-xs font-normal text-gray-500">+ {money(r.tip)} tip</span>}</td>
                       <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span></td>
                     </tr>
                   ))}

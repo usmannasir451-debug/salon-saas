@@ -4,7 +4,7 @@ import { formatInvoiceNo } from '@/lib/checkout/sale'
 /** One receipt, as returned by receipt_data / public_receipt (20261211_orders_receipts.sql). */
 export type Receipt = {
   id?: string
-  kind: 'sale' | 'gift_card_sale' | 'refund'
+  kind: 'sale' | 'gift_card_sale' | 'refund' | 'wallet_topup'
   invoice_no: number
   created_at: string
   receipt_token?: string
@@ -13,7 +13,7 @@ export type Receipt = {
   salon: { name: string; logo_url: string | null; address: string | null; phone: string | null; email: string | null; branch: string | null }
   client: { name: string | null; phone: string | null }
   staff: string | null
-  lines: { kind: 'service' | 'product' | 'deal'; name: string; qty: number; unit: number | null; amount: number | null; options?: unknown[] | null }[]
+  lines: { kind: 'service' | 'product' | 'deal' | 'wallet'; name: string; qty: number; unit: number | null; amount: number | null; options?: unknown[] | null }[]
   subtotal: number; discount: number; loyalty: number; tax: number; tax_pct: number; total: number; tip: number
   gift_card_used: number; gift_card_code: string | null
   cards_sold: { code: string; amount: number; tax: number; status: string }[]
@@ -21,6 +21,8 @@ export type Receipt = {
   amount: number
   tendered: number | null
   change: number
+  change_to_wallet?: number
+  wallet_balance?: number | null
   status: 'paid' | 'refunded' | 'refund'
   refund: { invoice_no: number; amount: number; at: string } | null
   refund_reason?: string | null
@@ -58,8 +60,10 @@ export function receiptDate(r: Pick<Receipt, 'created_at' | 'timezone'>) {
 
 /** The money summary under the items, in the order printed. */
 export function receiptTotals(r: Receipt) {
-  const isSale = r.lines.length > 0 || n(r.total) > 0
   const rows: { label: string; value: string; strong?: boolean }[] = []
+  // wallet top-up: the line above is the whole receipt
+  if (r.kind === 'wallet_topup') { rows.push({ label: 'Total', value: money(r, r.amount), strong: true }); return rows }
+  const isSale = r.lines.length > 0 || n(r.total) > 0
   if (isSale) {
     rows.push({ label: 'Subtotal', value: money(r, r.subtotal) })
     if (n(r.discount) > 0) rows.push({ label: 'Discount', value: `-${money(r, r.discount)}` })
@@ -85,6 +89,8 @@ export function receiptPayments(r: Receipt) {
     rows.push({ label: 'Cash received', value: money(r, n(r.tendered)) })
     rows.push({ label: 'Change', value: money(r, n(r.change)), strong: true })
   }
+  if (n(r.change_to_wallet) > 0) rows.push({ label: 'Change added to wallet', value: money(r, n(r.change_to_wallet)) })
+  if (r.wallet_balance != null) rows.push({ label: 'Wallet balance now', value: money(r, n(r.wallet_balance)) })
   return rows
 }
 

@@ -1141,7 +1141,7 @@ export default function MembershipsPage() {
                           )}
                         </div>
                         <div className="flex items-center gap-2 flex-shrink-0">
-                          {(m.status === 'active' || m.status === 'expired') && (
+                          {(m.status === 'active' || m.status === 'expired') && m.membership_plans?.type !== 'balance_based' && (
                             <Button size="sm" variant="outline" className="h-7 gap-1 text-xs" onClick={() => setRenewing({ membership: m, amount: String(m.membership_plans?.price ?? plans.find(p => p.id === m.plan_id)?.price ?? '') })}>
                               <RefreshCw className="w-3 h-3" /> Renew
                             </Button>
@@ -1289,8 +1289,9 @@ export default function MembershipsPage() {
                 <select value={planForm.type} onChange={e => setPlanForm(p => ({ ...p, type: e.target.value as PlanFormData['type'] }))}
                   className="h-9 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm shadow-[0_1px_2px_rgb(23_22_58/0.04)] outline-none focus-visible:ring-4 focus-visible:ring-[#6a5fc9]/15">
                   <option value="service_based">Includes services each period</option>
-                  <option value="balance_based">Prepaid credit (balance to spend)</option>
+                  {planForm.type === 'balance_based' && <option value="balance_based">Prepaid credit (retired)</option>}
                 </select>
+                <p className="text-xs text-gray-500">For prepaid credit, top up the client’s wallet from their profile or at Checkout.</p>
               </div>
               <div className="space-y-1.5">
                 <Label>Billing Period *</Label>

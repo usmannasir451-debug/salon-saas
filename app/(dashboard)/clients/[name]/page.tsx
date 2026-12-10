@@ -6,6 +6,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
+import { WalletCard } from '@/components/wallet/WalletCard'
 import { useCurrency } from '@/hooks/useCurrency'
 import { regionFor } from '@/lib/region'
 import { nowInZone } from '@/lib/calendar'
@@ -336,6 +337,7 @@ export default function ClientProfilePage() {
 
         {/* Side */}
         <div className="space-y-5">
+          <WalletCard phone={s.phone} name={s.name} money={(n) => formatAmount(n)} locale={locale} />
           <div className="rounded-2xl bg-card p-4 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
             <p className="text-[15px] font-semibold text-gray-900">Notes & preferences</p>
             <p className="mt-0.5 text-[12.5px] text-gray-500">Visible to your team at every booking.</p>

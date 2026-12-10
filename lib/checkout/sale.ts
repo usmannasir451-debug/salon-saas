@@ -31,6 +31,7 @@ export type SalePayload = {
   new_cards: { amount: number; tax: number; code: string; buyer_name: string; buyer_phone: string; recipient_name: string; expires: string; note?: string }[]
   payments: { method: string; amount: number }[]
   tendered?: number | null
+  change_to_wallet?: boolean
 }
 
 export type SaleResult = {
@@ -42,6 +43,8 @@ export type SaleResult = {
   client_phone?: string | null
   amount: number
   change: number
+  change_to_wallet?: number
+  wallet_balance?: number | null
   cards: { code: string; amount: number; tax: number }[]
   created_at: string
 }
@@ -73,6 +76,13 @@ const MESSAGES: Record<string, string> = {
   INSUFFICIENT_BALANCE: 'The gift card balance is too low',
   CODE_TAKEN: 'That gift card code is already in use',
   INVALID_CODE: 'Gift card codes use 4–24 letters, numbers or dashes',
+  WALLET_INSUFFICIENT: 'The client’s wallet balance is too low for that',
+  WALLET_NEEDS_CLIENT: 'Enter the client’s phone number to use their wallet',
+  WALLET_OFF: 'The client wallet is switched off in Settings → Features',
+  CLIENT_NOT_FOUND: 'Client not found',
+  REASON_REQUIRED: 'Add a reason (at least 3 characters)',
+  INVALID_AMOUNT: 'Enter an amount above zero',
+  USE_WALLET: 'Prepaid credit plans are retired: top up the client’s wallet instead',
   PRODUCT_NOT_FOUND: 'One of the products no longer exists. Refresh the page and try again.',
 }
 

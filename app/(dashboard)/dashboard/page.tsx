@@ -86,6 +86,18 @@ const phoneDigits = (p?: string | null) => (p ?? '').replace(/\D/g, '').slice(-1
 /** Value of an appointment that was NOT charged through checkout (checked-out visits are counted via their sale). */
 const apptValue = (a: AppRow) => a.billed ? 0 : Number(a.total_amount ?? a.services?.price ?? 0)
 /** A sale's value after discounts, excluding tax — matches the Sales and P&L reports. */
+/**
+ * Membership and package money that counts as sales (same rule as the Sales report: prepaid credit counts when spent).
+ * Databases without the 13 Dec update fall back to every payment.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function membershipSales(sb: any, ownerId: string, from: string, to: string | null): Promise<{ data: { amount: number; created_at: string }[] | null }> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const q = (f: (b: any) => any) => { let b = sb.from('membership_transactions').select('amount, created_at').eq('owner_id', ownerId).gte('created_at', from); if (to) b = b.lte('created_at', to); return f(b) }
+  const res = await q((b) => b.eq('revenue', true))
+  if (!res.error) return res
+  return q((b) => b.eq('type', 'payment'))
+}
 const saleValue = (w: { total?: number | null; tax_amount?: number | null }) => Number(w.total ?? 0) - Number(w.tax_amount ?? 0)
 /** Mark appointments already charged at checkout and keep only paid (not refunded) sales. */
 function reconcile<A extends { id?: string; client_phone?: string | null; appointment_date: string }, W extends { appointment_id?: string | null; payment_status?: string | null; client_phone?: string | null; created_at: string }>(appts: A[], sales: W[]) {
@@ -357,13 +369,7 @@ export default function DashboardPage() {
               .lte('expense_date', r.to)
           : Promise.resolve({ data: [] }),
         modOn('memberships')
-          ? supabase
-              .from('membership_transactions')
-              .select('amount, created_at')
-              .eq('owner_id', ownerId)
-              .eq('type', 'payment')
-              .gte('created_at', r.from + 'T00:00:00')
-              .lte('created_at', r.to + 'T23:59:59')
+          ? membershipSales(supabase, ownerId, r.from + 'T00:00:00', r.to + 'T23:59:59')
           : Promise.resolve({ data: [] }),
         supabase
           .from('loyalty_transactions')
@@ -444,11 +450,7 @@ export default function DashboardPage() {
           .select('total, tax_amount, created_at, branch_id, appointment_id, payment_status, client_phone')
           .eq('user_id', ownerId)
           .gte('created_at', yearStart + 'T00:00:00'),
-        supabase.from('membership_transactions')
-          .select('amount, created_at')
-          .eq('owner_id', ownerId)
-          .eq('type', 'payment')
-          .gte('created_at', yearStart + 'T00:00:00'),
+        membershipSales(supabase, ownerId, yearStart + 'T00:00:00', null),
         supabase.from('appointments')
           .select('id, client_name, client_phone, service_id, staff_id, branch_id, appointment_date, appointment_time, status, payment_method, total_amount, discount_amount, services(id, name, price), staff(id, name)')
           .eq('user_id', ownerId)
@@ -600,9 +602,7 @@ export default function DashboardPage() {
       supabase.from('walk_ins').select('total, tax_amount, created_at, branch_id, appointment_id, payment_status, client_phone')
         .eq('user_id', ownerId)
         .gte('created_at', yStart + 'T00:00:00').lte('created_at', yEnd + 'T23:59:59'),
-      supabase.from('membership_transactions').select('amount, created_at')
-        .eq('owner_id', ownerId).eq('type', 'payment')
-        .gte('created_at', yStart + 'T00:00:00').lte('created_at', yEnd + 'T23:59:59'),
+      membershipSales(supabase, ownerId, yStart + 'T00:00:00', yEnd + 'T23:59:59'),
     ]).then(([a, w, m]) => {
       const t = reconcile((a.data as unknown as typeof trendAppts) ?? [], (w.data as unknown as typeof trendWalkIns) ?? [])
       setTrendAppts(t.appts); setTrendWalkIns(t.sales)

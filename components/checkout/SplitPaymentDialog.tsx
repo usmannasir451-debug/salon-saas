@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
@@ -18,23 +18,29 @@ export const isCashMethod = (m?: PayMethod) => !!m && (m.type === 'cash' || (!m.
  * Take one bill in several payment methods (e.g. part cash, part card), and work out change
  * from the cash handed over. The database checks the same rules again when the sale is saved.
  */
-export function SplitPaymentDialog({ open, onOpenChange, amountDue, methods, money, submitting, onConfirm }: {
+export function SplitPaymentDialog({ open, onOpenChange, amountDue, methods, money, submitting, onConfirm, walletAvailable = 0, canKeepChange = false }: {
   open: boolean
   onOpenChange: (o: boolean) => void
   amountDue: number
   methods: PayMethod[]
   money: (n: number) => string
   submitting: boolean
-  onConfirm: (lines: PaymentLine[], tendered: number | null) => void
+  onConfirm: (lines: PaymentLine[], tendered: number | null, keepChange: boolean) => void
+  /** the client's wallet balance, when 'wallet' is one of the methods */
+  walletAvailable?: number
+  /** a client is attached and the wallet is on: change can be kept in their wallet */
+  canKeepChange?: boolean
 }) {
   const [rows, setRows] = useState<{ method: string; amount: string }[]>([])
   const [received, setReceived] = useState('')
+  const [keep, setKeep] = useState(false)
 
-  useEffect(() => {
-    if (!open) return
-    setRows([{ method: methods[0]?.value ?? 'cash', amount: amountDue.toFixed(2) }])
-    setReceived('')
-  }, [open, amountDue, methods])
+  // start fresh each time it is opened (not when the page around it re-renders)
+  const [wasOpen, setWasOpen] = useState(false)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    if (open) { setRows([{ method: methods[0]?.value ?? 'cash', amount: amountDue.toFixed(2) }]); setReceived(''); setKeep(false) }
+  }
 
   const byValue = useMemo(() => Object.fromEntries(methods.map((m) => [m.value, m])), [methods])
   const paid = r2(rows.reduce((s, x) => s + (parseFloat(x.amount) || 0), 0))
@@ -44,11 +50,13 @@ export function SplitPaymentDialog({ open, onOpenChange, amountDue, methods, mon
   const change = got != null ? r2(got - cashPart) : 0
   const unused = methods.filter((m) => !rows.some((x) => x.method === m.value))
   const badRow = rows.some((x) => !(parseFloat(x.amount) > 0))
+  const walletUsed = r2(rows.filter((x) => x.method === 'wallet').reduce((s, x) => s + (parseFloat(x.amount) || 0), 0))
 
   let problem: string | null = null
   if (badRow) problem = 'Enter an amount for each payment, or remove it'
   else if (left > 0) problem = `${money(left)} still to pay`
   else if (left < 0) problem = `That’s ${money(-left)} more than the bill. For change, enter the cash received below instead.`
+  else if (walletUsed > walletAvailable) problem = `The wallet has only ${money(walletAvailable)}`
   else if (got != null && got < cashPart) problem = `Cash received is less than the ${money(cashPart)} paid in cash`
 
   function setRow(i: number, patch: Partial<{ method: string; amount: string }>) {
@@ -96,7 +104,13 @@ export function SplitPaymentDialog({ open, onOpenChange, amountDue, methods, mon
             <Input id="split-received" type="number" inputMode="decimal" min="0" step="0.01" value={received} onChange={(e) => setReceived(e.target.value)}
               placeholder={cashPart.toFixed(2)} className="h-9 bg-white" />
             {got != null && got >= cashPart && (
-              <p className="text-sm text-gray-700">Change to give: <span className="font-semibold text-gray-900">{money(change)}</span></p>
+              <p className="text-sm text-gray-700">{keep && change > 0 ? 'Added to wallet' : 'Change to give'}: <span className="font-semibold text-gray-900">{money(change)}</span></p>
+            )}
+            {canKeepChange && got != null && change > 0 && (
+              <label className="flex items-start gap-2 text-sm text-gray-700">
+                <input type="checkbox" checked={keep} onChange={(e) => setKeep(e.target.checked)} className="mt-0.5 size-4 accent-[#3c3591]" />
+                <span>Keep the change in the client’s wallet <span className="text-gray-500">(ask the client first)</span></span>
+              </label>
             )}
           </div>
         )}
@@ -108,7 +122,7 @@ export function SplitPaymentDialog({ open, onOpenChange, amountDue, methods, mon
         {problem && <p role="status" className="-mt-1 text-sm text-amber-800">{problem}</p>}
 
         <Button className="w-full" disabled={!!problem || submitting}
-          onClick={() => onConfirm(rows.map((x) => ({ method: x.method, amount: r2(parseFloat(x.amount)) })), got)}>
+          onClick={() => onConfirm(rows.map((x) => ({ method: x.method, amount: r2(parseFloat(x.amount)) })), got, keep && change > 0)}>
           {submitting ? 'Saving…' : `Complete sale · ${money(amountDue)}`}
         </Button>
       </DialogContent>

@@ -440,6 +440,21 @@ async function main() {
     })
   }
 
+  {
+    const R = await import('../lib/receipt')
+    const base = { kind: 'sale', invoice_no: 7, created_at: '2026-12-10T10:00:00Z', timezone: 'UTC', currency: 'USD', salon: { name: 'S', logo_url: null, address: null, phone: null, email: null, branch: null },
+      client: { name: 'A', phone: '1' }, staff: null, lines: [], subtotal: 0, discount: 0, loyalty: 0, tax: 0, tax_pct: 0, total: 0, tip: 0, gift_card_used: 0, gift_card_code: null,
+      cards_sold: [], payments: [], amount: 0, tendered: null, change: 0, status: 'paid', refund: null, settings: {} } as unknown as import('../lib/receipt').Receipt
+    await t('wallet top-up receipt: one total, no sale lines', () => {
+      const r = { ...base, kind: 'wallet_topup', amount: 500, lines: [{ kind: 'wallet', name: 'Wallet top-up', qty: 1, unit: 500, amount: 500 }] } as typeof base
+      assert.deepEqual(R.receiptTotals(r).map((x) => x.label), ['Total'])
+    })
+    await t('change kept in wallet and wallet balance on the receipt', () => {
+      const r = { ...base, tendered: 50, change: 0, change_to_wallet: 20, wallet_balance: 220, payments: [{ method: 'cash', type: 'cash', label: 'Cash', amount: 30 }] } as typeof base
+      assert.deepEqual(R.receiptPayments(r).map((x) => x.label), ['Cash', 'Cash received', 'Change', 'Change added to wallet', 'Wallet balance now'])
+    })
+  }
+
   console.log(`\n${passed} passed`)
 }
 main().catch((e) => { console.error(e); process.exit(1) })

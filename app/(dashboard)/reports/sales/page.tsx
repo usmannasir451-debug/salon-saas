@@ -16,7 +16,7 @@ type Sales = {
   by_product: { id: string; name: string; qty: number; amount: number; cost: number }[]
   by_day: { d: string; services: number; products: number }[]
   by_method: { method: string; amount: number; n: number }[]
-  tips?: number; gift_card_redeemed?: number; gift_cards_sold?: number
+  tips?: number; gift_card_redeemed?: number; gift_cards_sold?: number; wallet_topped_up?: number; wallet_used?: number
 }
 type Txn = {
   id: string; created_at: string; client_name: string | null; total: number | null
@@ -79,7 +79,7 @@ export default function SalesReportPage() {
 
   function csv() {
     if (!data) return
-    const out: (string | number)[][] = [['Sales', `${range.from} to ${range.to}`], [], ['Services', data.services], ['Products', data.products], ['Memberships & packages', data.memberships], ['Total (excl. tax)', data.total], ['Discounts', data.discounts], ['Tax', data.tax], ['Refunded', data.refunded_amount], ['Tips (not revenue)', data.tips ?? 0], ['Gift cards sold (not revenue)', data.gift_cards_sold ?? 0], [], ['Service', 'Times sold', 'Amount']]
+    const out: (string | number)[][] = [['Sales', `${range.from} to ${range.to}`], [], ['Services', data.services], ['Products', data.products], ['Memberships & packages', data.memberships], ['Total (excl. tax)', data.total], ['Discounts', data.discounts], ['Tax', data.tax], ['Refunded', data.refunded_amount], ['Tips (not revenue)', data.tips ?? 0], ['Gift cards sold (not revenue)', data.gift_cards_sold ?? 0], ['Wallet top-ups (not revenue)', data.wallet_topped_up ?? 0], ['Paid from wallets', data.wallet_used ?? 0], [], ['Service', 'Times sold', 'Amount']]
     data.by_service.forEach((r) => out.push([r.name, r.qty, r.amount]))
     out.push([], ['Product', 'Units sold', 'Amount', 'Cost', 'Profit'])
     data.by_product.forEach((r) => out.push([r.name, r.qty, r.amount, r.cost, Number(r.amount) - Number(r.cost)]))
@@ -112,7 +112,7 @@ export default function SalesReportPage() {
               { l: 'Total sales', v: data.total, h: `${data.sales} paid sale${data.sales === 1 ? '' : 's'}`, I: Receipt, strong: true },
               { l: 'Services', v: data.services, h: mixTotal ? `${Math.round((Number(data.services) / mixTotal) * 100)}% of checkout sales` : '—', I: Scissors },
               { l: 'Products', v: data.products, h: mixTotal ? `${Math.round((Number(data.products) / mixTotal) * 100)}% of checkout sales` : '—', I: Package },
-              { l: 'Memberships & packages', v: data.memberships, h: range.branch ? 'All locations only' : 'Plans and packages sold', I: TrendingUp },
+              { l: 'Memberships & packages', v: data.memberships, h: range.branch ? 'All locations only' : 'Plans and packages sold; old prepaid credit when spent', I: TrendingUp },
             ].map((c) => (
               <div key={c.l} className={`rounded-2xl p-4 shadow-sf-card ring-1 ${c.strong ? 'bg-[#1f1d4f] text-white ring-[#1f1d4f]' : 'bg-card ring-[#e6e5ef] dark:ring-white/8'}`}>
                 <div className="flex items-start justify-between">
@@ -133,6 +133,8 @@ export default function SalesReportPage() {
               ...(Number(data.tips) > 0 ? [{ l: 'Tips (paid to staff)', v: formatAmount(Number(data.tips)) }] : []),
               ...(Number(data.gift_cards_sold) > 0 ? [{ l: 'Gift cards sold (not sales yet)', v: formatAmount(Number(data.gift_cards_sold)) }] : []),
               ...(Number(data.gift_card_redeemed) > 0 ? [{ l: 'Paid with gift cards', v: formatAmount(Number(data.gift_card_redeemed)) }] : []),
+              ...(Number(data.wallet_topped_up) > 0 ? [{ l: 'Wallet top-ups (not sales yet)', v: formatAmount(Number(data.wallet_topped_up)) }] : []),
+              ...(Number(data.wallet_used) > 0 ? [{ l: 'Paid from wallets', v: formatAmount(Number(data.wallet_used)) }] : []),
             ].map((c) => (
               <div key={c.l} className="flex items-center justify-between rounded-xl bg-card px-4 py-3 text-sm ring-1 ring-[#e6e5ef] dark:ring-white/8">
                 <span className="text-gray-500">{c.l}</span><span className="font-semibold tabular-nums text-gray-900">{c.v}</span>

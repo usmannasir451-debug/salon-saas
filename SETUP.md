@@ -248,3 +248,14 @@ No database change. Push to GitHub as usual. Then check:
    - Checkout → add a service → **Split payment or work out change**: take part in cash and part by card; enter the cash handed over to see the change.
    - Checkout → **Hold** under the order: the till clears; **Held orders** brings it back on any till at that location. Held orders are cleared at the end of the day.
    - Orders, the receipt, Reports and Home show a split sale under each method it was paid with.
+
+## 19. Customer wallet (13 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261213_wallet.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run (after the 20261212 file). Any "Prepaid credit" membership balances are moved into the clients' wallets (the message at the bottom says how many); those plans are retired.
+2. **Deploy:** push to GitHub as usual.
+3. **Check:**
+   - Clients → open a client → **Wallet** on the right: Top up, Adjust (owner and managers) and the full history.
+   - Checkout → enter a client's phone: their wallet balance shows with **Top up**; **Pay from wallet** when it covers the bill; or use the wallet for part of the bill in **Split payment or work out change**, where the change can also go into their wallet.
+   - Refunding a sale paid from the wallet puts that money back into the wallet.
+   - Reports → Sales shows wallet top-ups (not sales yet) and what was paid from wallets. Membership sales no longer include prepaid credit when it was bought; prepaid credit already spent is counted instead, so past totals can change slightly.
+   - Settings → Features → **Client wallet** turns it off (balances stay visible).

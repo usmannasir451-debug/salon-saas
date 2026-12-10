@@ -16,6 +16,7 @@ import { paymentLines } from '@/components/InvoiceModal'
 import { ReceiptPanel } from '@/components/receipt/ReceiptPanel'
 import { SplitPaymentDialog, type PaymentLine } from '@/components/checkout/SplitPaymentDialog'
 import { HoldCartDialog, HeldCartsDialog, type HeldCart } from '@/components/checkout/HeldCarts'
+import { TopUpDialog } from '@/components/wallet/TopUpDialog'
 import { completeSale, formatInvoiceNo, type SalePayload, type SaleResult } from '@/lib/checkout/sale'
 import Link from 'next/link'
 import { useFeatures } from '@/lib/features'
@@ -24,7 +25,7 @@ import {
   Star, ChevronDown, ChevronUp, CheckCircle2, Receipt, Printer,
   MessageSquare, ShoppingCart, Trash2, Package, Clock, History, LayoutGrid, List,
   Crown, Tag, Building2, Plus, Minus, ChevronLeft, ChevronRight,
-  ShoppingBag, RotateCcw, Gift, Mail, PauseCircle,
+  ShoppingBag, RotateCcw, Gift, Mail, PauseCircle, Wallet as WalletIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -227,6 +228,9 @@ export default function WalkInPage() {
   const [heldOpen, setHeldOpen] = useState(false)
   const [heldCarts, setHeldCarts] = useState<HeldCart[]>([])
   const [heldBusy, setHeldBusy] = useState<string | null>(null)
+  // client wallet (null = unknown client / no lookup)
+  const [walletBalance, setWalletBalance] = useState<number | null>(null)
+  const [topUpOpen, setTopUpOpen] = useState(false)
   const [salonTz, setSalonTz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
   const [staffId, setStaffId] = useState('')
   const [branchId, setBranchId] = useState('')
@@ -417,6 +421,7 @@ export default function WalkInPage() {
     if (digits.length < 7) {
       setClientProfile(null)
       setKnownEmail(null)
+      setWalletBalance(null)
       setActiveMemberships([])
       setActivePackages([])
       return
@@ -426,7 +431,7 @@ export default function WalkInPage() {
     // one lookup by phone identity (works whatever format the number was saved in)
     const { data: found } = await supabase.rpc('client_lookup', { p_phone: phone })
     const res = found as null | {
-      client: { name: string; phone: string; email?: string | null; loyalty_balance: number } | null
+      client: { name: string; phone: string; email?: string | null; wallet_balance?: number; loyalty_balance: number } | null
       history: { name: string; phone: string } | null
       membership_ids: string[]; package_ids: string[]
     }
@@ -444,6 +449,8 @@ export default function WalkInPage() {
     setClientProfile(matchedName ? { name: matchedName, phone: matchedPhone, loyalty_balance: res?.client?.loyalty_balance ?? 0 } : null)
     if (matchedName) setClientName(matchedName)
     setKnownEmail(res?.client?.email || null)
+    // no wallet_balance field = database without the wallet update: show nothing
+    setWalletBalance(res?.client && res.client.wallet_balance != null ? Number(res.client.wallet_balance) : null)
     setActiveMemberships((membRes.data ?? []) as unknown as ClientMembership[])
     setActivePackages((pkgRes.data ?? []) as unknown as ClientPackage[])
     setLookingUp(false)
@@ -532,7 +539,7 @@ export default function WalkInPage() {
     const { data: res, error } = await createClient().rpc('refund_sale', { p_walk_in: order.id, p_reason: reason || null, p_restock: true })
     setRefunding(null)
     if (error) { toast.error(error.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : error.message.includes('ALREADY_REFUNDED') ? 'This sale was already refunded' : error.message); return }
-    const out = res as null | { amount: number; refund_invoice_no: number; gift_card_restored: number; cards_voided: string[]; cards_kept: string[] }
+    const out = res as null | { amount: number; refund_invoice_no: number; gift_card_restored: number; wallet_restored?: number; cards_voided: string[]; cards_kept: string[] }
     if (!out) {
       // database not updated yet: the older steps
       const { data: gtx } = await createClient().from('gift_card_transactions').select('id').eq('walk_in_id', order.id).eq('kind', 'redeem').is('reversed_by', null)
@@ -543,6 +550,7 @@ export default function WalkInPage() {
       toast.success([
         `Refunded ${formatCurrency(Number(out.amount), currency)} · ${formatInvoiceNo(out.refund_invoice_no)}`,
         Number(out.gift_card_restored) > 0 ? `${formatCurrency(Number(out.gift_card_restored), currency)} back on the gift card` : '',
+        Number(out.wallet_restored) > 0 ? `${formatCurrency(Number(out.wallet_restored), currency)} back in the client’s wallet` : '',
         out.cards_voided.length ? `gift card ${out.cards_voided.join(', ')} cancelled` : '',
       ].filter(Boolean).join(' — '))
       if (out.cards_kept.length) toast.warning(`Gift card ${out.cards_kept.join(', ')} from this sale has already been used, so it was kept. Cancel it from Gift cards if needed.`)
@@ -655,6 +663,7 @@ export default function WalkInPage() {
     setClientEmail('')
     setKnownEmail(null)
     setEmailClash(null)
+    setWalletBalance(null)
     setStaffId('')
     if (branches.length !== 1) setBranchId('')
     setServiceQuantities({})
@@ -803,7 +812,7 @@ export default function WalkInPage() {
     return products.filter(p => p.name.toLowerCase().includes(q))
   }, [products, searchQuery])
 
-  async function handleComplete(method: PaymentMethod | 'split', split?: { lines: PaymentLine[]; tendered: number | null }) {
+  async function handleComplete(method: PaymentMethod | 'split' | 'wallet', split?: { lines: PaymentLine[]; tendered: number | null; keepChange?: boolean }) {
     const hasSale = saleItemCount > 0
     if (!hasSale && cartCards.length === 0) {
       toast.error('Please select at least one service, product or gift card')
@@ -873,6 +882,7 @@ export default function WalkInPage() {
       // fully paid by gift card: no money payment
       payments: method === 'gift_card' ? [] : split ? split.lines : [{ method, amount: amountDue }],
       tendered: split?.tendered ?? null,
+      change_to_wallet: !!split?.keepChange,
     }
 
     let result: SaleResult
@@ -913,6 +923,7 @@ export default function WalkInPage() {
     setSplitOpen(false)
     clearOrder()
     if (split?.tendered != null && result.change > 0) toast.info(`Give ${formatCurrency(result.change, currency)} change`, { duration: 10000 })
+    if (Number(result.change_to_wallet) > 0) toast.info(`${formatCurrency(Number(result.change_to_wallet), currency)} change added to the client’s wallet`, { duration: 10000 })
     toast.success(hasSale ? `Payment complete${result.invoice_no ? ` · ${formatInvoiceNo(result.invoice_no)}` : ''}` : (result.cards.length === 1 ? 'Gift card sold' : `${result.cards.length} gift cards sold`))
 
     // Refresh orders list
@@ -1383,6 +1394,12 @@ export default function WalkInPage() {
               </button>
             )
           })}
+          {features.wallet && walletBalance != null && walletBalance >= amountDue && amountDue > 0 && (
+            <button type="button" disabled={submitting || orderItemCount === 0} onClick={() => handleComplete('wallet')}
+              className="col-span-2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-white font-semibold text-sm bg-amber-600 hover:bg-amber-700 disabled:opacity-50 shadow-sm">
+              {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <WalletIcon className="w-4 h-4" />} Pay from wallet
+            </button>
+          )}
         </div>
         )}
 
@@ -1630,6 +1647,12 @@ export default function WalkInPage() {
                 />
               </div>
             </div>
+            {walletBalance != null && (features.wallet || walletBalance > 0) && (
+              <div className="flex items-center justify-between rounded-lg bg-amber-50/70 px-3 py-2 text-sm">
+                <span className="text-gray-700">Wallet balance <span className="font-semibold text-gray-900">{formatCurrency(walletBalance, currency)}</span></span>
+                {features.wallet && <button type="button" onClick={() => setTopUpOpen(true)} className="text-xs font-medium text-primary hover:underline">Top up</button>}
+              </div>
+            )}
             {askEmail && (
               <div className="space-y-1">
                 <Label htmlFor="walkin-email" className="text-xs text-gray-500 flex items-center gap-1">
@@ -2048,8 +2071,13 @@ export default function WalkInPage() {
       <InvoiceModal open={!!invoiceData} onClose={() => setInvoiceData(null)} data={invoiceData} />
 
       <SplitPaymentDialog open={splitOpen} onOpenChange={setSplitOpen} amountDue={amountDue} submitting={submitting}
+        methods={[...paymentMethodConfig.filter((pm) => pm.enabled).map((pm) => ({ value: pm.value, label: pm.label, type: pm.type })),
+          ...(features.wallet && (walletBalance ?? 0) > 0 ? [{ value: 'wallet', label: `Wallet (${formatCurrency(walletBalance ?? 0, currency)} available)`, type: 'wallet' }] : [])]}
+        money={(n) => formatCurrency(n, currency)} onConfirm={(lines, tendered, keepChange) => handleComplete('split', { lines, tendered, keepChange })}
+        walletAvailable={walletBalance ?? 0} canKeepChange={features.wallet && clientPhone.replace(/\D/g, '').length >= 7} />
+      <TopUpDialog open={topUpOpen} onOpenChange={setTopUpOpen} clientPhone={clientPhone.trim()} clientName={clientName.trim() || null} branchId={branchId || null}
         methods={paymentMethodConfig.filter((pm) => pm.enabled).map((pm) => ({ value: pm.value, label: pm.label, type: pm.type }))}
-        money={(n) => formatCurrency(n, currency)} onConfirm={(lines, tendered) => handleComplete('split', { lines, tendered })} />
+        money={(n) => formatCurrency(n, currency)} onDone={(b) => setWalletBalance(b)} />
       <HoldCartDialog open={holdOpen} onOpenChange={setHoldOpen} busy={heldBusy === 'hold'} onHold={holdOrder}
         defaultLabel={clientName.trim() || (clientPhone.trim() ? clientPhone.trim() : `Order ${heldCarts.length + 1}`)} />
       <HeldCartsDialog open={heldOpen} onOpenChange={setHeldOpen} carts={heldCarts} money={(n) => formatCurrency(n, currency)} timeZone={salonTz}
