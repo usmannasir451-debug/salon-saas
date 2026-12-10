@@ -276,7 +276,7 @@ export default function Sidebar({
       </div>
 
       {/* Navigation */}
-      <nav className={cn('flex-1 overflow-y-auto overflow-x-hidden py-3 [scrollbar-color:rgb(255_255_255/0.15)_transparent]', wide ? 'px-3' : 'px-2')}>
+      <nav className={cn('sf-no-scrollbar flex-1 overflow-y-auto overflow-x-hidden py-3', wide ? 'px-3' : 'px-2')}>
         {setupMode && wide && (
           <div className="mb-3 rounded-md bg-white/[0.06] p-3 text-[13px] leading-relaxed text-white/75">
             <p className="font-semibold text-white">Finish setup to unlock your workspace</p>

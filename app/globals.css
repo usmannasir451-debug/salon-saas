@@ -296,6 +296,10 @@
 /* Numbers line up */
 .sf-main .tabular, .sf-main td, .sf-main [class*="font-bold"], .sf-main [class*="font-semibold"] { font-variant-numeric: tabular-nums; }
 
+/* Scrolls without showing a scrollbar (the sidebar menu) */
+.sf-no-scrollbar, .sf-app .sf-no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.sf-no-scrollbar::-webkit-scrollbar { display: none; width: 0; height: 0; }
+
 /* Thin, quiet scrollbars */
 .sf-app * { scrollbar-width: thin; scrollbar-color: #d0cfdc transparent; }
 .dark .sf-app * { scrollbar-color: #3a3966 transparent; }
