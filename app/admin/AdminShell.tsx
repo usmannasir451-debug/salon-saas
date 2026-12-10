@@ -538,7 +538,7 @@ function PlansTab({ plans, onChanged }: { plans: Plan[]; onChanged: () => void }
   return (
     <div className="space-y-4">
       <h1 className="font-display text-2xl font-bold text-sf-ink">Plans & pricing</h1>
-      <p className="text-sm text-sf-muted">Changes apply to the pricing page, the calculator and new checkouts immediately. Stripe prices are created automatically. Enter the total charged per billing period (USD). Existing subscribers keep the price they signed up with.</p>
+      <p className="text-sm text-sf-muted">Every plan includes every feature. Plans differ only by the locations and staff they include, extra locations and staff, and support (write that in the bullets below). Changes apply to the pricing page, Plan & billing and new checkouts immediately. Stripe prices are created automatically. Enter the total charged per billing period (USD). Existing subscribers keep the price they signed up with.</p>
       {plans.map((p) => (
         <div key={p.id} className="rounded-xl border border-sf-line bg-white p-5">
           <div className="grid gap-3 md:grid-cols-4">
@@ -548,7 +548,7 @@ function PlansTab({ plans, onChanged }: { plans: Plan[]; onChanged: () => void }
             <label className="text-xs text-sf-muted">Max staff (blank = unlimited)<input type="number" defaultValue={p.max_staff ?? ''} onBlur={(e) => saveP(p, { max_staff: e.target.value === '' ? null : Number(e.target.value) })} className="mt-1 h-9 w-full rounded-lg border border-sf-line px-2 text-sm text-sf-ink" /></label>
             <label className="text-xs text-sf-muted">Free trial (days)<input type="number" min={0} max={30} defaultValue={p.trial_days} onBlur={(e) => Number(e.target.value) !== p.trial_days && saveP(p, { trial_days: Number(e.target.value) })} className="mt-1 h-9 w-full rounded-lg border border-sf-line px-2 text-sm text-sf-ink" /></label>
             {p.contact_sales && <>
-              <label className="text-xs text-sf-muted">Calculator: recommend from N locations<input type="number" defaultValue={p.recommend_min_branches ?? ''} onBlur={(e) => saveP(p, { recommend_min_branches: e.target.value === '' ? null : Number(e.target.value) })} className="mt-1 h-9 w-full rounded-lg border border-sf-line px-2 text-sm text-sf-ink" /></label>
+              <label className="text-xs text-sf-muted">Plan & billing: suggest from N locations<input type="number" defaultValue={p.recommend_min_branches ?? ''} onBlur={(e) => saveP(p, { recommend_min_branches: e.target.value === '' ? null : Number(e.target.value) })} className="mt-1 h-9 w-full rounded-lg border border-sf-line px-2 text-sm text-sf-ink" /></label>
               <label className="text-xs text-sf-muted">… or from N staff<input type="number" defaultValue={p.recommend_min_staff ?? ''} onBlur={(e) => saveP(p, { recommend_min_staff: e.target.value === '' ? null : Number(e.target.value) })} className="mt-1 h-9 w-full rounded-lg border border-sf-line px-2 text-sm text-sf-ink" /></label>
             </>}
           </div>

@@ -13,7 +13,7 @@ export function LeadForm({ kind }: { kind: 'demo' | 'contact' }) {
   const [status, setStatus] = useState<'idle' | 'sending' | 'done' | 'error'>('idle')
   const [message, setMessage] = useState('')
 
-  // Prefill size from the pricing calculator (/demo?locations=3&staff=25)
+  // Prefill size when a link carries it (/demo?locations=3&staff=25)
   useEffect(() => {
     const q = new URLSearchParams(window.location.search)
     const loc = Number(q.get('locations')), st = Number(q.get('staff'))

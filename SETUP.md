@@ -285,3 +285,10 @@ No database change. Push to GitHub as usual. Then check:
 2. **Deploy:** push to GitHub as usual.
 3. **Set up:** Team → Users: give each person **Selected locations** (or All locations). Team → Staff: open a stylist with the pencil and tick **Works at** for the locations they work at (none ticked = all locations).
 4. **Check** with a test login limited to one location: they see only that location in every list, their sales, bookings, shifts and orders go there, and they can't see other locations' sales, bookings, clients, staff or reports. Records saved without a location are only visible to people with all locations.
+
+## 23. Every feature on every plan (17 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261217_all_features_every_plan.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run (after the 20261216 file).
+2. **Deploy:** push to GitHub as usual.
+3. **Check:** /pricing shows the three plans with no calculator and an "Included on every plan" section. A Solo account sees Sales, Tips, Profit & loss, Inventory, Expenses, Payroll and Memberships in the sidebar. Admin → Plans & pricing shows "Each extra staff member" prices for Solo.
+4. **Pricing bullets** that you had already changed in Admin are kept; edit them there if they still mention features that only bigger plans used to have.

@@ -263,8 +263,8 @@ export default function BillingClient(props: {
             <div>
               <h2 className="text-lg font-semibold text-gray-900">{offersTrial ? 'Start your free trial' : 'Choose your plan'}</h2>
               <p className="text-sm text-gray-500">{offersTrial
-                ? `No charge today. Your first payment is on ${longDate(firstChargeDate)} — cancel any time before then and you won’t be charged.`
-                : 'Every plan includes all updates, secure cloud hosting and support. No setup fees.'}</p>
+                ? `Every plan includes every feature. No charge today. Your first payment is on ${longDate(firstChargeDate)} — cancel any time before then and you won’t be charged.`
+                : 'Every plan includes every feature, all updates and secure cloud hosting. Plans differ only by locations, staff and support. No setup fees.'}</p>
             </div>
             <Period months={months} setMonths={setMonths} plans={selfServe} />
           </div>

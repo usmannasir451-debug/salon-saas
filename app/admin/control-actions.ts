@@ -70,13 +70,16 @@ export async function savePlan(plan: {
   id: string; name: string; tagline: string | null; description: string | null
   max_branches: number | null; max_staff: number | null; extra_branch_allowed: boolean; extra_staff_allowed?: boolean
   contact_sales?: boolean; recommend_min_branches?: number | null; recommend_min_staff?: number | null
-  features: string[]; modules: string[]; highlight: boolean; is_public: boolean; is_active: boolean; sort_order: number; trial_days: number
+  features: string[]; modules?: string[]; highlight: boolean; is_public: boolean; is_active: boolean; sort_order: number; trial_days: number
 }, isNew = false) {
   if (!(await getAdminUser())) return DENIED
   if (!/^[a-z0-9_-]{2,30}$/.test(plan.id)) return { error: 'Plan id must be 2–30 lowercase letters, numbers, - or _' }
   if (!Number.isInteger(plan.trial_days) || plan.trial_days < 0 || plan.trial_days > 30) return { error: 'Trial days must be between 0 and 30' }
   const admin = createAdminClient()
-  const row = { ...plan, updated_at: new Date().toISOString() }
+  // every plan includes every feature: the module list isn't edited per plan
+  const { modules: _m, ...rest } = plan
+  void _m
+  const row = { ...rest, updated_at: new Date().toISOString() }
   const { error } = isNew ? await admin.from('plans').insert(row) : await admin.from('plans').update(row).eq('id', plan.id)
   revalidatePath('/admin'); revalidatePath('/pricing')
   return error ? { error: error.message } : { success: true }
@@ -118,15 +121,15 @@ export async function extendTrial(ownerId: string, days: number) {
   return error ? { error: error.message } : { success: true }
 }
 
-/** Put a business on a plan without Stripe (invoiced manually), applying the plan's limits and modules. */
+/** Put a business on a plan without Stripe (invoiced manually), applying the plan's limits. Every plan includes every feature, so modules are not touched. */
 export async function assignManualPlan(ownerId: string, planId: string) {
   if (!(await getAdminUser())) return DENIED
   const admin = createAdminClient()
-  const { data: plan } = await admin.from('plans').select('id, max_branches, max_staff, modules').eq('id', planId).single()
+  const { data: plan } = await admin.from('plans').select('id, max_branches, max_staff').eq('id', planId).single()
   if (!plan) return { error: 'Plan not found' }
   const { error } = await admin.from('profiles').update({
     billing_mode: 'manual', subscription_status: 'active', plan_id: plan.id, trial_ends_at: null,
-    max_branches: plan.max_branches, max_staff: plan.max_staff, enabled_modules: plan.modules,
+    max_branches: plan.max_branches, max_staff: plan.max_staff,
   }).eq('id', ownerId)
   revalidatePath('/admin')
   return error ? { error: error.message } : { success: true }

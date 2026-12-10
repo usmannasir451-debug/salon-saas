@@ -697,3 +697,9 @@ Migration `20261130_insights_staff_pricing.sql` (after f; idempotent). Tests: `t
 **Pages.** Location pickers read `branches` and so only list the person's locations — no per-page filtering needed. `RoleContext.branchIds` comes from `my_branch_ids()`.
 
 **Not location-bound (salon-wide by design):** services, inventory/stock, membership & package plans, settings. Don't re-run older migrations after this one: 20261129e would restore the old `can_access_branch`.
+
+## 31. EVERY FEATURE ON EVERY PLAN (17 Dec 2026) — migration 20261217_all_features_every_plan.sql
+- Plans differ only by size (max_branches, max_staff, extra locations/staff) and support. `plans.modules` is the full list on every plan and is no longer edited or applied: the Stripe webhook (`applySubscription`) and `assignManualPlan` don't touch `profiles.enabled_modules`, and `savePlan` drops `modules`.
+- `profiles.enabled_modules` NULL = everything (new default). The migration nulled lists that matched a plan's list or an old default; lists an admin customised (Admin → Edit modules) are kept, so that per-salon switch still works as an exception tool.
+- Solo now allows extra staff ($9/mo, copied from Studio's prices).
+- /pricing: calculator removed (no `recommend` there); cards + "Included on every plan" grid (`EVERY_PLAN` in PricingTable.tsx). `recommend`/`quote` still power Plan & billing and checkout. Signup links carry only plan + months.

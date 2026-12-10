@@ -162,7 +162,7 @@ export default function StaffPage() {
       const activeCount = staff.filter(s => s.is_active && s.provides_services !== false).length
       const limit = staffLimit ?? 999
       if (form.provides_services && activeCount >= limit) {
-        toast.error(`You have reached your staff limit (${activeCount}/${limit}). Please contact support to upgrade your plan.`)
+        toast.error(`You have reached your staff limit (${activeCount}/${limit}). Add more staff in Plan & billing.`)
         setSaving(false)
         return
       }

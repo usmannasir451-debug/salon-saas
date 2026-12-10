@@ -91,7 +91,7 @@ async function main() {
   await t('MRR normalised to monthly (5520 + 2×3120)', () => assert.equal(subRow.mrr_cents, 5520 + 6240))
   await t('extra locations counted', () => assert.equal(subRow.extra_branches, 2))
   await t('entitlements: 1 + 2 extra locations', () => assert.equal(prof.max_branches, 3))
-  await t('entitlements: staff + modules from plan', () => { assert.equal(prof.max_staff, 12); assert.deepEqual(prof.enabled_modules, ['calendar', 'memberships']) })
+  await t('entitlements: staff from plan; feature access untouched (every plan has every feature)', () => { assert.equal(prof.max_staff, 12); assert.equal('enabled_modules' in prof, false) })
   await t('switches account to stripe billing', () => { assert.equal(prof.billing_mode, 'stripe'); assert.equal(prof.subscription_status, 'active') })
   calls.length = 0
   await syncSubscription({ ...sub, status: 'unpaid' } as never, fakeAdmin as never)

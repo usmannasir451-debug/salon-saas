@@ -204,12 +204,11 @@ export async function syncSubscription(sub: Stripe.Subscription, admin: Supabase
   // Apply entitlements from the plan + purchased add-ons
   const update: Record<string, unknown> = { subscription_status: status, billing_mode: 'stripe' }
   if (planId) {
-    const { data: plan } = await admin.from('plans').select('id, max_branches, max_staff, modules').eq('id', planId).maybeSingle()
+    const { data: plan } = await admin.from('plans').select('id, max_branches, max_staff').eq('id', planId).maybeSingle()
     if (plan) {
       update.plan_id = plan.id
       update.max_branches = plan.max_branches == null ? null : plan.max_branches + extraBranches
       update.max_staff = plan.max_staff == null ? null : plan.max_staff + extraStaff
-      update.enabled_modules = plan.modules
     }
   }
   if (status === 'trialing' && sub.trial_end) update.trial_ends_at = new Date(sub.trial_end * 1000).toISOString()

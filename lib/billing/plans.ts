@@ -90,7 +90,7 @@ export function formatCents(cents: number, currency = 'usd', locale = 'en-US'): 
   }).format(v)
 }
 
-// ─── Quotes & recommendations (pricing page, calculator, billing page, checkout) ──
+// ─── Quotes & recommendations (Plan & billing page, checkout) ──
 // One implementation everywhere, so what a customer is shown is exactly what the
 // server charges.
 
