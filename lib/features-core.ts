@@ -7,6 +7,7 @@ export const FEATURES = {
   tips: { label: 'Tips at checkout', hint: 'Tip buttons at checkout, tips on receipts, the Tips report and tips in Payroll.', group: 'Checkout', default: true },
   gift_cards: { label: 'Gift cards', hint: 'Sell gift cards, take them as payment, and the Gift cards page.', group: 'Checkout', default: true },
   wallet: { label: 'Client wallet', hint: 'Clients keep money with you: top up, pay from it at checkout, keep change in it. When off, balances still show on client profiles.', group: 'Checkout', default: true },
+  shifts: { label: 'Shifts and cash drawer', hint: 'Open a shift with a starting float before taking payments, record cash in and out and tips paid to staff, then count the drawer when closing. While on, payments need an open shift.', group: 'Checkout', default: false },
   review_prompt: { label: 'Ask for a review after payment', hint: 'After the receipt is closed, the client can rate their stylist on screen.', group: 'Checkout', default: true },
 } as const
 

@@ -259,3 +259,14 @@ No database change. Push to GitHub as usual. Then check:
    - Refunding a sale paid from the wallet puts that money back into the wallet.
    - Reports → Sales shows wallet top-ups (not sales yet) and what was paid from wallets. Membership sales no longer include prepaid credit when it was bought; prepaid credit already spent is counted instead, so past totals can change slightly.
    - Settings → Features → **Client wallet** turns it off (balances stay visible).
+
+## 20. Shifts and the cash drawer (14 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261214_shifts.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run (after the 20261213 file). Nothing changes until you turn shifts on.
+2. **Deploy:** push to GitHub as usual.
+3. **Turn on:** Settings → Features → **Shifts and cash drawer**. From then on, payments need an open shift at that location.
+4. **Check:**
+   - Checkout shows **No shift open** with an **Open shift** button: count the cash in the drawer and enter it.
+   - Front desk → **Shifts**: Cash in, Cash out (with a reason), Pay tips (to a team member), and **Close shift**: count the drawer, then see whether it balances, is short or over.
+   - Print the shift report on the receipt printer, or as A4 (choose "Save as PDF" in the print window for a PDF). Past shifts are listed with their reports.
+   - Cashiers don't see the expected cash before counting; owners and managers do.

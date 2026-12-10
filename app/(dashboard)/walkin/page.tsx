@@ -17,7 +17,9 @@ import { ReceiptPanel } from '@/components/receipt/ReceiptPanel'
 import { SplitPaymentDialog, type PaymentLine } from '@/components/checkout/SplitPaymentDialog'
 import { HoldCartDialog, HeldCartsDialog, type HeldCart } from '@/components/checkout/HeldCarts'
 import { TopUpDialog } from '@/components/wallet/TopUpDialog'
-import { completeSale, formatInvoiceNo, type SalePayload, type SaleResult } from '@/lib/checkout/sale'
+import { OpenShiftDialog } from '@/components/shifts/ShiftDialogs'
+import type { ShiftCurrent } from '@/lib/shifts'
+import { completeSale, formatInvoiceNo, saleError, type SalePayload, type SaleResult } from '@/lib/checkout/sale'
 import Link from 'next/link'
 import { useFeatures } from '@/lib/features'
 import {
@@ -231,6 +233,9 @@ export default function WalkInPage() {
   // client wallet (null = unknown client / no lookup)
   const [walletBalance, setWalletBalance] = useState<number | null>(null)
   const [topUpOpen, setTopUpOpen] = useState(false)
+  // shifts: with the feature on, payments need an open shift at this location
+  const [shiftState, setShiftState] = useState<ShiftCurrent | null>(null)
+  const [openShiftDlg, setOpenShiftDlg] = useState(false)
   const [salonTz, setSalonTz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
   const [staffId, setStaffId] = useState('')
   const [branchId, setBranchId] = useState('')
@@ -538,7 +543,7 @@ export default function WalkInPage() {
     setRefunding(order.id)
     const { data: res, error } = await createClient().rpc('refund_sale', { p_walk_in: order.id, p_reason: reason || null, p_restock: true })
     setRefunding(null)
-    if (error) { toast.error(error.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : error.message.includes('ALREADY_REFUNDED') ? 'This sale was already refunded' : error.message); return }
+    if (error) { toast.error(error.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : error.message.includes('ALREADY_REFUNDED') ? 'This sale was already refunded' : saleError(error.message)); return }
     const out = res as null | { amount: number; refund_invoice_no: number; gift_card_restored: number; wallet_restored?: number; cards_voided: string[]; cards_kept: string[] }
     if (!out) {
       // database not updated yet: the older steps
@@ -575,6 +580,18 @@ export default function WalkInPage() {
     const list = Array.isArray(names) ? names.map((n) => (typeof n === 'string' ? n : n.name)).filter(Boolean) : []
     if (list.length) setEmailClash(list.slice(0, 2).join(', '))
   }
+
+  const loadShift = useCallback(async () => {
+    if (!features.shifts) { setShiftState(null); return }
+    // several locations: the drawer belongs to one, so wait until it is chosen
+    if (branches.length > 1 && !branchId) { setShiftState(null); return }
+    const { data, error } = await createClient().rpc('shift_current', { p_branch: branchId || null })
+    setShiftState(error ? null : (data as ShiftCurrent))
+  }, [features.shifts, branchId, branches.length])
+  useEffect(() => { void loadShift() }, [loadShift])
+  // remember the location, so the Shifts page opens on the same drawer
+  useEffect(() => { if (branchId) { try { localStorage.setItem('sf.lastBranch', branchId) } catch { /* storage off */ } } }, [branchId])
+  const needShift = !!shiftState?.enabled && !shiftState.shift
 
   // ── Held orders: park the cart, pick it up later (whole location) ──
   async function loadHeld() {
@@ -892,6 +909,7 @@ export default function WalkInPage() {
       const msg = (e as Error).message
       toast.error(msg)
       if (/gift card/i.test(msg)) setGiftCard(null)
+      if (/shift/i.test(msg)) void loadShift()
       setSubmitting(false)
       return
     }
@@ -1361,9 +1379,19 @@ export default function WalkInPage() {
           <p className="text-xs text-purple-600 text-right -mt-1">+{formatCurrency(loyaltyEarned, currency)} loyalty earned</p>
         )}
 
+        {features.shifts && branches.length > 1 && !branchId && orderItemCount > 0 && (
+          <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">Choose the location: payments go into that location’s cash drawer.</p>
+        )}
+        {needShift && (
+          <div className="flex items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">
+            <span>No shift open{branches.length > 1 && branchId ? ` at ${branches.find((b) => b.id === branchId)?.name ?? 'this location'}` : ''}. Open one to take payments.</span>
+            <Button size="sm" onClick={() => setOpenShiftDlg(true)}>Open shift</Button>
+          </div>
+        )}
+
         {/* Payment buttons */}
         {giftCard && amountDue <= 0 ? (
-          <button type="button" disabled={submitting || orderItemCount === 0} onClick={() => handleComplete('gift_card' as PaymentMethod)}
+          <button type="button" disabled={submitting || orderItemCount === 0 || needShift} onClick={() => handleComplete('gift_card' as PaymentMethod)}
             className="flex w-full items-center justify-center gap-2 py-3 px-4 rounded-xl text-white font-semibold text-sm bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 shadow-sm">
             {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Gift className="w-4 h-4" />} Complete — paid by gift card
           </button>
@@ -1371,7 +1399,7 @@ export default function WalkInPage() {
         <div className="grid grid-cols-2 gap-2">
           {paymentMethodConfig.filter(pm => pm.enabled).map(pm => {
             const color = PM_COLORS[pm.value] ?? 'bg-gray-600 hover:bg-gray-700'
-            const disabled = submitting || orderItemCount === 0
+            const disabled = submitting || orderItemCount === 0 || needShift
             return (
               <button
                 key={pm.value}
@@ -1395,7 +1423,7 @@ export default function WalkInPage() {
             )
           })}
           {features.wallet && walletBalance != null && walletBalance >= amountDue && amountDue > 0 && (
-            <button type="button" disabled={submitting || orderItemCount === 0} onClick={() => handleComplete('wallet')}
+            <button type="button" disabled={submitting || orderItemCount === 0 || needShift} onClick={() => handleComplete('wallet')}
               className="col-span-2 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-white font-semibold text-sm bg-amber-600 hover:bg-amber-700 disabled:opacity-50 shadow-sm">
               {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <WalletIcon className="w-4 h-4" />} Pay from wallet
             </button>
@@ -1404,7 +1432,7 @@ export default function WalkInPage() {
         )}
 
         {!(giftCard && amountDue <= 0) && paymentMethodConfig.filter(pm => pm.enabled).length > 0 && (
-          <button type="button" disabled={submitting || orderItemCount === 0} onClick={() => setSplitOpen(true)}
+          <button type="button" disabled={submitting || orderItemCount === 0 || needShift} onClick={() => setSplitOpen(true)}
             className="w-full text-center text-xs font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline">
             Split payment or work out change
           </button>
@@ -2070,6 +2098,8 @@ export default function WalkInPage() {
 
       <InvoiceModal open={!!invoiceData} onClose={() => setInvoiceData(null)} data={invoiceData} />
 
+      <OpenShiftDialog open={openShiftDlg} onOpenChange={setOpenShiftDlg} branchId={branchId || null} currency={currency}
+        branchName={branches.length > 1 ? branches.find((b) => b.id === branchId)?.name ?? null : null} onOpened={(c) => setShiftState(c)} />
       <SplitPaymentDialog open={splitOpen} onOpenChange={setSplitOpen} amountDue={amountDue} submitting={submitting}
         methods={[...paymentMethodConfig.filter((pm) => pm.enabled).map((pm) => ({ value: pm.value, label: pm.label, type: pm.type })),
           ...(features.wallet && (walletBalance ?? 0) > 0 ? [{ value: 'wallet', label: `Wallet (${formatCurrency(walletBalance ?? 0, currency)} available)`, type: 'wallet' }] : [])]}

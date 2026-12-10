@@ -19,11 +19,11 @@ export const ROLE_COLORS: Record<UserRole, string> = {
 }
 
 export const ROLE_NAV: Record<UserRole, string[]> = {
-  owner: ['/dashboard', '/appointments', '/calendar', '/walkin', '/gift-cards', '/orders', '/reports/tips', '/settings/printing', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/team', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports', '/export', '/settings', '/settings/audit', '/settings/booking', '/settings/features', '/onboarding', '/billing', '/support'],
-  regional_manager: ['/dashboard', '/branches', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports/tips', '/orders', '/reports', '/export'],
-  manager: ['/dashboard', '/appointments', '/calendar', '/walkin', '/gift-cards', '/orders', '/reports/tips', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports', '/export'],
-  receptionist: ['/appointments', '/calendar', '/walkin', '/gift-cards', '/orders', '/clients', '/memberships'],
-  cashier: ['/appointments', '/calendar', '/walkin', '/gift-cards', '/orders', '/memberships'],
+  owner: ['/dashboard', '/appointments', '/calendar', '/walkin', '/gift-cards', '/orders', '/shifts', '/reports/tips', '/settings/printing', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/team', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports', '/export', '/settings', '/settings/audit', '/settings/booking', '/settings/features', '/onboarding', '/billing', '/support'],
+  regional_manager: ['/dashboard', '/branches', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports/tips', '/orders', '/shifts', '/reports', '/export'],
+  manager: ['/dashboard', '/appointments', '/calendar', '/walkin', '/gift-cards', '/orders', '/shifts', '/reports/tips', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports', '/export'],
+  receptionist: ['/appointments', '/calendar', '/walkin', '/gift-cards', '/orders', '/shifts', '/clients', '/memberships'],
+  cashier: ['/appointments', '/calendar', '/walkin', '/gift-cards', '/orders', '/shifts', '/memberships'],
   staff: ['/appointments'],
 }
 

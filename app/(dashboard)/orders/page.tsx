@@ -10,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PageLoader } from '@/components/brand/BrandLoader'
 import { ReceiptPanel } from '@/components/receipt/ReceiptPanel'
-import { formatInvoiceNo } from '@/lib/checkout/sale'
+import { formatInvoiceNo, saleError } from '@/lib/checkout/sale'
 import { formatMoney } from '@/lib/region'
 import { nowInZone } from '@/lib/calendar'
 import { csvBlob, download, xlsxBlob } from '@/lib/xlsx'
@@ -118,7 +118,7 @@ export default function OrdersPage() {
     const reason = window.prompt(`Refund ${formatInvoiceNo(row.invoice_no)} (${money(row.amount)})? Products go back into stock; unused gift cards bought in this sale are cancelled; anything paid from the wallet goes back into it. Reason (optional):`, '')
     if (reason === null) return
     const { data: res, error: e } = await sb.rpc('refund_sale', { p_walk_in: row.walk_in_id, p_reason: reason || null, p_restock: true })
-    if (e) { toast.error(e.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : e.message.includes('ALREADY_REFUNDED') ? 'This sale was already refunded' : e.message); return }
+    if (e) { toast.error(e.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : e.message.includes('ALREADY_REFUNDED') ? 'This sale was already refunded' : saleError(e.message)); return }
     const out = res as { amount: number; refund_invoice_no: number; wallet_restored?: number } | null
     toast.success(out ? `Refunded ${money(out.amount)} · ${formatInvoiceNo(out.refund_invoice_no)}${Number(out.wallet_restored) > 0 ? ` (${money(Number(out.wallet_restored))} back in the client’s wallet)` : ''}` : 'Sale refunded')
     setOpen(null); void load()

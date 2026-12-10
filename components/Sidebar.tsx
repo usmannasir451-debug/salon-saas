@@ -13,7 +13,7 @@ import { ROLE_LABELS, ROLE_NAV } from '@/lib/roles'
 import {
   LayoutDashboard, CalendarDays, CalendarRange, Scissors, Users, LogOut, Menu, X, UserSearch, Building2,
   UserCog, Settings, Zap, Receipt, Package, Wallet, BarChart2, TrendingUp, Star, Download, Sun, Moon,
-  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, HandCoins,
+  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, HandCoins, Banknote,
 } from 'lucide-react'
 import NotificationBell from '@/components/NotificationBell'
 import Topbar from '@/components/Topbar'
@@ -49,7 +49,7 @@ const MODULE_HREFS: Record<string, string[]> = {
   dashboard: ['/dashboard'],
   appointments: ['/appointments'],
   calendar: ['/calendar'],
-  walkin: ['/walkin', '/gift-cards', '/orders'],
+  walkin: ['/walkin', '/gift-cards', '/orders', '/shifts'],
   services: ['/services'],
   staff: ['/staff'],
   performance: ['/staff/performance'],
@@ -74,6 +74,7 @@ export const allNavItems: NavItem[] = [
   { href: '/appointments', label: 'Appointments', icon: CalendarDays, group: 'Front desk' },
   { href: '/walkin', label: 'Checkout', icon: Zap, group: 'Front desk' },
   { href: '/orders', label: 'Orders', icon: ReceiptText, group: 'Front desk' },
+  { href: '/shifts', label: 'Shifts', icon: Banknote, group: 'Front desk' },
   { href: '/gift-cards', label: 'Gift cards', icon: Gift, group: 'Front desk' },
   { href: '/clients', label: 'Clients', icon: UserSearch, group: 'Clients' },
   { href: '/memberships', label: 'Memberships', icon: Crown, group: 'Clients' },
@@ -116,7 +117,7 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
     const permSet = new Set(permissions)
     allowedPaths = Object.entries(PERM_TO_HREF).filter(([key]) => permSet.has(key)).map(([, href]) => href)
     if (allowedPaths.includes('/reports/pnl')) allowedPaths.push('/reports/sales', '/reports/insights', '/reports/tips')
-    if (allowedPaths.includes('/walkin')) allowedPaths.push('/gift-cards', '/orders')
+    if (allowedPaths.includes('/walkin')) allowedPaths.push('/gift-cards', '/orders', '/shifts')
   } else {
     allowedPaths = ROLE_NAV[role]
   }
@@ -127,6 +128,7 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
   // pages of features the salon switched off (Settings → Features)
   if (features?.gift_cards === false) allowedPaths = allowedPaths.filter((p) => p !== '/gift-cards')
   if (features?.tips === false) allowedPaths = allowedPaths.filter((p) => p !== '/reports/tips')
+  if (features?.shifts !== true) allowedPaths = allowedPaths.filter((p) => p !== '/shifts')
   return allNavItems.filter((item) => allowedPaths.includes(item.href))
 }
 

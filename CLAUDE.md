@@ -663,3 +663,13 @@ Migration `20261130_insights_staff_pricing.sql` (after f; idempotent). Tests: `t
 - **Membership revenue:** `membership_transactions.revenue` (set by trigger) decides what counts as sales: service plans and packages when sold; prepaid credit never when bought, but balance spent at checkout before the wallet (type `balance_credit`) does count. Sales report, P&L and the Home dashboard (`membershipSales` helper) use it.
 - **Feature switch** `wallet` (default on). Off hides top-up and paying, but a client's balance always stays visible (profile card, checkout strip) because it is money owed.
 - Components: `components/wallet/TopUpDialog.tsx`, `components/wallet/WalletCard.tsx` (client profile side column).
+
+## 28. SHIFTS AND THE CASH DRAWER (14 Dec 2026) — migration 20261214_shifts.sql
+
+- **Model:** `shifts` (one open per location; branch_id null = salon without locations) with opening float, closing count, expected cash and difference; `shift_cash_moves` (cash_in | cash_out | tips_payout, amount > 0, reason or staff). No direct table access: everything goes through the functions below.
+- **Linking:** trigger `trg_pos_tx_shift` puts every new `pos_transactions` row (sale, refund, gift card sale, wallet top-up, change kept in wallet) on the open shift of its location. With feature `shifts` on (default OFF, `shifts_on()`), a transaction with no open shift is refused: `NO_OPEN_SHIFT`.
+- **Expected cash** (`shift_summary`, the one calculation used everywhere) = float + cash-type payment lines of the shift's transactions (refund lines are negative, change already excluded because lines record the cash part) + cash in − cash out − tips paid.
+- **Functions:** `shift_current(branch)`, `shift_open(branch, float, note)`, `shift_cash_move(shift, kind, amount, reason, staff)`, `shift_close(shift, counted, note)`, `shift_report(id)`, `shift_list(from, to, branch)`. Staff = owner, `walkin` members, managers; reports also `reports_pnl`. Branch rules apply.
+- **Blind count:** cashiers don't see the expected cash of an open shift (only owner/managers, `shift_supervisor`); everyone sees the result after closing.
+- **Tips:** cash tips stay in the drawer; "Pay tips" records a `tips_payout` to a team member (the dialog suggests what they earned this shift). The report lists tips earned and paid per person.
+- **UI:** /shifts (Front desk; shown only when the feature is on; starts on the location last used at the till, `localStorage sf.lastBranch`), components/shifts/* (dialogs, `ShiftReportView` for screen / 80 / 58 mm / A4), print page /print/shift/[id]?paper=80|58|a4&auto=1 (A4 → browser "Save as PDF"). Checkout shows "No shift open… Open shift" and disables payment buttons when needed; in multi-location salons it asks for the location first.

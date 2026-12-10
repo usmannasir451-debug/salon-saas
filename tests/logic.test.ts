@@ -455,6 +455,16 @@ async function main() {
     })
   }
 
+  {
+    const { differenceText } = await import('../lib/shifts')
+    await t('shift count result in words', () => {
+      assert.equal(differenceText(0, 'USD'), 'Drawer balances')
+      assert.equal(differenceText(-5, 'USD'), '$5.00 short')
+      assert.equal(differenceText(12.5, 'USD'), '$12.50 over')
+      assert.equal(differenceText(0.001, 'USD'), 'Drawer balances')
+    })
+  }
+
   console.log(`\n${passed} passed`)
 }
 main().catch((e) => { console.error(e); process.exit(1) })
