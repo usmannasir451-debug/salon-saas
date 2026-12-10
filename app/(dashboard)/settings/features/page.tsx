@@ -20,15 +20,19 @@ export default function FeaturesPage() {
   const [draft, setDraft] = useState<FeatureMap | null>(null)
   const [loyalty, setLoyalty] = useState<{ on: boolean; saved: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
+  type EmailMode = 'optional' | 'required' | 'off'
+  const [email, setEmail] = useState<{ mode: EmailMode; saved: EmailMode } | null>(null)
 
   useEffect(() => {
     if (role !== 'owner') { router.replace('/dashboard'); return }
     if (!ownerId) return
     void (async () => {
-      const [f, l] = await Promise.all([
+      const [f, l, e] = await Promise.all([
         sb.from('profiles').select('features').eq('id', ownerId).single(),
         sb.from('profiles').select('loyalty_enabled').eq('id', ownerId).single(),
+        sb.from('profiles').select('client_email_mode').eq('id', ownerId).single(),
       ])
+      if (!e.error) { const m = ((e.data as { client_email_mode?: string }).client_email_mode ?? 'optional') as EmailMode; setEmail({ mode: m, saved: m }) }
       if (f.error) { setState('missing'); return }
       const m = resolveFeatures((f.data as { features?: unknown }).features)
       setSaved(m); setDraft(m)
@@ -37,16 +41,17 @@ export default function FeaturesPage() {
     })()
   }, [role, ownerId, router, sb])
 
-  const dirty = !!draft && !!saved && (Object.keys(FEATURES) as FeatureKey[]).some((k) => draft[k] !== saved[k]) || (!!loyalty && loyalty.on !== loyalty.saved)
+  const dirty = !!draft && !!saved && (Object.keys(FEATURES) as FeatureKey[]).some((k) => draft[k] !== saved[k]) || (!!loyalty && loyalty.on !== loyalty.saved) || (!!email && email.mode !== email.saved)
 
   async function save() {
     if (!draft) return
     setBusy(true)
-    const { error } = await sb.from('profiles').update({ features: draft, ...(loyalty ? { loyalty_enabled: loyalty.on } : {}) }).eq('id', ownerId)
+    const { error } = await sb.from('profiles').update({ features: draft, ...(loyalty ? { loyalty_enabled: loyalty.on } : {}), ...(email ? { client_email_mode: email.mode } : {}) }).eq('id', ownerId)
     setBusy(false)
     if (error) { toast.error(error.message); return }
     setSaved(draft)
     if (loyalty) setLoyalty({ ...loyalty, saved: loyalty.on })
+    if (email) setEmail({ ...email, saved: email.mode })
     toast.success('Features saved')
     router.refresh()   // the menu and checkout pick the change up straight away
   }
@@ -81,6 +86,24 @@ export default function FeaturesPage() {
           </ul>
         </section>
       ))}
+
+      {state === 'ready' && email && (
+        <section className="rounded-xl border border-gray-200 bg-white">
+          <h2 className="border-b border-gray-100 px-5 py-3 text-sm font-semibold text-gray-900">Clients</h2>
+          <div className="flex flex-wrap items-center justify-between gap-4 px-5 py-4">
+            <div className="min-w-0 flex-1">
+              <p id="f-email-label" className="text-sm font-medium text-gray-900">Client email</p>
+              <p className="mt-0.5 text-sm text-gray-500">Asked at checkout and when adding a client, only if the client has no email saved yet.</p>
+            </div>
+            <div role="radiogroup" aria-labelledby="f-email-label" className="inline-flex rounded-lg border border-gray-200 p-0.5">
+              {([['optional', 'Optional'], ['required', 'Required'], ['off', 'Don’t ask']] as const).map(([v, l]) => (
+                <button key={v} type="button" role="radio" aria-checked={email.mode === v} onClick={() => setEmail({ ...email, mode: v })}
+                  className={`h-8 rounded-md px-3 text-[13px] font-medium ${email.mode === v ? 'bg-[#1b1a3f] text-white' : 'text-gray-600 hover:bg-gray-100'}`}>{l}</button>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
 
       {state === 'ready' && (
         <div className="sticky bottom-4 flex justify-end">

@@ -13,14 +13,16 @@ import FeedbackModal from '@/components/FeedbackModal'
 import InvoiceModal, { type InvoiceData } from '@/components/InvoiceModal'
 import { RedeemGiftCardDialog, SellGiftCardDialog, type AppliedGiftCard, type CartGiftCard } from '@/components/checkout/GiftCardDialogs'
 import { paymentLines } from '@/components/InvoiceModal'
+import { ReceiptPanel } from '@/components/receipt/ReceiptPanel'
 import { completeSale, formatInvoiceNo, type SalePayload, type SaleResult } from '@/lib/checkout/sale'
+import Link from 'next/link'
 import { useFeatures } from '@/lib/features'
 import {
   Zap, Loader2, X, Banknote, CreditCard, User, Phone, Search,
   Star, ChevronDown, ChevronUp, CheckCircle2, Receipt, Printer,
   MessageSquare, ShoppingCart, Trash2, Package, Clock, History, LayoutGrid, List,
   Crown, Tag, Building2, Plus, Minus, ChevronLeft, ChevronRight,
-  ShoppingBag, RotateCcw, Gift,
+  ShoppingBag, RotateCcw, Gift, Mail,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -107,7 +109,7 @@ function shiftDate(dateStr: string, days: number) {
 
 /** Everything the receipt shows, worked out once at checkout so the screen, print and PDF agree */
 type ReceiptData = {
-  walkInId: string | null; invoiceNo: number | null; createdAt: string; clientName: string | null; clientPhone: string | null; staffName: string | null
+  walkInId: string | null; transactionId: string | null; invoiceNo: number | null; createdAt: string; clientName: string | null; clientPhone: string | null; staffName: string | null
   items: string[]; subtotal: number; discount: number; loyalty: number; taxPct: number; tax: number; total: number
   giftUsed: number; giftCode: string | null; tip: number; cards: { code: string; amount: number; tax: number }[]; method: string
 }
@@ -212,6 +214,11 @@ export default function WalkInPage() {
   // Order form
   const [clientPhone, setClientPhone] = useState('')
   const [clientName, setClientName] = useState('')
+  // client email: asked for when the salon wants it and we don't already have it
+  const [clientEmail, setClientEmail] = useState('')
+  const [knownEmail, setKnownEmail] = useState<string | null>(null)
+  const [emailMode, setEmailMode] = useState<'optional' | 'required' | 'off'>('optional')
+  const [emailClash, setEmailClash] = useState<string | null>(null)
   const [staffId, setStaffId] = useState('')
   const [branchId, setBranchId] = useState('')
   // serviceQuantities: { [serviceId]: quantity }
@@ -370,6 +377,8 @@ export default function WalkInPage() {
     setTaxPercentage(profileRes.data?.tax_percentage ?? 0)
     supabase.from('profiles').select('gift_card_tax_at_sale').eq('id', ownerId).single()
       .then(({ data, error }) => setGiftTaxAtSale(!error && !!(data as { gift_card_tax_at_sale?: boolean } | null)?.gift_card_tax_at_sale))
+    supabase.from('profiles').select('client_email_mode').eq('id', ownerId).single()
+      .then(({ data, error }) => { const m = (data as { client_email_mode?: string } | null)?.client_email_mode; if (!error && (m === 'required' || m === 'off')) setEmailMode(m) })
     setLoyaltyEnabled(profileRes.data?.loyalty_enabled ?? false)
     setLoyaltyEarnPct(profileRes.data?.loyalty_earn_pct ?? 10)
     setDeals((dealsRes.data as unknown as DealItem[]) ?? [])
@@ -395,6 +404,7 @@ export default function WalkInPage() {
     const digits = phone.replace(/\D/g, '')
     if (digits.length < 7) {
       setClientProfile(null)
+      setKnownEmail(null)
       setActiveMemberships([])
       setActivePackages([])
       return
@@ -404,7 +414,7 @@ export default function WalkInPage() {
     // one lookup by phone identity (works whatever format the number was saved in)
     const { data: found } = await supabase.rpc('client_lookup', { p_phone: phone })
     const res = found as null | {
-      client: { name: string; phone: string; loyalty_balance: number } | null
+      client: { name: string; phone: string; email?: string | null; loyalty_balance: number } | null
       history: { name: string; phone: string } | null
       membership_ids: string[]; package_ids: string[]
     }
@@ -421,6 +431,7 @@ export default function WalkInPage() {
 
     setClientProfile(matchedName ? { name: matchedName, phone: matchedPhone, loyalty_balance: res?.client?.loyalty_balance ?? 0 } : null)
     if (matchedName) setClientName(matchedName)
+    setKnownEmail(res?.client?.email || null)
     setActiveMemberships((membRes.data ?? []) as unknown as ClientMembership[])
     setActivePackages((pkgRes.data ?? []) as unknown as ClientPackage[])
     setLookingUp(false)
@@ -533,9 +544,24 @@ export default function WalkInPage() {
     if (pendingFeedback.current) { setFeedbackWalkIn(pendingFeedback.current); pendingFeedback.current = null }
   }
 
+  // ask for an email only when the salon wants it, a phone is entered and the client has none on file
+  const askEmail = emailMode !== 'off' && clientPhone.replace(/\D/g, '').length >= 7 && !knownEmail
+  async function checkEmailClash() {
+    const e = clientEmail.trim()
+    setEmailClash(null)
+    if (!e || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return
+    const { data } = await createClient().rpc('client_email_in_use', { p_email: e, p_phone: clientPhone.trim() || null })
+    const names = (data ?? []) as unknown as string[] | { name: string }[]
+    const list = Array.isArray(names) ? names.map((n) => (typeof n === 'string' ? n : n.name)).filter(Boolean) : []
+    if (list.length) setEmailClash(list.slice(0, 2).join(', '))
+  }
+
   function clearOrder() {
     setClientPhone('')
     setClientName('')
+    setClientEmail('')
+    setKnownEmail(null)
+    setEmailClash(null)
     setStaffId('')
     if (branches.length !== 1) setBranchId('')
     setServiceQuantities({})
@@ -698,6 +724,14 @@ export default function WalkInPage() {
       toast.error('Please select a branch before completing the order')
       return
     }
+    if (askEmail && clientEmail.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(clientEmail.trim())) {
+      toast.error('That email address doesn’t look right')
+      return
+    }
+    if (askEmail && emailMode === 'required' && !clientEmail.trim()) {
+      toast.error('Add the client’s email — your salon asks for it (Settings → Features)')
+      return
+    }
     setSubmitting(true)
     const supabase = createClient()
 
@@ -717,6 +751,7 @@ export default function WalkInPage() {
     const payload: SalePayload = {
       client_name: clientName.trim() || null,
       client_phone: clientPhone.trim() || null,
+      client_email: askEmail && clientEmail.trim() ? clientEmail.trim() : null,
       staff_id: staffId || null,
       branch_id: branchId || null,
       appointment_id: hasSale ? linkedAppointmentId || null : null,
@@ -768,7 +803,7 @@ export default function WalkInPage() {
     if (hasSale && linkedAppointmentId) setLinkedAppointmentId('')
 
     setReceipt({
-      walkInId: result.walk_in_id, invoiceNo: result.invoice_no, createdAt: result.created_at,
+      walkInId: result.walk_in_id, transactionId: result.transaction_id, invoiceNo: result.invoice_no, createdAt: result.created_at,
       clientName: result.client_name ?? payload.client_name, clientPhone: result.client_phone ?? payload.client_phone,
       staffName: hasSale ? staffList.find((x) => x.id === staffId)?.name ?? null : null, items: hasSale ? svcNames : [],
       subtotal: hasSale ? subtotal : 0, discount: hasSale ? discountAmount : 0, loyalty: hasSale ? loyaltyRedeemAmount : 0,
@@ -1361,6 +1396,7 @@ export default function WalkInPage() {
             <h2 className="text-sm font-bold text-gray-700 flex items-center gap-1.5">
               <History className="w-4 h-4 text-primary" />
               Orders
+              <Link href="/orders" className="ml-2 text-xs font-medium text-primary hover:underline">See all orders</Link>
             </h2>
             <div className="flex items-center gap-1 bg-gray-50 border border-gray-200 rounded-lg px-2 py-1">
               <button
@@ -1483,6 +1519,16 @@ export default function WalkInPage() {
                 />
               </div>
             </div>
+            {askEmail && (
+              <div className="space-y-1">
+                <Label htmlFor="walkin-email" className="text-xs text-gray-500 flex items-center gap-1">
+                  <Mail className="w-3 h-3" /> Client email {emailMode === 'optional' && <span className="text-gray-400">(optional)</span>}
+                </Label>
+                <Input id="walkin-email" type="email" value={clientEmail} onChange={(e) => { setClientEmail(e.target.value); setEmailClash(null) }} onBlur={checkEmailClash}
+                  placeholder="name@example.com" className="h-9 text-sm" aria-invalid={!!emailClash} />
+                {emailClash && <p className="text-xs text-amber-700">Already saved for {emailClash}. You can still use it.</p>}
+              </div>
+            )}
             {/* Client loyalty banner */}
             {clientProfile && loyaltyEnabled && (
               <div className={cn(
@@ -1810,13 +1856,17 @@ export default function WalkInPage() {
 
       {/* ── Completion Modal ── */}
       <Dialog open={!!receipt} onOpenChange={(o) => { if (!o) closeReceipt() }}>
-        <DialogContent className="sm:max-w-sm">
+        <DialogContent className={receipt?.transactionId ? 'sm:max-w-md' : 'sm:max-w-sm'}>
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2 text-green-700">
               <CheckCircle2 className="w-5 h-5" />
               {receipt?.walkInId ? 'Payment complete' : 'Gift card sold'}
             </DialogTitle>
           </DialogHeader>
+          {receipt?.transactionId ? (
+            <ReceiptPanel transactionId={receipt.transactionId} autoPrint
+              extraActions={<Button size="sm" className="ml-auto" onClick={() => closeReceipt()}>New sale</Button>} />
+          ) : (<>
           {receipt && <ReceiptView receipt={receipt} currency={currency} salonName={salonName} />}
           <DialogFooter className="flex gap-2">
             <Button variant="outline" size="sm" onClick={() => window.print()} className="gap-1.5 flex-1">
@@ -1870,6 +1920,7 @@ export default function WalkInPage() {
               New sale
             </Button>
           </DialogFooter>
+          </>)}
         </DialogContent>
       </Dialog>
 

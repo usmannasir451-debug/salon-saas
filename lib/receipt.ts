@@ -1,0 +1,131 @@
+import { formatMoney } from '@/lib/region'
+import { formatInvoiceNo } from '@/lib/checkout/sale'
+
+/** One receipt, as returned by receipt_data / public_receipt (20261211_orders_receipts.sql). */
+export type Receipt = {
+  id?: string
+  kind: 'sale' | 'gift_card_sale' | 'refund'
+  invoice_no: number
+  created_at: string
+  receipt_token?: string
+  timezone: string
+  currency: string
+  salon: { name: string; logo_url: string | null; address: string | null; phone: string | null; email: string | null; branch: string | null }
+  client: { name: string | null; phone: string | null }
+  staff: string | null
+  lines: { kind: 'service' | 'product' | 'deal'; name: string; qty: number; unit: number | null; amount: number | null; options?: unknown[] | null }[]
+  subtotal: number; discount: number; loyalty: number; tax: number; tax_pct: number; total: number; tip: number
+  gift_card_used: number; gift_card_code: string | null
+  cards_sold: { code: string; amount: number; tax: number; status: string }[]
+  payments: { method: string; type: string; label: string; amount: number }[]
+  amount: number
+  tendered: number | null
+  change: number
+  status: 'paid' | 'refunded' | 'refund'
+  refund: { invoice_no: number; amount: number; at: string } | null
+  refund_reason?: string | null
+  notes?: string | null
+  settings: Partial<ReceiptSettings>
+}
+
+export type Paper = '58' | '80' | 'a4'
+export type ReceiptSettings = { paper: '58' | '80'; auto_print: boolean; copies: number; footer: string; show_logo: boolean }
+export const DEFAULT_RECEIPT_SETTINGS: ReceiptSettings = { paper: '80', auto_print: false, copies: 1, footer: 'Thank you for visiting!', show_logo: true }
+
+export function resolveReceiptSettings(raw: unknown): ReceiptSettings {
+  const s = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  return {
+    paper: s.paper === '58' ? '58' : '80',
+    auto_print: s.auto_print === true,
+    copies: typeof s.copies === 'number' && s.copies >= 1 && s.copies <= 3 ? Math.round(s.copies) : 1,
+    footer: typeof s.footer === 'string' ? s.footer.slice(0, 200) : DEFAULT_RECEIPT_SETTINGS.footer,
+    show_logo: s.show_logo !== false,
+  }
+}
+
+const n = (x: unknown) => Number(x) || 0
+
+export const money = (r: Pick<Receipt, 'currency'>, x: number) => formatMoney(n(x), r.currency)
+
+export function receiptDate(r: Pick<Receipt, 'created_at' | 'timezone'>) {
+  try {
+    return new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true, timeZone: r.timezone })
+      .format(new Date(r.created_at))
+  } catch {
+    return new Date(r.created_at).toLocaleString()
+  }
+}
+
+/** The money summary under the items, in the order printed. */
+export function receiptTotals(r: Receipt) {
+  const isSale = r.lines.length > 0 || n(r.total) > 0
+  const rows: { label: string; value: string; strong?: boolean }[] = []
+  if (isSale) {
+    rows.push({ label: 'Subtotal', value: money(r, r.subtotal) })
+    if (n(r.discount) > 0) rows.push({ label: 'Discount', value: `-${money(r, r.discount)}` })
+    if (n(r.loyalty) > 0) rows.push({ label: 'Loyalty points', value: `-${money(r, r.loyalty)}` })
+    if (n(r.tax) > 0) rows.push({ label: `Tax${n(r.tax_pct) ? ` (${n(r.tax_pct)}%)` : ''}`, value: money(r, r.tax) })
+    rows.push({ label: 'Total', value: money(r, r.total), strong: true })
+  }
+  for (const c of r.cards_sold) rows.push({ label: `Gift card ${c.code}`, value: money(r, c.amount) })
+  const cardTax = r.cards_sold.reduce((t, c) => t + n(c.tax), 0)
+  if (cardTax > 0) rows.push({ label: 'Tax on gift cards', value: money(r, cardTax) })
+  if (n(r.tip) > 0) rows.push({ label: 'Tip', value: money(r, r.tip) })
+  return rows
+}
+
+/** Lines saying how it was paid (gift card first, then money), then cash handed over and change. */
+export function receiptPayments(r: Receipt) {
+  const rows: { label: string; value: string; strong?: boolean }[] = []
+  const pays = [...r.payments].sort((a, b) => (a.type === 'gift_card' ? -1 : 0) - (b.type === 'gift_card' ? -1 : 0))
+  for (const p of pays) {
+    rows.push({ label: p.type === 'gift_card' && r.gift_card_code ? `Gift card ${r.gift_card_code}` : p.label, value: money(r, p.amount) })
+  }
+  if (r.tendered != null && n(r.tendered) > 0) {
+    rows.push({ label: 'Cash received', value: money(r, n(r.tendered)) })
+    rows.push({ label: 'Change', value: money(r, n(r.change)), strong: true })
+  }
+  return rows
+}
+
+/** Plain-text receipt for WhatsApp. */
+export function receiptText(r: Receipt, link?: string) {
+  const out: string[] = []
+  out.push(`*${r.salon.name}*`)
+  out.push(`Receipt ${formatInvoiceNo(r.invoice_no)} · ${receiptDate(r)}`)
+  if (r.client.name) out.push(`Client: ${r.client.name}`)
+  if (r.staff) out.push(`Served by: ${r.staff}`)
+  out.push('')
+  for (const l of r.lines) out.push(`${l.name}${l.qty > 1 ? ` ×${l.qty}` : ''}: ${l.amount == null ? 'included' : money(r, l.amount)}`)
+  for (const t of receiptTotals(r)) out.push(`${t.strong ? '*' : ''}${t.label}: ${t.value}${t.strong ? '*' : ''}`)
+  out.push('')
+  out.push('Paid:')
+  for (const p of receiptPayments(r)) out.push(`${p.label}: ${p.value}`)
+  if (r.status === 'refunded') out.push('', 'This sale was refunded.')
+  if (link) out.push('', `Full receipt: ${link}`)
+  if (r.settings?.footer) out.push('', String(r.settings.footer))
+  return out.join('\n')
+}
+
+/** Country dialling code from the salon's time zone, for local numbers like 0300 1234567. */
+const TZ_DIAL: Record<string, string> = {
+  'Asia/Karachi': '92', 'Asia/Dubai': '971', 'Asia/Riyadh': '966', 'Asia/Qatar': '974', 'Asia/Kuwait': '965', 'Asia/Bahrain': '973',
+  'Asia/Muscat': '968', 'Asia/Kolkata': '91', 'Asia/Calcutta': '91', 'Asia/Dhaka': '880', 'Asia/Colombo': '94', 'Asia/Kathmandu': '977',
+  'Europe/London': '44', 'Africa/Cairo': '20', 'Africa/Lagos': '234', 'Africa/Nairobi': '254', 'Asia/Kuala_Lumpur': '60', 'Asia/Singapore': '65',
+  'Australia/Sydney': '61', 'Australia/Melbourne': '61',
+}
+
+/** Digits WhatsApp needs (country code + number), or null if the country can't be worked out. */
+export function waNumber(phone: string | null | undefined, timezone?: string | null): string | null {
+  if (!phone) return null
+  const t = phone.trim()
+  const d = t.replace(/\D/g, '')
+  if (d.length < 7) return null
+  if (t.startsWith('+')) return d
+  if (t.startsWith('00')) return d.slice(2)
+  if (timezone?.startsWith('America/') && d.length === 10) return '1' + d
+  const cc = timezone ? TZ_DIAL[timezone] : undefined
+  if (d.startsWith('0') && cc) return cc + d.replace(/^0+/, '')
+  if (cc && d.startsWith(cc) && d.length >= 11) return d
+  return null
+}

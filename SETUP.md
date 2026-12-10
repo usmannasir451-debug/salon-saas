@@ -227,3 +227,15 @@ No database change. Push to GitHub as usual. Then check:
 - The left menu is a narrow icon bar; move the mouse over it to open it; the pin button at the top keeps it open (remembered on that computer).
 - Pages use the new type and flatter cards; the Home greeting is a plain header.
 - Slow pages show the SnipForce mark animating instead of a spinner.
+
+## 17. Orders page, printable receipts, WhatsApp receipts, tips report, client email (11 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261211_orders_receipts.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run (after the 20261210 file). Existing sales are not changed; every past sale gets a private receipt link.
+2. **Deploy:** push to GitHub as usual.
+3. **Check:**
+   - Menu → Front desk → **Orders**: filter by date, staff, service, payment and status; search by invoice number, name or phone; open an order to reprint it; export to CSV or Excel.
+   - After a sale: **Print**, **A4 invoice** and **WhatsApp** under the receipt. WhatsApp opens with the message ready; press Send in WhatsApp.
+   - Settings → **Printing**: choose 80 mm or 58 mm paper, automatic printing, copies and the footer; press **Test print**.
+   - Menu → Business → **Tips**: tips per staff member, per day and by payment method.
+   - Settings → Features → **Client email**: Optional, Required or Don't ask.
+4. **Receipt printer:** install the printer's driver on the till computer and set it as the default printer in Windows. For printing without the print window, start Chrome with `--kiosk-printing` (Settings → Printing explains how).

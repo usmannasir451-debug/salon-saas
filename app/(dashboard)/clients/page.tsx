@@ -119,7 +119,7 @@ export default function ClientsPage() {
     const term = q.trim().toLowerCase()
     const digits = term.replace(/\D/g, '')
     let list = tagged.filter(({ r, s }) =>
-      (!term || r.name.toLowerCase().includes(term) || (digits.length >= 3 && r.phone.replace(/\D/g, '').includes(digits))) &&
+      (!term || r.name.toLowerCase().includes(term) || (term.length >= 3 && !!r.email?.toLowerCase().includes(term)) || (digits.length >= 3 && r.phone.replace(/\D/g, '').includes(digits))) &&
       (!segment || s.has(segment)) &&
       (!notSince || (r.last_visit !== null && daysBetween(r.last_visit, today) >= Number(notSince))) &&
       (!serviceId || r.service_ids.includes(serviceId)),
@@ -217,7 +217,7 @@ export default function ClientsPage() {
       <div className="flex flex-wrap items-center gap-2 rounded-2xl bg-card p-3 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
         <div className="relative min-w-[220px] flex-1">
           <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-gray-400" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or phone…" className="pl-9" />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, phone or email…" className="pl-9" />
         </div>
         <select value={notSince} onChange={(e) => setNotSince(e.target.value)} aria-label="Last visit" className="h-9 rounded-[10px] border border-input bg-card px-2.5 text-sm">
           <option value="">Any last visit</option>
@@ -284,7 +284,7 @@ export default function ClientsPage() {
                               <Link href={`/clients/${r.key}`} onClick={(e) => e.stopPropagation()} className="truncate font-semibold text-gray-900 hover:underline">{r.name}</Link>
                               {tags.map((t) => <span key={t} className={`rounded-full px-1.5 py-px text-[10.5px] font-semibold ${TAG_STYLE[t]}`}>{TAG_LABEL[t]}</span>)}
                             </div>
-                            <p className="truncate text-[12.5px] text-gray-500">{r.phone}</p>
+                            <p className="truncate text-[12.5px] text-gray-500">{r.phone}{r.email && <span className="text-gray-400"> · {r.email}</span>}</p>
                           </div>
                         </div>
                       </td>
@@ -331,10 +331,28 @@ function initials(name: string) {
 function AddClientDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: (key: string) => void }) {
   const [f, setF] = useState({ name: '', phone: '', email: '', birthday: '', notes: '' })
   const [saving, setSaving] = useState(false)
+  const [emailMode, setEmailMode] = useState<'optional' | 'required' | 'off'>('optional')
+  const [clash, setClash] = useState<string | null>(null)
+  const { ownerId } = useUserContext()
+  useEffect(() => {
+    if (!open || !ownerId) return
+    createClient().from('profiles').select('client_email_mode').eq('id', ownerId).single()
+      .then(({ data, error }) => { const m = (data as { client_email_mode?: string } | null)?.client_email_mode; setEmailMode(!error && (m === 'required' || m === 'off') ? m : 'optional') })
+  }, [open, ownerId])
+  async function checkClash() {
+    setClash(null)
+    const e = f.email.trim()
+    if (!e || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e)) return
+    const { data } = await createClient().rpc('client_email_in_use', { p_email: e, p_phone: f.phone || null })
+    const names = (data ?? []) as string[]
+    if (names.length) setClash(names.slice(0, 2).join(', '))
+  }
   async function save() {
     const digits = f.phone.replace(/\D/g, '')
     if (!f.name.trim()) { toast.error('Add the client’s name'); return }
     if (digits.length < 7) { toast.error('Add a valid phone number — it’s how SnipForce recognises the client'); return }
+    if (emailMode === 'required' && !f.email.trim()) { toast.error('Add the client’s email — your salon asks for it'); return }
+    if (f.email.trim() && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email.trim())) { toast.error('That email address doesn’t look right'); return }
     setSaving(true)
     const { error } = await createClient().rpc('client_save_details', {
       p_key: f.phone, p_name: f.name, p_phone: f.phone, p_email: f.email || null, p_birthday: f.birthday || null, p_notes: f.notes || null,
@@ -353,7 +371,13 @@ function AddClientDialog({ open, onClose, onSaved }: { open: boolean; onClose: (
           <div className="space-y-1.5"><Label htmlFor="ac-n">Name</Label><Input id="ac-n" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} /></div>
           <div className="space-y-1.5"><Label htmlFor="ac-p">Phone</Label><Input id="ac-p" type="tel" value={f.phone} onChange={(e) => setF({ ...f, phone: e.target.value })} placeholder="Used to recognise the client" /></div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label htmlFor="ac-e">Email <span className="text-gray-400">(optional)</span></Label><Input id="ac-e" type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></div>
+            {emailMode !== 'off' && (
+              <div className="space-y-1.5">
+                <Label htmlFor="ac-e">Email {emailMode === 'optional' && <span className="text-gray-400">(optional)</span>}</Label>
+                <Input id="ac-e" type="email" value={f.email} onChange={(e) => { setF({ ...f, email: e.target.value }); setClash(null) }} onBlur={checkClash} />
+                {clash && <p className="text-xs text-amber-700">Already saved for {clash}</p>}
+              </div>
+            )}
             <div className="space-y-1.5"><Label htmlFor="ac-b">Birthday <span className="text-gray-400">(optional)</span></Label><Input id="ac-b" type="date" value={f.birthday} onChange={(e) => setF({ ...f, birthday: e.target.value })} /></div>
           </div>
           <div className="space-y-1.5"><Label htmlFor="ac-no">Notes <span className="text-gray-400">(optional)</span></Label><Input id="ac-no" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} placeholder="Allergies, preferences, how they found you…" /></div>

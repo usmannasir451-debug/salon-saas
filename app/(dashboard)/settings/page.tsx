@@ -25,6 +25,7 @@ import {
   Trash2,
   ToggleLeft,
   ToggleRight,
+  Printer,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -275,6 +276,18 @@ export default function SettingsPage() {
           <span>
             <span className="block font-semibold text-gray-900">Features</span>
             <span className="text-sm text-gray-500">Turn tips, gift cards, loyalty and review requests on or off</span>
+          </span>
+        </span>
+        <span className="text-sm font-semibold text-primary">Manage →</span>
+      </Link>
+
+      {/* ── Printing ── */}
+      <Link href="/settings/printing" className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-white p-4 hover:border-primary/40 hover:bg-primary/5 transition-colors">
+        <span className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10"><Printer className="h-5 w-5 text-primary" /></span>
+          <span>
+            <span className="block font-semibold text-gray-900">Printing</span>
+            <span className="text-sm text-gray-500">Receipt paper size, automatic printing and a test print</span>
           </span>
         </span>
         <span className="text-sm font-semibold text-primary">Manage →</span>
