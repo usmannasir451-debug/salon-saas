@@ -681,3 +681,19 @@ Migration `20261130_insights_staff_pricing.sql` (after f; idempotent). Tests: `t
 - **Layouts:** `dashboard_layouts` (owner_id, user_id null = salon default). `{widgets: [{id, hidden?}]}` only orders and hides; it never grants access. Resolution: own layout → salon default → standard order (`resolveLayout`, which drops unknown ids and appends new cards).
 - **Functions:** `dashboard_layout_get()` → {mine, salon, can_set_salon}; `dashboard_layout_save(layout, 'me' | 'salon')` ('salon' owner only; also clears the owner's own so they follow it); `dashboard_layout_reset()`. No direct table access.
 - **UI:** "Customize" on Home → `components/dashboard/CustomizeDashboard.tsx` (show/hide, move up/down; owner: Save just for me / Save as salon default; others: Save; "Use salon default" resets).
+
+## 30. LOCATION (BRANCH) ACCESS — ONE RULE EVERYWHERE (16 Dec 2026) — migration 20261216_branch_access.sql
+
+**The rule.** `my_branch_ids()` = the signed-in person's locations in the salon they're working in (`salon_members.branch_ids`, or the old single `branch_id`; deleted locations ignored). `null` = all: the owner, members set to "All locations", or members assigned to every location. `can_access_branch(b)` = b is one of them; **for someone limited to locations, "no location" is not allowed**. `branch_param_ok(p)` for report filters (none = all of mine). `resolve_branch(owner, b)` fills a missing location when only one is possible (the salon's only one, or the person's only one).
+
+**Reads (tables).** Restrictive "Branch access" policies, written as `(select public.my_branch_ids()) is null or array[branch_id] <@ (select public.my_branch_ids())` so it is worked out once per query: appointments, walk_ins, expenses, pos_transactions (+ pos_payments via its transaction), gift_cards, waitlist_entries, wallet_ledger, walk_in_products and reviews (via their sale/appointment), branches (list of locations), staff (`staff.branch_ids`, null = every location; set under Staff → "Works at"), clients (`clients.branch_ids` = where they were served, kept up to date by triggers on appointments/walk_ins and filled on insert from the creator's locations), attendance and payroll_entries (via the staff member). Membership/package money (salon-wide, no location) is only for people with every location.
+
+**Writes.** Trigger `trg_0_branch_guard` (`row_branch_guard`, arg = salon column) on appointments, walk_ins, expenses, pos_transactions, gift_cards, waitlist_entries, shifts, held_carts: fills a missing location via `resolve_branch`, rejects a location of another salon, and rejects one the writer may not use (`CHOOSE_LOCATION` / `BRANCH_NOT_ALLOWED`) — also when a security-definer function does the insert.
+
+**Functions.** Anything security-definer that returns location data must filter rows with `can_access_branch(row.branch_id)` and check a location parameter (`branch_param_ok` / `can_access_branch`). Invoker functions (sales_report, pnl_report, client_directory, client_profile) are covered by the table rules; sales_report now also requires owner or Reports (`reports_pnl`). `client_lookup` is security-definer on purpose: checkout recognises a client by exact phone at any location (wallet, loyalty, memberships are salon-wide) but past visits come only from the person's locations.
+
+**Roles.** Expenses need Expenses/Reports/manager; payroll needs Payroll/Reports/manager (restrictive "Module access" policies), besides page access.
+
+**Pages.** Location pickers read `branches` and so only list the person's locations — no per-page filtering needed. `RoleContext.branchIds` comes from `my_branch_ids()`.
+
+**Not location-bound (salon-wide by design):** services, inventory/stock, membership & package plans, settings. Don't re-run older migrations after this one: 20261129e would restore the old `can_access_branch`.

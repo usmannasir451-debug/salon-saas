@@ -38,6 +38,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
     permissions = (membership.permissions as string[] | null) ?? null
     displayName = membership.display_name ?? null
     branchIds = (membership.branch_ids as string[] | null) ?? null
+    // the database's own answer (null = every location; ignores deleted locations); the raw list if not updated yet
+    const { data: mine, error: mineErr } = await supabase.rpc('my_branch_ids')
+    if (!mineErr) branchIds = (mine as string[] | null) ?? null
     roleName = (membership.team_roles as unknown as { name?: string } | null)?.name ?? null
   }
 

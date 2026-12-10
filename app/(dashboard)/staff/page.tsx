@@ -37,6 +37,7 @@ const emptyForm = {
   is_active:               true,
   provides_services:       true,
   level_id:                '',
+  branch_ids:              [] as string[],   // empty = works at every location
 }
 
 export default function StaffPage() {
@@ -55,6 +56,9 @@ export default function StaffPage() {
   const [showInactive, setShowInactive] = useState(false)
   const [levels, setLevels] = useState<{ id: string; name: string }[]>([])
   const [levelPricing, setLevelPricing] = useState(false)
+  // locations this person may assign (the database only lists their own)
+  const [branches, setBranches] = useState<{ id: string; name: string }[]>([])
+  const [origBranchIds, setOrigBranchIds] = useState<string[]>([])
   useEffect(() => {
     if (!['owner', 'manager'].includes(role)) { router.replace('/appointments'); return }
     loadStaff()
@@ -76,6 +80,8 @@ export default function StaffPage() {
       supabase.from('profiles').select('level_pricing_enabled').eq('id', ownerId).single(),
     ])
     setLevels(lv.error ? [] : (lv.data ?? []))
+    const br = await supabase.from('branches').select('id, name').eq('user_id', ownerId).order('name')
+    setBranches((br.data ?? []) as { id: string; name: string }[])
     setLevelPricing(!lp.error && !!lp.data?.level_pricing_enabled)
     setLoading(false)
   }
@@ -83,6 +89,7 @@ export default function StaffPage() {
   function openCreate() {
     setEditingId(null)
     setForm(emptyForm)
+    setOrigBranchIds([])
     setDialogOpen(true)
   }
 
@@ -102,7 +109,9 @@ export default function StaffPage() {
       is_active:               member.is_active,
       provides_services:       member.provides_services !== false,
       level_id:                member.level_id ?? '',
+      branch_ids:              (member as StaffMember & { branch_ids?: string[] | null }).branch_ids ?? [],
     })
+    setOrigBranchIds((member as StaffMember & { branch_ids?: string[] | null }).branch_ids ?? [])
     setDialogOpen(true)
   }
 
@@ -132,11 +141,17 @@ export default function StaffPage() {
       user_id:                 ownerId,
       provides_services:       form.provides_services,
       ...(levels.length ? { level_id: form.provides_services && form.level_id ? form.level_id : null } : {}),
+      // locations: keep any this person can't see (they can't change those), empty = every location
+      ...(branches.length > 1 || origBranchIds.length ? (() => {
+        const hidden = origBranchIds.filter((id) => !branches.some((b) => b.id === id))
+        const ids = [...new Set([...form.branch_ids.filter((id) => branches.some((b) => b.id === id)), ...hidden])]
+        return { branch_ids: ids.length ? ids : null }
+      })() : {}),
     }
     // Databases without the 20261130 update don't have these columns yet — save without them.
-    const legacy = (msg: string) => /provides_services|level_id/.test(msg)
-    const { provides_services: _ps, level_id: _lv, ...legacyPayload } = payload as typeof payload & { level_id?: string | null }
-    void _ps; void _lv
+    const legacy = (msg: string) => /provides_services|level_id|branch_ids/.test(msg)
+    const { provides_services: _ps, level_id: _lv, branch_ids: _br, ...legacyPayload } = payload as typeof payload & { level_id?: string | null; branch_ids?: string[] | null }
+    void _ps; void _lv; void _br
 
     if (editingId) {
       let { error } = await supabase.from('staff').update(payload).eq('id', editingId)
@@ -282,11 +297,11 @@ export default function StaffPage() {
                       {getInitials(member.name)}
                     </div>
                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button onClick={() => openEdit(member)}
+                      <button onClick={() => openEdit(member)} aria-label={`Edit ${member.name}`}
                         className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-primary transition-colors">
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
-                      <button onClick={() => handleDelete(member.id)} disabled={deleting === member.id}
+                      <button onClick={() => handleDelete(member.id)} disabled={deleting === member.id} aria-label={`Delete ${member.name}`}
                         className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
                         {deleting === member.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                       </button>
@@ -303,6 +318,11 @@ export default function StaffPage() {
                     <Phone className="w-3.5 h-3.5 text-gray-400" />
                     <span>{member.phone}</span>
                   </div>
+                  {branches.length > 1 && (
+                    <p className="text-xs text-gray-500">
+                      {(() => { const ids = (member as StaffMember & { branch_ids?: string[] | null }).branch_ids; return ids?.length ? ids.map((id) => branches.find((b) => b.id === id)?.name).filter(Boolean).join(', ') || 'Other locations' : 'All locations' })()}
+                    </p>
+                  )}
                   {member.joining_date && (
                     <div className="flex items-center gap-1.5 text-xs text-gray-500">
                       <CalendarDays className="w-3.5 h-3.5 text-gray-400" />
@@ -380,6 +400,22 @@ export default function StaffPage() {
                 </div>
               )}
             </div>
+
+            {branches.length > 1 && (
+              <fieldset className="space-y-1.5">
+                <legend className="text-sm font-medium">Works at</legend>
+                <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+                  {branches.map((b) => (
+                    <label key={b.id} className="flex items-center gap-2 text-sm">
+                      <input type="checkbox" className="size-4" checked={form.branch_ids.includes(b.id)}
+                        onChange={(e) => setForm({ ...form, branch_ids: e.target.checked ? [...form.branch_ids, b.id] : form.branch_ids.filter((x) => x !== b.id) })} />
+                      {b.name}
+                    </label>
+                  ))}
+                </div>
+                <p className="text-xs text-gray-500">{form.branch_ids.length ? 'Only team members with these locations see this person.' : 'None ticked = works at every location.'}</p>
+              </fieldset>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">

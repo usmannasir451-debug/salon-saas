@@ -83,6 +83,8 @@ const MESSAGES: Record<string, string> = {
   REASON_REQUIRED: 'Add a reason (at least 3 characters)',
   INVALID_AMOUNT: 'Enter an amount above zero',
   USE_WALLET: 'Prepaid credit plans are retired: top up the client’s wallet instead',
+  CHOOSE_LOCATION: 'Choose the location first',
+  BRANCH_NOT_ALLOWED: 'You don’t have access to that location',
   NO_OPEN_SHIFT: 'Open a shift first: payments need an open shift at this location (Shifts page)',
   SHIFT_ALREADY_OPEN: 'A shift is already open at this location',
   SHIFT_CLOSED: 'This shift is already closed',

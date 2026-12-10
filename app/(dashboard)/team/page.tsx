@@ -348,7 +348,7 @@ function UserDialog({ member, roles, branches, staff, onClose, onCreated }: {
                   ))}
                 </div>
               )}
-              <p className="text-[12px] text-gray-500">They only see bookings, sales and expenses of these locations. With one location, checkout opens it automatically.</p>
+              <p className="text-[12px] text-gray-500">They only see and work with these locations: bookings, sales, orders, shifts and cash drawer, clients served there, staff who work there, expenses and reports. Anything they record goes to one of them.</p>
             </div>
           )}
           <div className="space-y-1.5">

@@ -278,3 +278,10 @@ No database change. Push to GitHub as usual. Then check:
 3. **Check:** Home → **Customize**: untick cards to hide them, use the arrows to change the order.
    - Owner: **Save as salon default** (what the team sees) or **Save just for me**.
    - Team members: **Save** changes only their own Home; **Use salon default** goes back.
+
+## 22. Location access for team members (16 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261216_branch_access.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run (after the 20261215 file).
+2. **Deploy:** push to GitHub as usual.
+3. **Set up:** Team → Users: give each person **Selected locations** (or All locations). Team → Staff: open a stylist with the pencil and tick **Works at** for the locations they work at (none ticked = all locations).
+4. **Check** with a test login limited to one location: they see only that location in every list, their sales, bookings, shifts and orders go there, and they can't see other locations' sales, bookings, clients, staff or reports. Records saved without a location are only visible to people with all locations.
