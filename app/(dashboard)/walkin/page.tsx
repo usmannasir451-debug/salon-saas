@@ -14,6 +14,8 @@ import InvoiceModal, { type InvoiceData } from '@/components/InvoiceModal'
 import { RedeemGiftCardDialog, SellGiftCardDialog, type AppliedGiftCard, type CartGiftCard } from '@/components/checkout/GiftCardDialogs'
 import { paymentLines } from '@/components/InvoiceModal'
 import { ReceiptPanel } from '@/components/receipt/ReceiptPanel'
+import { SplitPaymentDialog, type PaymentLine } from '@/components/checkout/SplitPaymentDialog'
+import { HoldCartDialog, HeldCartsDialog, type HeldCart } from '@/components/checkout/HeldCarts'
 import { completeSale, formatInvoiceNo, type SalePayload, type SaleResult } from '@/lib/checkout/sale'
 import Link from 'next/link'
 import { useFeatures } from '@/lib/features'
@@ -22,7 +24,7 @@ import {
   Star, ChevronDown, ChevronUp, CheckCircle2, Receipt, Printer,
   MessageSquare, ShoppingCart, Trash2, Package, Clock, History, LayoutGrid, List,
   Crown, Tag, Building2, Plus, Minus, ChevronLeft, ChevronRight,
-  ShoppingBag, RotateCcw, Gift, Mail,
+  ShoppingBag, RotateCcw, Gift, Mail, PauseCircle,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -44,7 +46,7 @@ type DealItem = {
   deal_services: { services: { id: string; name: string; price: number; duration: number } | null }[]
 }
 
-type PaymentMethodConfig = { value: string; label: string; enabled: boolean }
+type PaymentMethodConfig = { value: string; label: string; enabled: boolean; type?: string }
 type ServiceItem = Pick<Service, 'id' | 'name' | 'price' | 'duration'>
 type StaffItem = Pick<StaffMember, 'id' | 'name'>
 type ClientProfile = { name: string; phone: string; loyalty_balance: number }
@@ -219,6 +221,13 @@ export default function WalkInPage() {
   const [knownEmail, setKnownEmail] = useState<string | null>(null)
   const [emailMode, setEmailMode] = useState<'optional' | 'required' | 'off'>('optional')
   const [emailClash, setEmailClash] = useState<string | null>(null)
+  // split payment + held orders
+  const [splitOpen, setSplitOpen] = useState(false)
+  const [holdOpen, setHoldOpen] = useState(false)
+  const [heldOpen, setHeldOpen] = useState(false)
+  const [heldCarts, setHeldCarts] = useState<HeldCart[]>([])
+  const [heldBusy, setHeldBusy] = useState<string | null>(null)
+  const [salonTz, setSalonTz] = useState(() => Intl.DateTimeFormat().resolvedOptions().timeZone)
   const [staffId, setStaffId] = useState('')
   const [branchId, setBranchId] = useState('')
   // serviceQuantities: { [serviceId]: quantity }
@@ -379,6 +388,9 @@ export default function WalkInPage() {
       .then(({ data, error }) => setGiftTaxAtSale(!error && !!(data as { gift_card_tax_at_sale?: boolean } | null)?.gift_card_tax_at_sale))
     supabase.from('profiles').select('client_email_mode').eq('id', ownerId).single()
       .then(({ data, error }) => { const m = (data as { client_email_mode?: string } | null)?.client_email_mode; if (!error && (m === 'required' || m === 'off')) setEmailMode(m) })
+    supabase.from('profiles').select('salon_timezone').eq('id', ownerId).single()
+      .then(({ data }) => { const z = (data as { salon_timezone?: string } | null)?.salon_timezone; if (z) setSalonTz(z) })
+    void loadHeld()
     setLoyaltyEnabled(profileRes.data?.loyalty_enabled ?? false)
     setLoyaltyEarnPct(profileRes.data?.loyalty_earn_pct ?? 10)
     setDeals((dealsRes.data as unknown as DealItem[]) ?? [])
@@ -556,6 +568,87 @@ export default function WalkInPage() {
     if (list.length) setEmailClash(list.slice(0, 2).join(', '))
   }
 
+  // ── Held orders: park the cart, pick it up later (whole location) ──
+  async function loadHeld() {
+    const { data, error } = await createClient().rpc('held_carts_list')
+    if (!error) setHeldCarts((data ?? []) as HeldCart[])
+  }
+  async function holdOrder(label: string) {
+    setHeldBusy('hold')
+    const cart = {
+      v: 1, clientPhone, clientName, clientEmail, staffId, branchId, serviceQuantities, posAnswers, bookedLines, linkedAppointmentId,
+      selectedDealId, discountType, discountValue, discountReason, loyaltyRedeem, balanceUse, notes, tipAmount, productQuantities,
+      cartCards, membershipRedemptions, packageRedemptions, giftCard,
+    }
+    const { error } = await createClient().rpc('hold_cart', { p: {
+      label, client_name: clientName.trim() || null, client_phone: clientPhone.trim() || null, branch_id: branchId || null,
+      item_count: orderItemCount, total: amountDue, cart,
+    } })
+    setHeldBusy(null)
+    if (error) {
+      toast.error(error.message.includes('hold_cart') ? 'Holding orders needs the 12 Dec database update (20261212_split_payments_hold.sql).'
+        : error.message.includes('TOO_MANY_HELD') ? 'Too many orders on hold. Finish or discard some first.' : error.message.includes('NOT_ALLOWED') ? 'You can’t hold orders here' : error.message)
+      return
+    }
+    setHoldOpen(false)
+    setShowOrderSheet(false)
+    clearOrder()
+    toast.success(`Order held: ${label}`)
+    void loadHeld()
+  }
+  async function resumeHeld(c: HeldCart) {
+    if (orderItemCount > 0) { toast.error('Hold or clear the current order first'); return }
+    setHeldBusy(c.id)
+    const { data, error } = await createClient().rpc('take_held_cart', { p_id: c.id })
+    setHeldBusy(null)
+    if (error) { toast.error(error.message.includes('HELD_CART_GONE') ? 'Someone else already opened this order' : error.message); void loadHeld(); return }
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const h = (data ?? {}) as Record<string, any>
+    const obj = (x: unknown) => (x && typeof x === 'object' && !Array.isArray(x) ? x : {})
+    const str = (x: unknown) => (typeof x === 'string' ? x : '')
+    // only keep items that still exist
+    const svcIds = new Set(services.map((x) => x.id)); const prodIds = new Set(products.map((x) => x.id))
+    const sq = Object.fromEntries(Object.entries(obj(h.serviceQuantities) as Record<string, number>).filter(([id, q]) => svcIds.has(id) && Number(q) > 0))
+    const pq = Object.fromEntries(Object.entries(obj(h.productQuantities) as Record<string, number>).filter(([id, q]) => prodIds.has(id) && Number(q) > 0))
+    const dropped = Object.keys(obj(h.serviceQuantities)).length - Object.keys(sq).length + Object.keys(obj(h.productQuantities)).length - Object.keys(pq).length
+    setClientPhone(str(h.clientPhone)); setClientName(str(h.clientName)); setClientEmail(str(h.clientEmail))
+    setStaffId(staffList.some((x) => x.id === h.staffId) ? h.staffId : '')
+    if (h.branchId && branches.some((b) => b.id === h.branchId)) setBranchId(h.branchId)
+    setServiceQuantities(sq); setProductQuantities(pq)
+    setPosAnswers(obj(h.posAnswers) as Record<string, Answers>); setBookedLines(obj(h.bookedLines) as Record<string, { price: number; options: string | null }>)
+    setLinkedAppointmentId(str(h.linkedAppointmentId))
+    setSelectedDealId(deals.some((d) => d.id === h.selectedDealId) ? h.selectedDealId : '')
+    if (h.discountType === 'percentage' || h.discountType === 'fixed') setDiscountType(h.discountType)
+    setDiscountValue(str(h.discountValue)); setDiscountReason((str(h.discountReason) as DiscountReason) || '')
+    if (h.discountValue) setShowDiscountSection(true)
+    setLoyaltyRedeem(str(h.loyaltyRedeem)); setBalanceUse(str(h.balanceUse)); setNotes(str(h.notes)); if (h.notes) setShowNotes(true)
+    setTipAmount(Number(h.tipAmount) || 0)
+    setCartCards(Array.isArray(h.cartCards) ? h.cartCards : [])
+    setMembershipRedemptions(obj(h.membershipRedemptions) as Record<string, string>); setPackageRedemptions(obj(h.packageRedemptions) as Record<string, string>)
+    setGiftCard(h.giftCard && typeof h.giftCard === 'object' ? h.giftCard : null)
+    if (str(h.clientPhone)) void lookupClient(str(h.clientPhone))
+    setHeldOpen(false)
+    setActiveMainTab('pos')
+    toast.success(dropped > 0 ? `Order resumed. ${dropped} item${dropped === 1 ? ' is' : 's are'} no longer on sale and ${dropped === 1 ? 'was' : 'were'} left out.` : `Order resumed: ${c.label || c.client_name || 'held order'}`)
+    void loadHeld()
+  }
+  async function discardHeld(c: HeldCart) {
+    if (!window.confirm(`Discard the held order "${c.label || c.client_name || 'order'}"? This can’t be undone.`)) return
+    setHeldBusy(c.id)
+    const { error } = await createClient().rpc('discard_held_cart', { p_id: c.id })
+    setHeldBusy(null)
+    if (error) toast.error(error.message); else toast.success('Held order discarded')
+    void loadHeld()
+  }
+
+  // a payment method's name as the salon set it; 'split' = paid with more than one method
+  function methodName(v: string | null | undefined) {
+    if (!v) return '—'
+    if (v === 'split') return 'Split payment'
+    if (v === 'gift_card') return 'Gift card'
+    return paymentMethodConfig.find((pm) => pm.value === v)?.label ?? v.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+  }
+
   function clearOrder() {
     setClientPhone('')
     setClientName('')
@@ -710,7 +803,7 @@ export default function WalkInPage() {
     return products.filter(p => p.name.toLowerCase().includes(q))
   }, [products, searchQuery])
 
-  async function handleComplete(method: PaymentMethod) {
+  async function handleComplete(method: PaymentMethod | 'split', split?: { lines: PaymentLine[]; tendered: number | null }) {
     const hasSale = saleItemCount > 0
     if (!hasSale && cartCards.length === 0) {
       toast.error('Please select at least one service, product or gift card')
@@ -778,7 +871,8 @@ export default function WalkInPage() {
       gift_card: hasSale && giftCard && giftPart > 0 ? { code: giftCard.code, amount: giftPart } : null,
       new_cards: cartCards.map((c) => ({ amount: c.amount, tax: c.tax, code: c.code, buyer_name: c.buyerName, buyer_phone: c.buyerPhone, recipient_name: c.recipientName, expires: c.expires })),
       // fully paid by gift card: no money payment
-      payments: method === 'gift_card' ? [] : [{ method, amount: amountDue }],
+      payments: method === 'gift_card' ? [] : split ? split.lines : [{ method, amount: amountDue }],
+      tendered: split?.tendered ?? null,
     }
 
     let result: SaleResult
@@ -816,7 +910,9 @@ export default function WalkInPage() {
       pendingFeedback.current = { id: result.walk_in_id, staff_id: staffId, client_name: result.client_name ?? payload.client_name ?? payload.client_phone } as unknown as WalkIn
     }
     setShowOrderSheet(false)
+    setSplitOpen(false)
     clearOrder()
+    if (split?.tendered != null && result.change > 0) toast.info(`Give ${formatCurrency(result.change, currency)} change`, { duration: 10000 })
     toast.success(hasSale ? `Payment complete${result.invoice_no ? ` · ${formatInvoiceNo(result.invoice_no)}` : ''}` : (result.cards.length === 1 ? 'Gift card sold' : `${result.cards.length} gift cards sold`))
 
     // Refresh orders list
@@ -1290,6 +1386,13 @@ export default function WalkInPage() {
         </div>
         )}
 
+        {!(giftCard && amountDue <= 0) && paymentMethodConfig.filter(pm => pm.enabled).length > 0 && (
+          <button type="button" disabled={submitting || orderItemCount === 0} onClick={() => setSplitOpen(true)}
+            className="w-full text-center text-xs font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline">
+            Split payment or work out change
+          </button>
+        )}
+
         {/* Notes toggle */}
         <button
           type="button"
@@ -1309,16 +1412,24 @@ export default function WalkInPage() {
           />
         )}
 
-        {/* Clear */}
-        {orderItemCount > 0 && (
-          <button
-            type="button"
-            onClick={clearOrder}
-            className="flex items-center justify-center gap-1.5 text-xs text-red-400 hover:text-red-600 w-full py-1"
-          >
-            <Trash2 className="w-3 h-3" /> Clear order
-          </button>
-        )}
+        {/* Hold / held orders / clear */}
+        <div className="flex items-center justify-center gap-4 py-1">
+          {orderItemCount > 0 && (
+            <button type="button" onClick={() => setHoldOpen(true)} className="flex items-center gap-1.5 text-xs font-medium text-gray-600 hover:text-gray-900">
+              <PauseCircle className="w-3.5 h-3.5" /> Hold
+            </button>
+          )}
+          {heldCarts.length > 0 && (
+            <button type="button" onClick={() => { void loadHeld(); setHeldOpen(true) }} className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
+              Held orders ({heldCarts.length})
+            </button>
+          )}
+          {orderItemCount > 0 && (
+            <button type="button" onClick={clearOrder} className="flex items-center gap-1.5 text-xs text-red-400 hover:text-red-600">
+              <Trash2 className="w-3 h-3" /> Clear order
+            </button>
+          )}
+        </div>
       </div>
     </div>
   )
@@ -1450,7 +1561,7 @@ export default function WalkInPage() {
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-semibold text-gray-900">{order.client_name || 'Walk-in Client'}</span>
                         {order.invoice_no ? <span className="font-mono text-[11px] text-gray-400">{formatInvoiceNo(order.invoice_no)}</span> : null}
-                        <Badge className="bg-green-50 text-green-700 border-green-200 text-xs capitalize">{order.payment_method}</Badge>
+                        <Badge className="bg-green-50 text-green-700 border-green-200 text-xs capitalize">{methodName(order.payment_method)}</Badge>
                         {refunded && <Badge className="bg-red-50 text-red-700 border-red-200 text-xs">Refunded</Badge>}
                       </div>
                       <span className={cn('text-base font-bold', refunded ? 'text-gray-400 line-through' : 'text-primary')}>{formatCurrency(order.total, currency)}</span>
@@ -1459,7 +1570,7 @@ export default function WalkInPage() {
                       <p className="mb-1 text-right text-[11px] text-gray-500">
                         {Number(order.gift_card_amount ?? 0) > 0 && <>Gift card {formatCurrency(Number(order.gift_card_amount), currency)} · </>}
                         {Number(order.tip_amount ?? 0) > 0 && <>Tip {formatCurrency(Number(order.tip_amount), currency)} · </>}
-                        {order.payment_method === 'gift_card' ? 'Paid in full by gift card' : `Paid by ${order.payment_method.replace(/_/g, ' ')} ${formatCurrency(Math.max(0, Number(order.total) - Number(order.gift_card_amount ?? 0) + Number(order.tip_amount ?? 0)), currency)}`}
+                        {order.payment_method === 'gift_card' ? 'Paid in full by gift card' : `Paid by ${methodName(order.payment_method).toLowerCase()} ${formatCurrency(Math.max(0, Number(order.total) - Number(order.gift_card_amount ?? 0) + Number(order.tip_amount ?? 0)), currency)}`}
                       </p>
                     )}
                     <div className="flex items-center gap-3 text-xs text-gray-400">
@@ -1936,6 +2047,13 @@ export default function WalkInPage() {
 
       <InvoiceModal open={!!invoiceData} onClose={() => setInvoiceData(null)} data={invoiceData} />
 
+      <SplitPaymentDialog open={splitOpen} onOpenChange={setSplitOpen} amountDue={amountDue} submitting={submitting}
+        methods={paymentMethodConfig.filter((pm) => pm.enabled).map((pm) => ({ value: pm.value, label: pm.label, type: pm.type }))}
+        money={(n) => formatCurrency(n, currency)} onConfirm={(lines, tendered) => handleComplete('split', { lines, tendered })} />
+      <HoldCartDialog open={holdOpen} onOpenChange={setHoldOpen} busy={heldBusy === 'hold'} onHold={holdOrder}
+        defaultLabel={clientName.trim() || (clientPhone.trim() ? clientPhone.trim() : `Order ${heldCarts.length + 1}`)} />
+      <HeldCartsDialog open={heldOpen} onOpenChange={setHeldOpen} carts={heldCarts} money={(n) => formatCurrency(n, currency)} timeZone={salonTz}
+        busyId={heldBusy} onResume={resumeHeld} onDiscard={discardHeld} />
       <RedeemGiftCardDialog open={giftDialog} onOpenChange={setGiftDialog} due={giftCoverable} money={(n) => formatCurrency(n, currency)} onApply={setGiftCard} />
       <SellGiftCardDialog open={sellGiftOpen} onOpenChange={setSellGiftOpen} branchId={branchId || null} money={(n) => formatCurrency(n, currency)}
         methods={paymentMethodConfig.filter((pm) => pm.enabled).map((pm) => ({ value: pm.value, label: pm.label }))}
@@ -1983,7 +2101,7 @@ export default function WalkInPage() {
                 )}
                 <div className="flex justify-between">
                   <span className="text-gray-500">Payment</span>
-                  <span className="font-medium capitalize">{selectedOrderDetail.payment_method}</span>
+                  <span className="font-medium">{methodName(selectedOrderDetail.payment_method)}</span>
                 </div>
               </div>
               {selectedOrderDetail.walk_in_services.length > 0 && (

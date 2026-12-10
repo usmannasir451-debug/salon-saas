@@ -428,6 +428,18 @@ async function main() {
     })
   }
 
+  {
+    const { shareByMethod } = await import('../lib/checkout/split')
+    await t('split payment: value shared by what each method paid', () => {
+      assert.deepEqual(shareByMethod('split', [{ method: 'cash', amount: 60 }, { method: 'card', amount: 40 }], 50), [{ method: 'cash', amount: 30 }, { method: 'card', amount: 20 }])
+    })
+    await t('one method (or a split with nothing paid) keeps the whole value', () => {
+      assert.deepEqual(shareByMethod('card', null, 80), [{ method: 'card', amount: 80 }])
+      assert.deepEqual(shareByMethod('split', [], 10), [{ method: 'split', amount: 10 }])
+      assert.deepEqual(shareByMethod(null, null, 5), [{ method: 'cash', amount: 5 }])
+    })
+  }
+
   console.log(`\n${passed} passed`)
 }
 main().catch((e) => { console.error(e); process.exit(1) })

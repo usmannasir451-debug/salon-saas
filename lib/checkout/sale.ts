@@ -49,7 +49,8 @@ export type SaleResult = {
 export const formatInvoiceNo = (n: number | null | undefined) => (n ? `INV-${String(n).padStart(6, '0')}` : '')
 
 const MESSAGES: Record<string, string> = {
-  PAYMENT_MISMATCH: 'The payment doesn’t match the amount due. Please check the total and try again.',
+  PAYMENT_MISMATCH: 'The payments don’t add up to the amount due. Please check them and try again.',
+  INVALID_PAYMENT: 'One of the payment methods isn’t valid, or is used twice',
   STAFF_REQUIRED: 'Please select a staff member',
   EMPTY_ORDER: 'Please add at least one service, product or gift card',
   LOYALTY_INSUFFICIENT: 'The client doesn’t have enough loyalty points for that',
@@ -64,7 +65,7 @@ const MESSAGES: Record<string, string> = {
   INVALID_PRODUCT: 'One of the products no longer exists. Refresh the page and try again.',
   INVALID_REFERENCE: 'The staff member, branch or appointment is no longer available. Refresh the page.',
   INVALID_EMAIL: 'That email address doesn’t look right',
-  TENDERED_TOO_LOW: 'The cash handed over is less than the amount due',
+  TENDERED_TOO_LOW: 'The cash handed over is less than the part paid in cash',
   NOT_ALLOWED: 'You don’t have permission to do that',
   CARD_NOT_FOUND: 'Gift card not found',
   CARD_VOID: 'That gift card has been cancelled',
@@ -74,6 +75,8 @@ const MESSAGES: Record<string, string> = {
   INVALID_CODE: 'Gift card codes use 4–24 letters, numbers or dashes',
   PRODUCT_NOT_FOUND: 'One of the products no longer exists. Refresh the page and try again.',
 }
+
+export const SPLIT_NEEDS_UPDATE = 'Split payments need the 12 Dec database update (20261212_split_payments_hold.sql). Take one payment method for now.'
 
 /** A readable message for a database error raised by checkout. */
 export function saleError(message: string) {
@@ -91,6 +94,9 @@ const missingFunction = (e: { code?: string; message: string }) =>
 export async function completeSale(sb: SupabaseClient, ownerId: string, p: SalePayload): Promise<SaleResult> {
   const { data, error } = await sb.rpc('complete_sale', { p })
   if (!error) return data as SaleResult
+  const split = p.payments.filter((x) => x.amount > 0).length > 1
+  // a database without the 12 Dec update accepts one payment method only
+  if (split && (missingFunction(error) || error.message.includes('INVALID_PAYMENT'))) throw new Error(SPLIT_NEEDS_UPDATE)
   if (!missingFunction(error)) throw new Error(saleError(error.message))
   return completeSaleLegacy(sb, ownerId, p)
 }

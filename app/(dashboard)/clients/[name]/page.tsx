@@ -263,7 +263,7 @@ export default function ClientProfilePage() {
                           </div>
                           <p className="text-[12.5px] text-gray-500">
                             {fmtDate(h.d)}{h.staff ? ` · with ${h.staff}` : ''}{h.branch ? ` · ${h.branch}` : ''}
-                            {h.kind === 'sale' && h.method ? ` · ${h.method.replace('_', ' ')}` : ''}
+                            {h.kind === 'sale' && h.method ? ` · ${h.method === 'split' ? 'split payment' : h.method.replace('_', ' ')}` : ''}
                             {missed ? ` · ${h.status === 'no_show' ? 'No-show' : 'Cancelled'}` : ''}
                           </p>
                           {h.notes && <p className="mt-1 text-[12.5px] text-gray-600 italic">“{h.notes}”</p>}

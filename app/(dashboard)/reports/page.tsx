@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { format, startOfMonth, endOfMonth, startOfWeek, subDays } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
+import { loadSplits, shareByMethod } from '@/lib/checkout/split'
 import { useUserContext } from '@/components/RoleContext'
 import { useCurrency } from '@/hooks/useCurrency'
 import {
@@ -332,7 +333,7 @@ export default function ReportsPage() {
         .eq('user_id', ownerId).eq('status', 'completed')
         .gte('appointment_date', range.from).lte('appointment_date', range.to),
       supabase.from('walk_ins')
-        .select('payment_method, total')
+        .select('id, payment_method, total')
         .eq('user_id', ownerId)
         .gte('created_at', range.from + 'T00:00:00').lte('created_at', range.to + 'T23:59:59'),
     ])
@@ -343,11 +344,14 @@ export default function ReportsPage() {
       const cur = map.get(m) ?? { amount: 0, count: 0 }
       map.set(m, { amount: cur.amount + Number(a.total_amount ?? a.services?.price ?? 0), count: cur.count + 1 })
     })
+    const splits = await loadSplits(supabase, ownerId, range.from + 'T00:00:00', range.to + 'T23:59:59')
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(walkinRes.data ?? []).forEach((w: any) => {
-      const m = w.payment_method ?? 'cash'
-      const cur = map.get(m) ?? { amount: 0, count: 0 }
-      map.set(m, { amount: cur.amount + Number(w.total ?? 0), count: cur.count + 1 })
+      // a split payment counts towards each of its methods
+      for (const part of shareByMethod(w.payment_method ?? 'cash', splits.get(w.id), Number(w.total ?? 0))) {
+        const cur = map.get(part.method) ?? { amount: 0, count: 0 }
+        map.set(part.method, { amount: cur.amount + part.amount, count: cur.count + 1 })
+      }
     })
     const total = Array.from(map.values()).reduce((s, v) => s + v.amount, 0)
     const result = Array.from(map.entries())

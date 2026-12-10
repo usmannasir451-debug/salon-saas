@@ -8,6 +8,7 @@ import {
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { loadSplits, shareByMethod, type SplitLine } from '@/lib/checkout/split'
 import { useUserContext } from '@/components/RoleContext'
 import { usePhonePrefix } from '@/hooks/usePhonePrefix'
 import { whatsappUrl as whatsappLinkFor } from '@/lib/clients'
@@ -59,6 +60,7 @@ type WalkInRow = {
   total: number
   created_at: string
   payment_method?: string | null
+  payment_split?: SplitLine[] | null
   discount_amount?: number | null
   tax_amount?: number | null
   loyalty_redeemed?: number | null
@@ -372,7 +374,10 @@ export default function DashboardPage() {
           .lte('created_at', r.to + 'T23:59:59'),
       ])
 
-      const rec = reconcile((apptRes.data as unknown as AppRow[]) ?? [], (walkInRes.data as unknown as WalkInRow[]) ?? [])
+      // split payments: shared across their methods in the payment breakdown
+      const splits = await loadSplits(supabase, ownerId, r.from + 'T00:00:00', r.to + 'T23:59:59')
+      const walkInRows = ((walkInRes.data as unknown as WalkInRow[]) ?? []).map((w) => (splits.has(w.id) ? { ...w, payment_split: splits.get(w.id) } : w))
+      const rec = reconcile((apptRes.data as unknown as AppRow[]) ?? [], walkInRows)
       const walkIns = rec.sales
       const walkInIds = walkIns.map(w => w.id)
 
@@ -748,8 +753,7 @@ export default function DashboardPage() {
       map.set(m, (map.get(m) ?? 0) + apptValue(a))
     })
     walkIns.forEach(w => {
-      const m = w.payment_method ?? 'cash'
-      map.set(m, (map.get(m) ?? 0) + saleValue(w))
+      for (const part of shareByMethod(w.payment_method ?? 'cash', w.payment_split, saleValue(w))) map.set(part.method, (map.get(part.method) ?? 0) + part.amount)
     })
     return Array.from(map.entries())
       .map(([method, amount]) => ({

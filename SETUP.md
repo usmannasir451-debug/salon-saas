@@ -239,3 +239,12 @@ No database change. Push to GitHub as usual. Then check:
    - Menu → Business → **Tips**: tips per staff member, per day and by payment method.
    - Settings → Features → **Client email**: Optional, Required or Don't ask.
 4. **Receipt printer:** install the printer's driver on the till computer and set it as the default printer in Windows. For printing without the print window, start Chrome with `--kiosk-printing` (Settings → Printing explains how).
+
+## 18. Split payments and held orders (12 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261212_split_payments_hold.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run (after the 20261211 file). Existing sales are not changed.
+2. **Deploy:** push to GitHub as usual.
+3. **Check:**
+   - Checkout → add a service → **Split payment or work out change**: take part in cash and part by card; enter the cash handed over to see the change.
+   - Checkout → **Hold** under the order: the till clears; **Held orders** brings it back on any till at that location. Held orders are cleared at the end of the day.
+   - Orders, the receipt, Reports and Home show a split sale under each method it was paid with.
