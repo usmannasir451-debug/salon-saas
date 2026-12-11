@@ -50,7 +50,8 @@ type DealItem = {
 }
 
 type PaymentMethodConfig = { value: string; label: string; enabled: boolean; type?: string }
-type ServiceItem = Pick<Service, 'id' | 'name' | 'price' | 'duration'>
+type ServiceItem = Pick<Service, 'id' | 'name' | 'price' | 'duration'> & { category_id?: string | null }
+type ServiceCategory = { id: string; name: string }
 type StaffItem = Pick<StaffMember, 'id' | 'name'>
 type ClientProfile = { name: string; phone: string; loyalty_balance: number }
 
@@ -204,6 +205,9 @@ export default function WalkInPage() {
 
   // Data
   const [services, setServices] = useState<ServiceItem[]>([])
+  const [serviceCats, setServiceCats] = useState<ServiceCategory[]>([])
+  const [serviceCat, setServiceCat] = useState('')   // '' = all categories, '__none' = no category
+  const [discountLimit, setDiscountLimit] = useState<number | null>(null)   // max manual discount % for this user; null = no limit
   const [staffList, setStaffList] = useState<StaffItem[]>([])
   const [branches, setBranches] = useState<Branch[]>([])
   const [deals, setDeals] = useState<DealItem[]>([])
@@ -268,7 +272,9 @@ export default function WalkInPage() {
   // UI
   const [searchQuery, setSearchQuery] = useState('')
   const [activeTab, setActiveTab] = useState<'all' | 'services' | 'deals' | 'products'>('all')
-  const [products, setProducts] = useState<RetailProduct[]>([])
+  const [rawProducts, setRawProducts] = useState<RetailProduct[]>([])
+  // stock of each product at each location (null until loaded, or before the 19 Dec database update)
+  const [prodLevels, setProdLevels] = useState<{ item_id: string; branch_id: string | null; quantity: number }[] | null>(null)
   const [productQuantities, setProductQuantities] = useState<Record<string, number>>({})
   const [refunding, setRefunding] = useState<string | null>(null)
   const [showOrderSheet, setShowOrderSheet] = useState(false)
@@ -373,7 +379,7 @@ export default function WalkInPage() {
   async function loadData() {
     const supabase = createClient()
     const [svcRes, staffRes, profileRes, dealsRes, branchRes] = await Promise.all([
-      supabase.from('services').select('id, name, price, duration').eq('user_id', ownerId).order('name'),
+      supabase.from('services').select('id, name, price, duration, category_id').eq('user_id', ownerId).order('name'),
       supabase.from('staff').select('*').eq('user_id', ownerId).eq('is_active', true).order('name'),
       supabase.from('profiles').select('salon_currency, salon_name, salon_address, tax_percentage, loyalty_enabled, loyalty_earn_pct, payment_methods').eq('id', ownerId).single(),
       supabase.from('deals').select('id, name, description, price, is_active, deal_services(services(id, name, price, duration))').eq('user_id', ownerId).eq('is_active', true).order('name'),
@@ -381,8 +387,14 @@ export default function WalkInPage() {
     ])
     const { data: prodData } = await supabase.from('inventory_items')
       .select('id, name, selling_price, quantity, unit').eq('user_id', ownerId).eq('sell_in_pos', true).not('selling_price', 'is', null).order('name')
-    setProducts((prodData ?? []) as RetailProduct[])
+    setRawProducts((prodData ?? []) as RetailProduct[])
+    supabase.from('stock_levels').select('item_id, branch_id, quantity').eq('owner_id', ownerId)
+      .then(({ data, error }) => setProdLevels(error ? null : ((data ?? []) as { item_id: string; branch_id: string | null; quantity: number }[]).map((l) => ({ ...l, quantity: Number(l.quantity) }))))
     setServices((svcRes.data ?? []) as ServiceItem[])
+    supabase.from('service_categories').select('id, name').eq('owner_id', ownerId).order('sort').order('name')
+      .then(({ data }) => setServiceCats((data ?? []) as ServiceCategory[]))
+    supabase.rpc('my_discount_limit', { p_owner: ownerId })
+      .then(({ data, error }) => setDiscountLimit(error || data == null ? null : Number(data)))
     loadPricingSetup(supabase, ownerId).then(setPricing).catch(() => setPricing(EMPTY_PRICING))
     setStaffList(((staffRes.data ?? []).filter((x: { provides_services?: boolean | null }) => x.provides_services !== false)) as StaffItem[])
     // Only the locations this user may use; with exactly one, checkout opens it automatically
@@ -750,6 +762,11 @@ export default function WalkInPage() {
     return Math.round(((selectedDeal ? Number(selectedDeal.price) : 0) + extras) * 100) / 100
   }, [selectedDeal, selectedServices, membershipRedemptions, packageRedemptions, serviceQuantities, unitFor])
 
+  // Products show the stock at the location being sold from
+  const products = useMemo(() => {
+    if (!prodLevels || !branchId) return rawProducts
+    return rawProducts.map((p) => ({ ...p, quantity: prodLevels.filter((l) => l.item_id === p.id && l.branch_id === branchId).reduce((t, l) => t + l.quantity, 0) }))
+  }, [rawProducts, prodLevels, branchId])
   const selectedProducts = useMemo(() => products.filter(p => (productQuantities[p.id] ?? 0) > 0), [products, productQuantities])
   const productSubtotal = useMemo(
     () => Math.round(selectedProducts.reduce((t, p) => t + Number(p.selling_price) * (productQuantities[p.id] ?? 0), 0) * 100) / 100,
@@ -775,6 +792,18 @@ export default function WalkInPage() {
     const manual = discountType === 'percentage' ? Math.min((base * val) / 100, base) : Math.min(val, base)
     return Math.round((manual + memberDiscountAmount) * 100) / 100
   }, [subtotal, discountType, discountValue, memberDiscountAmount])
+
+  // Manual discount checks: never more than the bill, and within this user's limit
+  const discountError = useMemo(() => {
+    const val = parseFloat(discountValue) || 0
+    if (val <= 0) return ''
+    const base = Math.max(subtotal - memberDiscountAmount, 0)
+    if (discountType === 'percentage' && val > 100) return 'A discount can’t be more than 100%'
+    if (discountType === 'fixed' && val > base) return `A discount can’t be more than the bill (${formatCurrency(base, currency)})`
+    const pct = discountType === 'percentage' ? val : subtotal > 0 ? (val * 100) / subtotal : 0
+    if (discountLimit != null && pct > discountLimit + 0.005) return `You can give up to ${discountLimit}% off. Ask a manager or the owner for more.`
+    return ''
+  }, [discountValue, discountType, subtotal, memberDiscountAmount, discountLimit, currency])
 
   const loyaltyRedeemAmount = useMemo(() => {
     if (!loyaltyEnabled || !clientProfile) return 0
@@ -814,10 +843,24 @@ export default function WalkInPage() {
   const saleItemCount = Object.keys(serviceQuantities).length + Object.keys(productQuantities).length + (selectedDealId ? 1 : 0)
   const orderItemCount = saleItemCount + cartCards.length
 
+  // Category chips: only categories that have services; 'Other' for services without one
+  const catChips = useMemo(() => {
+    const used = new Set(services.map(s => s.category_id ?? '__none'))
+    const chips = serviceCats.filter(c => used.has(c.id)).map(c => ({ id: c.id, name: c.name, n: services.filter(s => s.category_id === c.id).length }))
+    const known = new Set(serviceCats.map(c => c.id))
+    const other = services.filter(s => !s.category_id || !known.has(s.category_id)).length
+    if (chips.length && other) chips.push({ id: '__none', name: 'Other', n: other })
+    return chips
+  }, [services, serviceCats])
+
   const filteredServices = useMemo(() => {
     const q = searchQuery.toLowerCase()
-    return services.filter(s => s.name.toLowerCase().includes(q))
-  }, [services, searchQuery])
+    const known = new Set(serviceCats.map(c => c.id))
+    // a search looks through every category
+    const inCat = (s: ServiceItem) => !serviceCat || activeTab !== 'services' || q ? true
+      : serviceCat === '__none' ? !s.category_id || !known.has(s.category_id) : s.category_id === serviceCat
+    return services.filter(s => s.name.toLowerCase().includes(q) && inCat(s))
+  }, [services, searchQuery, serviceCat, serviceCats, activeTab])
 
   const filteredDeals = useMemo(() => {
     const q = searchQuery.toLowerCase()
@@ -833,6 +876,11 @@ export default function WalkInPage() {
     const hasSale = saleItemCount > 0
     if (!hasSale && cartCards.length === 0) {
       toast.error('Please select at least one service, product or gift card')
+      return
+    }
+    if (hasSale && discountError) {
+      toast.error(discountError)
+      setShowDiscountSection(true)
       return
     }
     if (hasSale && !staffId) {
@@ -920,7 +968,8 @@ export default function WalkInPage() {
       ...selectedProducts.map(p => (productQuantities[p.id] ?? 1) > 1 ? `${p.name} ×${productQuantities[p.id]}` : p.name),
     ]
     if (hasSale && selectedProducts.length) {
-      setProducts(prev => prev.map(p => productQuantities[p.id] ? { ...p, quantity: Math.max(0, Number(p.quantity) - productQuantities[p.id]) } : p))
+      setRawProducts(prev => prev.map(p => productQuantities[p.id] ? { ...p, quantity: Math.max(0, Number(p.quantity) - productQuantities[p.id]) } : p))
+      setProdLevels(prev => prev && prev.map(l => l.branch_id === branchId && productQuantities[l.item_id] ? { ...l, quantity: Math.max(0, l.quantity - productQuantities[l.item_id]) } : l))
     }
     if (hasSale && linkedAppointmentId) setLinkedAppointmentId('')
 
@@ -1169,8 +1218,8 @@ export default function WalkInPage() {
             <span>-{formatCurrency(memberDiscountAmount, currency)}</span>
           </div>
         )}
-        {/* Discount section — collapsible */}
-        <div className="space-y-1">
+        {/* Discount section — collapsible (hidden when this role can't give discounts) */}
+        {discountLimit !== 0 && <div className="space-y-1">
           <button
             type="button"
             onClick={() => setShowDiscountSection(v => !v)}
@@ -1199,17 +1248,23 @@ export default function WalkInPage() {
                 <Input
                   type="number"
                   min="0"
+                  max={discountType === 'percentage' ? 100 : undefined}
+                  aria-label={discountType === 'percentage' ? 'Discount percent' : 'Discount amount'}
+                  aria-invalid={!!discountError}
                   value={discountValue}
                   onChange={(e) => setDiscountValue(e.target.value)}
                   placeholder={discountType === 'percentage' ? 'Discount %' : `Discount ${currency}`}
                   className="h-9 flex-1"
                 />
                 {discountValue && (
-                  <button onClick={() => { setDiscountValue(''); setDiscountReason('') }} className="text-gray-400 hover:text-gray-600 p-1 flex-shrink-0">
+                  <button onClick={() => { setDiscountValue(''); setDiscountReason('') }} className="text-gray-400 hover:text-gray-600 p-1 flex-shrink-0" aria-label="Remove discount">
                     <X className="w-4 h-4" />
                   </button>
                 )}
               </div>
+              {discountError
+                ? <p role="alert" className="text-xs font-medium text-red-600">{discountError}</p>
+                : discountLimit != null && <p className="text-xs text-gray-400">You can give up to {discountLimit}% off</p>}
               {discountValue && (
                 <Select value={discountReason} onValueChange={(v) => setDiscountReason(v as DiscountReason | '')}>
                   <SelectTrigger className="h-9 text-sm">
@@ -1230,7 +1285,7 @@ export default function WalkInPage() {
               )}
             </div>
           )}
-        </div>
+        </div>}
 
         {/* Loyalty */}
         {loyaltyEnabled && clientProfile && clientProfile.loyalty_balance > 0 && (
@@ -1309,6 +1364,12 @@ export default function WalkInPage() {
           )
         })()}
 
+        {discountAmount - memberDiscountAmount > 0.004 && !showDiscountSection && (
+          <div className="flex justify-between text-sm text-green-600">
+            <span>Discount{discountValue && discountType === 'percentage' ? ` (${parseFloat(discountValue)}%)` : ''}</span>
+            <span>-{formatCurrency(Math.round((discountAmount - memberDiscountAmount) * 100) / 100, currency)}</span>
+          </div>
+        )}
         {taxAmount > 0 && (
           <div className="flex justify-between text-sm text-gray-500">
             <span>Tax ({taxPercentage}%)</span>
@@ -1822,6 +1883,17 @@ export default function WalkInPage() {
                 {serviceViewMode === 'grid' ? <List className="w-3.5 h-3.5 text-gray-500" /> : <LayoutGrid className="w-3.5 h-3.5 text-gray-500" />}
               </button>
             </div>
+            {activeTab === 'services' && catChips.length > 0 && (
+              <div role="group" aria-label="Service categories" className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 sf-no-scrollbar">
+                {[{ id: '', name: 'All services', n: services.length }, ...catChips].map(c => (
+                  <button key={c.id || 'all'} type="button" onClick={() => setServiceCat(c.id)} aria-pressed={serviceCat === c.id}
+                    className={cn('flex-shrink-0 whitespace-nowrap rounded-full border px-3 py-1 text-xs font-medium transition-colors',
+                      serviceCat === c.id ? 'border-primary bg-primary/10 text-primary' : 'border-gray-200 bg-white text-gray-600 hover:border-primary/40')}>
+                    {c.name} <span className={serviceCat === c.id ? 'text-primary/70' : 'text-gray-400'}>{c.n}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Services / Deals grid */}

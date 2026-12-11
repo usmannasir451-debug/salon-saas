@@ -292,3 +292,34 @@ No database change. Push to GitHub as usual. Then check:
 2. **Deploy:** push to GitHub as usual.
 3. **Check:** /pricing shows the three plans with no calculator and an "Included on every plan" section. A Solo account sees Sales, Tips, Profit & loss, Inventory, Expenses, Payroll and Memberships in the sidebar. Admin → Plans & pricing shows "Each extra staff member" prices for Solo.
 4. **Pricing bullets** that you had already changed in Admin are kept; edit them there if they still mention features that only bigger plans used to have.
+
+## 24. Checkout discounts and categories (18 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261218_checkout_discounts.sql`, copy **everything inside the file**, paste into the Supabase SQL Editor and press Run.
+2. **Set up:** Settings → **Discounts at checkout**: the largest discount managers and front-desk staff can give (0 = they can't). You can always give any discount.
+
+## 25. Inventory per location, suppliers, purchases, expiry and stock reports (19 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261219_inventory_locations.sql`, copy everything, paste into the SQL Editor and Run (after the 20261218 file). Existing stock moves to your first location, and the supplier names you typed before become supplier records.
+2. **Check:** Inventory shows a location picker (with more than one location), and the Purchases, Suppliers, Stock history and Reports tabs.
+
+## 26. Business emails: reports and alerts (20 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261220_notifications.sql`, copy everything, paste into the SQL Editor and Run (after the 20261219 file).
+2. **Vercel:** you already have `RESEND_API_KEY`, `CRON_SECRET` and `SUPABASE_SERVICE_ROLE_KEY` (from reminders and billing). Nothing new to add.
+3. **Schedule (every 15 minutes):** in the SQL Editor run (replace `YOUR_CRON_SECRET` with the same secret as the reminders job):
+
+```sql
+select cron.schedule(
+  'snipforce-notifications',
+  '*/15 * * * *',
+  $$ select net.http_post(
+       url     := 'https://snip-force.com/api/cron/notifications',
+       headers := jsonb_build_object('Authorization', 'Bearer YOUR_CRON_SECRET', 'Content-Type', 'application/json'),
+       body    := '{}'::jsonb,
+       timeout_milliseconds := 60000
+     ) $$
+);
+```
+
+4. **Check:** Settings → Notifications → **Send me a sample report**: it should arrive within a minute. The "Recent emails" list on that page shows every email sent and any that failed (failed emails are retried automatically, up to 5 times).

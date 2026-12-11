@@ -90,12 +90,15 @@ const MESSAGES: Record<string, string> = {
   SHIFT_CLOSED: 'This shift is already closed',
   INVALID_KIND: 'Unknown cash movement',
   PRODUCT_NOT_FOUND: 'One of the products no longer exists. Refresh the page and try again.',
+  INVALID_DISCOUNT: 'That discount is more than the bill. Lower it and try again.',
 }
 
 export const SPLIT_NEEDS_UPDATE = 'Split payments need the 12 Dec database update (20261212_split_payments_hold.sql). Take one payment method for now.'
 
 /** A readable message for a database error raised by checkout. */
 export function saleError(message: string) {
+  const lim = message.match(/DISCOUNT_LIMIT:([\d.]+)/)
+  if (lim) return Number(lim[1]) > 0 ? `Your role can give a discount of up to ${lim[1]}% on one sale. Ask a manager or the owner for more.` : 'Your role can’t give discounts. Ask a manager or the owner.'
   const code = Object.keys(MESSAGES).find((k) => message.includes(k))
   return code ? MESSAGES[code] : message
 }

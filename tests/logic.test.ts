@@ -483,6 +483,95 @@ async function main() {
     })
   }
 
+  {
+    const I = await import('../lib/inventory')
+    const levels = [
+      { item_id: 'a', branch_id: 'g', quantity: 4 }, { item_id: 'a', branch_id: 'd', quantity: 1.5 }, { item_id: 'b', branch_id: 'g', quantity: 0 },
+    ]
+    await t('inventory: quantity per location and across all', () => {
+      assert.equal(I.qtyAt(levels, 'a', 'g'), 4); assert.equal(I.qtyAt(levels, 'a', 'all'), 5.5); assert.equal(I.qtyAt(levels, 'a', 'x'), 0)
+      assert.equal(I.stockedAt(levels, 'b', 'g'), true); assert.equal(I.stockedAt(levels, 'b', 'd'), false)
+    })
+    await t('inventory: status — out, low at reorder level, ok', () => {
+      assert.equal(I.stockStatus(0, 2), 'out'); assert.equal(I.stockStatus(2, 2), 'low'); assert.equal(I.stockStatus(3, 2), 'ok')
+    })
+    await t('inventory: soonest expiry at a location, quantities of the same date added', () => {
+      const b = [
+        { id: '1', item_id: 'a', branch_id: 'g', expiry_date: '2026-12-20', quantity_left: 2 },
+        { id: '2', item_id: 'a', branch_id: 'g', expiry_date: '2026-12-20', quantity_left: 1 },
+        { id: '3', item_id: 'a', branch_id: 'd', expiry_date: '2026-12-05', quantity_left: 1 },
+        { id: '4', item_id: 'a', branch_id: 'g', expiry_date: null, quantity_left: 9 },
+      ]
+      assert.deepEqual(I.nextExpiry(b, 'a', 'g', '2026-12-10'), { date: '2026-12-20', quantity: 3, days: 10 })
+      assert.equal(I.nextExpiry(b, 'a', 'all', '2026-12-10')?.days, -5)
+      assert.equal(I.expiryLabel(-5), 'Expired 5 days ago'); assert.equal(I.expiryLabel(1), 'Expires tomorrow')
+    })
+    await t('inventory: stock value at cost ignores negative stock', () => {
+      const items = [{ id: 'a', cost_price: 10 }, { id: 'b', cost_price: 3 }] as unknown as Parameters<typeof I.stockValue>[0]
+      assert.equal(I.stockValue(items, levels, 'all'), 55); assert.equal(I.stockValue(items, [{ item_id: 'a', branch_id: 'g', quantity: -2 }], 'g'), 0)
+    })
+    await t('inventory: purchase lines are checked before saving', () => {
+      assert.deepEqual(I.validatePurchaseLines([{ item_id: '', quantity: '', unit_cost: '', expiry_date: '' }], 'purchase'), { error: 'Add at least one product' })
+      assert.deepEqual(I.validatePurchaseLines([{ item_id: 'a', quantity: '0', unit_cost: '1', expiry_date: '' }], 'purchase'), { error: 'Enter a quantity above zero on every line' })
+      assert.deepEqual(I.validatePurchaseLines([{ item_id: 'a', quantity: '2', unit_cost: '-1', expiry_date: '' }], 'purchase'), { error: 'Cost can’t be negative' })
+      const ok = I.validatePurchaseLines([{ item_id: 'a', quantity: '2', unit_cost: '2.5', expiry_date: '2027-01-01' }, { item_id: '', quantity: '', unit_cost: '', expiry_date: '' }], 'return')
+      assert.deepEqual(ok, { lines: [{ item_id: 'a', quantity: 2, unit_cost: 2.5, expiry_date: null }], total: 5 })
+    })
+    await t('inventory: database errors read plainly', () => {
+      assert.equal(I.stockError('ERROR: NOT_ENOUGH_STOCK'), 'There isn’t that much in stock at this location')
+      assert.match(I.stockError('Could not find the function public.record_purchase'), /19 Dec database update/)
+    })
+  }
+
+  {
+    const R = await import('../lib/notify/report')
+    const A = await import('../lib/notify/alerts')
+    const facts = { appointments: { total: 12, completed: 10, cancelled: 1, no_show: 1, online: 3 }, weekday_8w: [], open_weekdays: [], clients: { unique: 40, new: 6, lapsed: 3 },
+      staff: [{ id: 's', name: 'Maya', revenue: 500, sales: 9, completed: 9, lost: 0 }], service_costs: [], inventory: { items: 0, value: 0, low: [], frequent: [], idle: [] }, memberships_expiring: 0 }
+    const data = {
+      from: '2026-12-01', to: '2026-12-07', days: 7,
+      current: { revenue: 1200, sales: { total: 1200, sales: 20, tips: 40, discounts: 30, by_method: [{ method: 'cash', amount: 700, n: 12 }], by_service: [{ name: 'Balayage', qty: 3, amount: 540 }], by_product: [] }, gross_profit: 1100, expenses_total: 300, payroll: 200, net_profit: 600 },
+      previous: { revenue: 1000, sales: { total: 1000, sales: 16 }, gross_profit: 900, expenses_total: 250, payroll: 200, net_profit: 450 },
+      facts, previous_facts: { ...facts, clients: { unique: 35, new: 4, lapsed: 2 } }, next_day_bookings: 8,
+      stock: { low: [{ item: 'Olaplex', unit: 'bottle', quantity: 1, branch: 'DHA' }], out: [], value: 300 }, expiring: [], purchases: 90,
+    }
+    const ctx = { salonName: 'Glow & <Co>', currency: 'USD', appUrl: 'https://app.test', unsubscribeUrl: 'https://app.test/unsubscribe/x' }
+    await t('reports: change vs previous period', () => {
+      assert.deepEqual(R.change(120, 100), { pct: 20, up: true, text: '+20%' }); assert.equal(R.change(5, 0), null); assert.equal(R.change(80, 100)?.text, '-20%')
+    })
+    await t('reports: weekly email has headline, comparisons, sections and escapes names', () => {
+      const e = R.buildReportEmail('weekly', data as never, ctx)
+      assert.match(e.subject, /^Glow & <Co>: weekly report — \$1,200\.00 · Dec 1 – Dec 7, 2026$/)
+      for (const bit of ['+20%', 'Top services', 'Balayage', 'Team', 'Maya', 'Net profit', 'Clients', 'Running low', 'Olaplex', 'Stop these emails']) assert.ok(e.html.includes(bit), bit)
+      assert.ok(e.html.includes('Glow &amp; &lt;Co&gt;') && !e.html.includes('<Co>'))
+      assert.match(e.text, /Revenue \$1,200\.00/)
+    })
+    await t('reports: sections switched off are left out; daily shows today’s bookings', () => {
+      const e = R.buildReportEmail('daily', { ...data, from: '2026-12-07', to: '2026-12-07' } as never, { ...ctx, sections: ['sales'] })
+      assert.ok(e.html.includes('Booked for today') && !e.html.includes('Top services') && !e.html.includes('Running low'))
+      assert.match(e.subject, /daily report .* Monday, December 7$/)
+    })
+    await t('reports: a quiet day still makes a readable email', () => {
+      const e = R.buildReportEmail('daily', { from: '2026-12-07', to: '2026-12-07', days: 1, current: {}, previous: null, facts: null } as never, ctx)
+      assert.ok(e.html.includes('No sales were recorded'))
+    })
+    const ev = (id: number, kind: string, payload: Record<string, unknown>, topic = 'inventory') => ({ id, topic, kind, payload, created_at: '' }) as never
+    await t('alerts: inventory events become one email with clear subject', () => {
+      const one = A.buildAlertEmail('inventory', [ev(1, 'out_of_stock', { item: 'Olaplex', branch: 'DHA' })], ctx)!
+      assert.equal(one.subject, 'Glow & <Co>: Olaplex is out of stock')
+      const many = A.buildAlertEmail('inventory', [ev(1, 'low_stock', { item: 'Gel', quantity: 2, unit: 'bottle', reorder_level: 3 }), ev(2, 'expired', { item: 'Mask', quantity: 4, days_left: -2 })], ctx)!
+      assert.equal(many.subject, 'Glow & <Co>: 2 inventory alerts')
+      assert.ok(many.html.includes('expired 2 days ago') && many.html.includes('reorder at 3'))
+    })
+    await t('alerts: shift summary and cash difference', () => {
+      const s = A.buildAlertEmail('sales', [ev(3, 'shift_closed', { branch: 'Gulberg', takings: 450, sales: 9, expected_cash: 200, counted_cash: 195, difference: -5 }, 'sales')], ctx)!
+      assert.match(s.subject, /shift closed — \$450\.00 taken/); assert.ok(s.html.includes('short by $5.00'))
+      const a = A.buildAlertEmail('alerts', [ev(4, 'cash_difference', { branch: 'Gulberg', difference: -5 }, 'alerts')], ctx)!
+      assert.equal(a.subject, 'Glow & <Co>: cash drawer short by $5.00')
+      assert.equal(A.buildAlertEmail('alerts', [], ctx), null)
+    })
+  }
+
   console.log(`\n${passed} passed`)
 }
 main().catch((e) => { console.error(e); process.exit(1) })

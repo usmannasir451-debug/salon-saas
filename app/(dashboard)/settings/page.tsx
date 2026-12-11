@@ -7,7 +7,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
-import {
+import { BellRing,
   Settings,
   Loader2,
   Upload,
@@ -133,11 +133,18 @@ export default function SettingsPage() {
 
   // Gift card tax: null = database not updated yet (setting hidden)
   const [giftTaxAtSale, setGiftTaxAtSale] = useState<boolean | null>(null)
+  // Manual discount limits per role (%): null = not loaded
+  const [discLimits, setDiscLimits] = useState<{ manager: string; cashier: string } | null>(null)
 
   async function loadProfile() {
     const supabase = createClient()
     supabase.from('profiles').select('gift_card_tax_at_sale').eq('id', ownerId).single()
       .then(({ data, error }) => setGiftTaxAtSale(error ? null : !!(data as { gift_card_tax_at_sale?: boolean } | null)?.gift_card_tax_at_sale))
+    supabase.from('profiles').select('max_discount_manager, max_discount_cashier').eq('id', ownerId).single()
+      .then(({ data, error }) => {
+        const d = data as { max_discount_manager?: number | null; max_discount_cashier?: number | null } | null
+        setDiscLimits(error || !d ? null : { manager: String(d.max_discount_manager ?? 30), cashier: String(d.max_discount_cashier ?? 15) })
+      })
     const { data } = await supabase
       .from('profiles')
       .select('salon_name, salon_address, salon_phone, salon_email, salon_timezone, salon_currency, salon_logo_url, tax_percentage, loyalty_enabled, loyalty_earn_pct, loyalty_expiry_days, payment_methods')
@@ -224,6 +231,11 @@ export default function SettingsPage() {
       })
       .eq('id', ownerId)
 
+    if (!error && discLimits) {
+      const clamp = (v: string) => Math.min(100, Math.max(0, Math.round(Number(v) || 0)))
+      const { error: dErr } = await supabase.from('profiles').update({ max_discount_manager: clamp(discLimits.manager), max_discount_cashier: clamp(discLimits.cashier) }).eq('id', ownerId)
+      if (dErr) toast.error(`Discount limits weren’t saved: ${dErr.message}`)
+    }
     if (!error && giftTaxAtSale !== null) {
       const { error: gErr } = await supabase.from('profiles').update({ gift_card_tax_at_sale: giftTaxAtSale }).eq('id', ownerId)
       if (gErr) toast.error(`Gift card tax setting wasn’t saved: ${gErr.message}`)
@@ -237,7 +249,7 @@ export default function SettingsPage() {
         actor_role: role,
         action: 'update_settings',
         entity_type: 'settings',
-        details: { salon_name: form.salon_name.trim(), tax_percentage: form.tax_percentage },
+        details: { salon_name: form.salon_name.trim(), tax_percentage: form.tax_percentage, ...(discLimits ? { max_discount_manager: discLimits.manager, max_discount_cashier: discLimits.cashier } : {}) },
       }).then(() => {})
       router.refresh()
     }
@@ -276,6 +288,18 @@ export default function SettingsPage() {
           <span>
             <span className="block font-semibold text-gray-900">Features</span>
             <span className="text-sm text-gray-500">Turn tips, gift cards, loyalty and review requests on or off</span>
+          </span>
+        </span>
+        <span className="text-sm font-semibold text-primary">Manage →</span>
+      </Link>
+
+      {/* ── Notifications ── */}
+      <Link href="/settings/notifications" className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-white p-4 hover:border-primary/40 hover:bg-primary/5 transition-colors">
+        <span className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10"><BellRing className="h-5 w-5 text-primary" /></span>
+          <span>
+            <span className="block font-semibold text-gray-900">Notifications</span>
+            <span className="text-sm text-gray-500">Daily, weekly and monthly reports, inventory alerts and who gets them</span>
           </span>
         </span>
         <span className="text-sm font-semibold text-primary">Manage →</span>
@@ -558,6 +582,34 @@ export default function SettingsPage() {
             )}
           </CardContent>
         </Card>
+
+        {/* Manual discount limits */}
+        {discLimits && (
+          <Card>
+            <CardHeader className="pb-1">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <Percent className="w-4 h-4 text-primary" />
+                Discounts at checkout
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-5 space-y-4">
+              <p className="text-xs text-gray-500">The largest manual discount each role can give on one sale, as a % of the bill. A fixed amount counts as the % of the bill it takes off. Set 0 to stop that role giving discounts. You can always give any discount. Every discount is recorded in the audit log.</p>
+              <div className="grid max-w-md grid-cols-1 gap-4 sm:grid-cols-2">
+                {([['manager', 'Managers', 'Managers and regional managers'], ['cashier', 'Front desk', 'Receptionists and cashiers']] as const).map(([k, label, hint]) => (
+                  <div key={k}>
+                    <Label htmlFor={`disc_${k}`}>{label}</Label>
+                    <div className="relative mt-1.5">
+                      <Input id={`disc_${k}`} type="number" min="0" max="100" step="1" value={discLimits[k]}
+                        onChange={(e) => setDiscLimits((d) => d && { ...d, [k]: e.target.value })} className="h-10 pr-8" />
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">%</span>
+                    </div>
+                    <p className="mt-1 text-xs text-gray-400">{hint}</p>
+                  </div>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+        )}
 
         {/* ── Loyalty System ── */}
         <Card className="border-gray-100">
