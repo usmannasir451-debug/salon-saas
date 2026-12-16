@@ -14,8 +14,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
-import { Users, Plus, Pencil, Trash2, Loader2, Phone, CalendarDays, UserCheck, UserX, Wallet, Percent } from 'lucide-react'
+import { FileSpreadsheet, Users, Plus, Pencil, Trash2, Loader2, Phone, CalendarDays, UserCheck, UserX, Wallet, Percent } from 'lucide-react'
 import { BrandLoader } from '@/components/brand/BrandLoader'
+import { BulkImportDialog } from '@/components/import/BulkImportDialog'
 
 const SALARY_TYPES: { value: SalaryType; label: string; color: string }[] = [
   { value: 'fixed',      label: 'Fixed',      color: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -42,6 +43,7 @@ const emptyForm = {
 
 export default function StaffPage() {
   const { role, ownerId, isOwner } = useUserContext()
+  const [importOpen, setImportOpen] = useState(false)
   const { currency, formatAmount } = useCurrency()
   const router = useRouter()
 
@@ -260,7 +262,10 @@ export default function StaffPage() {
               {showInactive ? 'Hide Inactive' : `Show Inactive (${inactiveCount})`}
             </button>
           )}
-          <Button onClick={openCreate} className="bg-primary hover:bg-primary/90 gap-2">
+          <Button variant="outline" onClick={() => setImportOpen(true)} className="gap-2" aria-label="Import or export">
+              <FileSpreadsheet className="w-4 h-4" /> <span className="hidden sm:inline">Import / export</span>
+            </Button>
+            <Button onClick={openCreate} className="bg-primary hover:bg-primary/90 gap-2">
             <Plus className="w-4 h-4" />
             <span className="hidden sm:inline">Add Staff</span>
             <span className="sm:hidden">Add</span>
@@ -523,6 +528,7 @@ export default function StaffPage() {
           </form>
         </DialogContent>
       </Dialog>
+      {ownerId && <BulkImportDialog kind="staff" ownerId={ownerId} open={importOpen} onOpenChange={setImportOpen} onImported={() => void loadStaff()} />}
     </div>
   )
 }

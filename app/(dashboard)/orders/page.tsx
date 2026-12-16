@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Download, FileSpreadsheet, Search, RotateCcw } from 'lucide-react'
+import { Printer, Download, FileSpreadsheet, Search, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
 import { Button } from '@/components/ui/button'
@@ -223,7 +223,7 @@ export default function OrdersPage() {
                   <tr>
                     <th className="px-4 py-2.5">Invoice</th><th className="px-4 py-2.5">Date</th><th className="px-4 py-2.5">Client</th>
                     <th className="px-4 py-2.5">Items</th><th className="px-4 py-2.5">Staff</th><th className="px-4 py-2.5">Payment</th>
-                    <th className="px-4 py-2.5 text-right">Total</th><th className="px-4 py-2.5">Status</th>
+                    <th className="px-4 py-2.5 text-right">Total</th><th className="px-4 py-2.5">Status</th><th className="px-4 py-2.5"><span className="sr-only">Receipt</span></th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -237,6 +237,10 @@ export default function OrdersPage() {
                       <td className="px-4 py-3 text-gray-700">{r.methods.map((m) => methods.find((x) => x.value === m.method)?.label ?? m.method).join(' + ') || '—'}</td>
                       <td className="px-4 py-3 text-right font-medium whitespace-nowrap text-gray-900">{money(r.kind === 'sale' ? r.total : r.amount)}{Number(r.tip) > 0 && <span className="block text-xs font-normal text-gray-500">+ {money(r.tip)} tip</span>}</td>
                       <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span></td>
+                      <td className="px-3 py-3 text-right">
+                        <Button size="sm" variant="outline" className="h-8 gap-1.5 whitespace-nowrap" aria-label={`Print receipt ${formatInvoiceNo(r.invoice_no)}`}
+                          onClick={(e) => { e.stopPropagation(); setOpen(r) }}><Printer className="size-3.5" /> Print receipt</Button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -255,7 +259,7 @@ export default function OrdersPage() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader><DialogTitle>{open ? `${formatInvoiceNo(open.invoice_no)}${open.client_name ? ` · ${open.client_name}` : ''}` : ''}</DialogTitle></DialogHeader>
           {open && (
-            <ReceiptPanel transactionId={open.id} extraActions={canRefund && open.status === 'paid' && open.walk_in_id ? (
+            <ReceiptPanel transactionId={open.id} reprint extraActions={canRefund && open.status === 'paid' && open.walk_in_id ? (
               <Button variant="outline" size="sm" className="gap-1.5 text-red-700 hover:bg-red-50" onClick={() => refund(open)}><RotateCcw className="size-4" /> Refund</Button>
             ) : null} />
           )}

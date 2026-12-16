@@ -14,6 +14,7 @@ import InvoiceModal, { type InvoiceData } from '@/components/InvoiceModal'
 import { RedeemGiftCardDialog, SellGiftCardDialog, type AppliedGiftCard, type CartGiftCard } from '@/components/checkout/GiftCardDialogs'
 import { paymentLines } from '@/components/InvoiceModal'
 import { ReceiptPanel } from '@/components/receipt/ReceiptPanel'
+import { effectiveRates, splitTax, taxLabel, type TaxRates } from '@/lib/checkout/tax'
 import { SplitPaymentDialog, type PaymentLine } from '@/components/checkout/SplitPaymentDialog'
 import { HoldCartDialog, HeldCartsDialog, type HeldCart } from '@/components/checkout/HeldCarts'
 import { TopUpDialog } from '@/components/wallet/TopUpDialog'
@@ -117,12 +118,21 @@ function shiftDate(dateStr: string, days: number) {
 type ReceiptData = {
   walkInId: string | null; transactionId: string | null; invoiceNo: number | null; createdAt: string; clientName: string | null; clientPhone: string | null; staffName: string | null
   items: string[]; subtotal: number; discount: number; loyalty: number; taxPct: number; tax: number; total: number
+  serviceTax?: number; productTax?: number; rates?: TaxRates
   giftUsed: number; giftCode: string | null; tip: number; cards: { code: string; amount: number; tax: number }[]; method: string
+}
+
+// one % on the invoice only when a single rate was charged (services and products at different rates → plain "Tax")
+function invoiceTaxPct(r: ReceiptData): number | undefined {
+  if (!r.rates) return r.taxPct
+  const s = (r.serviceTax ?? 0) > 0, p = (r.productTax ?? 0) > 0
+  if (s && p) return r.rates.service === r.rates.product ? r.rates.service : undefined
+  return s ? r.rates.service : p ? r.rates.product : r.taxPct
 }
 
 function receiptInvoiceData(r: ReceiptData) {
   return {
-    invoiceNo: r.invoiceNo, total: r.total, subtotal: r.subtotal, taxAmount: r.tax, taxPercentage: r.taxPct, tipAmount: r.tip || undefined,
+    invoiceNo: r.invoiceNo, total: r.total, subtotal: r.subtotal, taxAmount: r.tax, taxPercentage: invoiceTaxPct(r), tipAmount: r.tip || undefined,
     giftCardAmount: r.giftUsed || undefined, giftCardCode: r.giftCode ?? undefined, giftCardsSold: r.cards, paymentMethod: r.method,
     date: r.createdAt.slice(0, 10),
   }
@@ -154,7 +164,10 @@ function ReceiptView({ receipt: r, currency, salonName }: { receipt: ReceiptData
             {row('Subtotal', formatCurrency(r.subtotal, currency))}
             {r.discount > 0 && row('Discount', `-${formatCurrency(r.discount, currency)}`, 'text-green-600')}
             {r.loyalty > 0 && row('Loyalty redeemed', `-${formatCurrency(r.loyalty, currency)}`, 'text-purple-600')}
-            {r.tax > 0 && row(`Tax (${r.taxPct}%)`, formatCurrency(r.tax, currency))}
+            {r.rates && (r.serviceTax ?? 0) + (r.productTax ?? 0) > 0 ? <>
+              {(r.serviceTax ?? 0) > 0 && row(taxLabel('service', r.rates.service), formatCurrency(r.serviceTax ?? 0, currency))}
+              {(r.productTax ?? 0) > 0 && row(taxLabel('product', r.rates.product), formatCurrency(r.productTax ?? 0, currency))}
+            </> : r.tax > 0 && row(`Tax (${r.taxPct}%)`, formatCurrency(r.tax, currency))}
             <div className="flex justify-between font-bold text-base border-t border-gray-200 pt-1 mt-1">
               <span>{lines.length ? 'BILL TOTAL' : 'TOTAL'}</span><span>{formatCurrency(r.total, currency)}</span>
             </div>
@@ -215,7 +228,8 @@ export default function WalkInPage() {
   const [currency, setCurrency] = useState('USD')
   const [salonName, setSalonName] = useState('')
   const [salonAddress, setSalonAddress] = useState('')
-  const [taxPercentage, setTaxPercentage] = useState(0)
+  const [taxPercentage, setTaxPercentage] = useState(0)   // service tax in force (gift cards use it)
+  const [taxRates, setTaxRates] = useState<TaxRates>({ service: 0, product: 0 })
   const [loyaltyEnabled, setLoyaltyEnabled] = useState(false)
   const [loyaltyEarnPct, setLoyaltyEarnPct] = useState(10)
   const [loading, setLoading] = useState(true)
@@ -304,6 +318,9 @@ export default function WalkInPage() {
   const [activeMainTab, setActiveMainTab] = useState<'pos' | 'history'>('pos')
   const [todayOrders, setTodayOrders] = useState<TodayOrder[]>([])
   const [selectedOrderDetail, setSelectedOrderDetail] = useState<TodayOrder | null>(null)
+  // Reprint: the till transaction of an earlier sale, shown read-only as a duplicate copy
+  const [reprintTx, setReprintTx] = useState<string | null>(null)
+  const [reprintLoading, setReprintLoading] = useState<string | null>(null)
   const [ordersDate, setOrdersDate] = useState(() => format(new Date(), 'yyyy-MM-dd'))
   const [linkedAppointmentId, setLinkedAppointmentId] = useState('')
 
@@ -405,6 +422,8 @@ export default function WalkInPage() {
     setSalonName(profileRes.data?.salon_name ?? '')
     setSalonAddress(profileRes.data?.salon_address ?? '')
     setTaxPercentage(profileRes.data?.tax_percentage ?? 0)
+    supabase.from('profiles').select('service_tax_enabled, service_tax_rate, product_tax_enabled, product_tax_rate').eq('id', ownerId).single()
+      .then(({ data, error }) => setTaxRates(effectiveRates(error || !data ? { tax_percentage: profileRes.data?.tax_percentage ?? 0 } : data as Parameters<typeof effectiveRates>[0])))
     supabase.from('profiles').select('gift_card_tax_at_sale').eq('id', ownerId).single()
       .then(({ data, error }) => setGiftTaxAtSale(!error && !!(data as { gift_card_tax_at_sale?: boolean } | null)?.gift_card_tax_at_sale))
     supabase.from('profiles').select('client_email_mode').eq('id', ownerId).single()
@@ -576,6 +595,15 @@ export default function WalkInPage() {
   }
 
   /** Close the receipt; then (if the salon uses it) ask the client for a review */
+  async function openReprint(walkInId: string) {
+    setReprintLoading(walkInId)
+    const { data, error } = await createClient().from('pos_transactions').select('id').eq('walk_in_id', walkInId).eq('kind', 'sale').limit(1).maybeSingle()
+    setReprintLoading(null)
+    if (error || !data) { toast.error('This sale has no stored receipt to print.'); return }
+    setSelectedOrderDetail(null)
+    setReprintTx((data as { id: string }).id)
+  }
+
   function closeReceipt() {
     setReceipt(null)
     if (pendingFeedback.current) { setFeedbackWalkIn(pendingFeedback.current); pendingFeedback.current = null }
@@ -824,11 +852,15 @@ export default function WalkInPage() {
   // Tax is added at checkout so the amount collected, the stored sale and the receipt all match.
   // A gift card that was taxed when it was SOLD pays for services tax-free (that part was already taxed).
   const giftPreTax = giftCard?.taxedAtSale ? Math.min(giftCard.amount, preTaxTotal) : 0
-  const taxAmount = taxPercentage > 0 ? Math.round((preTaxTotal - giftPreTax) * taxPercentage) / 100 : 0
+  // services and products are taxed at their own rates (Settings → Tax)
+  const taxInput = { services: serviceSubtotal, products: productSubtotal, memberDiscount: memberDiscountAmount, rates: taxRates }
+  const lessBeforeTax = Math.max(discountAmount - memberDiscountAmount, 0) + loyaltyRedeemAmount + balanceUseAmount
+  const taxSplit = splitTax({ ...taxInput, otherDeductions: lessBeforeTax + giftPreTax })
+  const taxAmount = taxSplit.tax
   const total = Math.round((preTaxTotal + taxAmount) * 100) / 100
   // the most a gift card can pay: the bill (not the tip, not new gift cards); before tax if the card was taxed at sale
   const giftCoverable = (taxedAtSale: boolean) => taxedAtSale ? preTaxTotal
-    : Math.round((preTaxTotal + (taxPercentage > 0 ? Math.round(preTaxTotal * taxPercentage) / 100 : 0)) * 100) / 100
+    : Math.round((preTaxTotal + splitTax({ ...taxInput, otherDeductions: lessBeforeTax }).tax) * 100) / 100
   const giftPart = giftCard ? Math.min(giftCard.amount, giftCoverable(!!giftCard.taxedAtSale)) : 0
   // gift cards bought now are paid on top of the bill and are not sales
   const cardsValue = Math.round(cartCards.reduce((t, c) => t + c.amount, 0) * 100) / 100
@@ -932,6 +964,7 @@ export default function WalkInPage() {
       loyalty_redeemed: loyaltyEnabled && clientPhone.trim() ? loyaltyRedeemAmount : 0,
       loyalty_earned: loyaltyEnabled && clientPhone.trim() ? loyaltyEarned : 0,
       tax_amount: hasSale ? taxAmount : 0,
+      tax_split: hasSale ? { service_tax: taxSplit.serviceTax, product_tax: taxSplit.productTax, service_rate: taxRates.service, product_rate: taxRates.product } : null,
       total: hasSale ? total : 0,
       tip_amount: hasSale ? tipAmount : 0,
       services: hasSale ? serviceLines : [],
@@ -979,6 +1012,7 @@ export default function WalkInPage() {
       staffName: hasSale ? staffList.find((x) => x.id === staffId)?.name ?? null : null, items: hasSale ? svcNames : [],
       subtotal: hasSale ? subtotal : 0, discount: hasSale ? discountAmount : 0, loyalty: hasSale ? loyaltyRedeemAmount : 0,
       taxPct: taxPercentage, tax: hasSale ? taxAmount : 0, total: hasSale ? total : 0,
+      serviceTax: hasSale ? taxSplit.serviceTax : 0, productTax: hasSale ? taxSplit.productTax : 0, rates: taxRates,
       giftUsed: hasSale ? giftPart : 0, giftCode: hasSale ? giftCard?.code ?? null : null, tip: hasSale ? tipAmount : 0,
       cards: result.cards, method: result.payment_method,
     })
@@ -1370,10 +1404,16 @@ export default function WalkInPage() {
             <span>-{formatCurrency(Math.round((discountAmount - memberDiscountAmount) * 100) / 100, currency)}</span>
           </div>
         )}
-        {taxAmount > 0 && (
+        {taxSplit.serviceTax > 0 && (
           <div className="flex justify-between text-sm text-gray-500">
-            <span>Tax ({taxPercentage}%)</span>
-            <span>{formatCurrency(taxAmount, currency)}</span>
+            <span>{taxLabel('service', taxRates.service)}</span>
+            <span>{formatCurrency(taxSplit.serviceTax, currency)}</span>
+          </div>
+        )}
+        {taxSplit.productTax > 0 && (
+          <div className="flex justify-between text-sm text-gray-500">
+            <span>{taxLabel('product', taxRates.product)}</span>
+            <span>{formatCurrency(taxSplit.productTax, currency)}</span>
           </div>
         )}
 
@@ -1683,9 +1723,13 @@ export default function WalkInPage() {
                       <span>{format(new Date(order.created_at), 'h:mm a')}</span>
                       {order.client_phone && <span>{order.client_phone}</span>}
                       {services.length > 0 && <span className="truncate">{services.join(', ')}</span>}
+                      <button type="button" aria-label={`Print receipt for ${order.client_name || 'walk-in client'}`} onClick={(e) => { e.stopPropagation(); void openReprint(order.id) }}
+                        className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-primary hover:bg-primary/10">
+                        {reprintLoading === order.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Printer className="w-3 h-3" />} Print receipt
+                      </button>
                       {canRefund && !refunded && (
                         <button type="button" onClick={(e) => { e.stopPropagation(); void refundOrder(order) }}
-                          className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-red-600 hover:bg-red-50">
+                          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-red-600 hover:bg-red-50">
                           {refunding === order.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCcw className="w-3 h-3" />} Refund
                         </button>
                       )}
@@ -2254,8 +2298,21 @@ export default function WalkInPage() {
             </div>
           )}
           <DialogFooter>
+            {selectedOrderDetail && (
+              <Button size="sm" className="gap-1.5" onClick={() => void openReprint(selectedOrderDetail.id)} disabled={reprintLoading === selectedOrderDetail.id}>
+                {reprintLoading === selectedOrderDetail.id ? <Loader2 className="size-4 animate-spin" /> : <Printer className="size-4" />} Print receipt
+              </Button>
+            )}
             <Button variant="outline" size="sm" onClick={() => setSelectedOrderDetail(null)}>Close</Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Reprint an earlier sale: preview first, printed as a duplicate copy; nothing is recorded */}
+      <Dialog open={!!reprintTx} onOpenChange={(o) => { if (!o) setReprintTx(null) }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader><DialogTitle>Receipt (duplicate copy)</DialogTitle></DialogHeader>
+          <ReceiptPanel transactionId={reprintTx} reprint />
         </DialogContent>
       </Dialog>
     </div>

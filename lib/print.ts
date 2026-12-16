@@ -7,8 +7,9 @@ import type { Paper } from '@/lib/receipt'
  * system print dialog (or prints straight away when Chrome runs with --kiosk-printing). The frame is
  * removed after printing, or after a minute as a fallback.
  */
-export function printReceipt(transactionId: string, opts: { paper?: Paper; copies?: number } = {}) {
+export function printReceipt(transactionId: string, opts: { paper?: Paper; copies?: number; duplicate?: boolean } = {}) {
   const q = new URLSearchParams({ auto: '1' })
+  if (opts.duplicate) q.set('dup', '1')
   if (opts.paper) q.set('paper', opts.paper)
   if (opts.copies && opts.copies > 1) q.set('copies', String(opts.copies))
   const frame = document.createElement('iframe')
@@ -29,6 +30,6 @@ export function printReceipt(transactionId: string, opts: { paper?: Paper; copie
 }
 
 /** Open the printable receipt in a new tab (for A4 invoices or saving as PDF). */
-export function openReceipt(transactionId: string, paper: Paper = 'a4') {
-  window.open(`/print/receipt/${transactionId}?paper=${paper}`, '_blank', 'noopener')
+export function openReceipt(transactionId: string, paper: Paper = 'a4', duplicate = false) {
+  window.open(`/print/receipt/${transactionId}?paper=${paper}${duplicate ? '&dup=1' : ''}`, '_blank', 'noopener')
 }

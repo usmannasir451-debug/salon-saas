@@ -9,6 +9,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
 import { isValidSlug, slugify, RESERVED_SLUGS } from '@/lib/booking'
 import { cn } from '@/lib/utils'
+import { Switch } from '@/components/ui/switch'
 
 type Hour = { weekday: number; open: boolean; opens: string; closes: string }
 type Row = { id: string; name: string; online_bookable: boolean }
@@ -156,10 +157,7 @@ export default function BookingSettingsPage() {
             <span className="block font-semibold text-gray-900">Accept online bookings</span>
             <span className="text-sm text-gray-500">{s.booking_enabled ? 'Your booking page is visible to clients.' : 'Your booking page is switched off.'}</span>
           </span>
-          <button type="button" role="switch" aria-checked={s.booking_enabled} onClick={() => setS({ ...s, booking_enabled: !s.booking_enabled })}
-            className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors', s.booking_enabled ? 'bg-primary' : 'bg-gray-300')}>
-            <span className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform', s.booking_enabled ? 'translate-x-5' : 'translate-x-0.5')} />
-          </button>
+          <Switch checked={s.booking_enabled} onCheckedChange={(v) => setS({ ...s, booking_enabled: v })} />
         </label>
         <div className="mt-5">
           <label htmlFor="slug" className="mb-1.5 block text-sm font-medium text-gray-700">Your booking link</label>
@@ -224,10 +222,7 @@ export default function BookingSettingsPage() {
             <span className="block font-semibold text-gray-900">Appointment reminders</span>
             <span className="text-sm text-gray-500">Email clients before their appointment — online and staff-booked — whenever we have their email address. Cuts no-shows.</span>
           </span>
-          <button type="button" role="switch" aria-checked={s.reminders_enabled} aria-label="Appointment reminders" onClick={() => setS({ ...s, reminders_enabled: !s.reminders_enabled })}
-            className={cn('relative h-6 w-11 shrink-0 rounded-full transition-colors', s.reminders_enabled ? 'bg-primary' : 'bg-gray-300')}>
-            <span className={cn('absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform', s.reminders_enabled ? 'translate-x-5' : 'translate-x-0.5')} />
-          </button>
+          <Switch checked={s.reminders_enabled} aria-label="Appointment reminders" onCheckedChange={(v) => setS({ ...s, reminders_enabled: v })} />
         </div>
         {s.reminders_enabled && (
           <label className="mt-4 flex flex-wrap items-center gap-2 text-sm text-gray-700">Send the reminder

@@ -9,6 +9,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
 import { FEATURES, resolveFeatures, type FeatureKey, type FeatureMap } from '@/lib/features-core'
 import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
 
 /** Settings → Features: switch optional capabilities on or off for the whole salon. */
 export default function FeaturesPage() {
@@ -121,10 +122,7 @@ function Row({ id, label, hint, on, onChange }: { id: string; label: string; hin
         <span className="block text-sm font-medium text-gray-900">{label}</span>
         <span className="mt-0.5 block text-[13px] leading-snug text-gray-500">{hint}</span>
       </label>
-      <button id={id} type="button" role="switch" aria-checked={on} onClick={() => onChange(!on)}
-        className={`relative mt-0.5 h-6 w-11 shrink-0 rounded-full transition-colors ${on ? 'bg-primary' : 'bg-gray-300'}`}>
-        <span className={`absolute top-0.5 size-5 rounded-full bg-white shadow transition-transform ${on ? 'translate-x-[22px]' : 'translate-x-0.5'}`} />
-      </button>
+      <Switch id={id} checked={on} onCheckedChange={onChange} className="mt-0.5" />
     </li>
   )
 }

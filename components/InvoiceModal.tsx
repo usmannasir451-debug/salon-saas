@@ -150,7 +150,7 @@ function InvoicePrintArea({ data }: { data: InvoiceData }) {
         )}
         {tax > 0 && (
           <div className="flex justify-between text-gray-600">
-            <span>Tax ({data.taxPercentage}%)</span>
+            <span>{data.taxPercentage ? `Tax (${data.taxPercentage}%)` : 'Tax'}</span>
             <span>{formatMoney(tax, currency)}</span>
           </div>
         )}
@@ -303,7 +303,7 @@ export default function InvoiceModal({ open, onClose, data }: InvoiceModalProps)
       rows.push([`Discount${data.discountLabel ? ` (${data.discountLabel})` : ''}`, `-${formatMoney(data.discountAmount!, currency)}`])
     }
     if (tax > 0) {
-      rows.push([`Tax (${data.taxPercentage}%)`, formatMoney(tax, currency)])
+      rows.push([data.taxPercentage ? `Tax (${data.taxPercentage}%)` : 'Tax', formatMoney(tax, currency)])
     }
 
     doc.setFont('helvetica', 'normal')

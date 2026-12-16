@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import { mapRows, parseCsv, toCsv, headerKey } from '../lib/import/spec'
+import { readXlsx, excelDate } from '../lib/import/xlsx-read'
+import { xlsxBlob } from '../lib/xlsx'
 import crypto from 'node:crypto'
 import { accessState } from '../lib/billing/access'
 import { savingsPct, priceFor, monthlyEquivalent, quote, recommend, type Plan } from '../lib/billing/plans'
@@ -571,6 +575,67 @@ async function main() {
       assert.equal(A.buildAlertEmail('alerts', [], ctx), null)
     })
   }
+
+  {
+    const T = await import('../lib/checkout/tax')
+    await t('tax: services and products taxed at their own rates', () => {
+      const r = T.splitTax({ services: 100, products: 50, memberDiscount: 0, otherDeductions: 0, rates: { service: 15, product: 10 } })
+      assert.deepEqual([r.serviceTax, r.productTax, r.tax], [15, 5, 20])
+    })
+    await t('tax: 0% or switched off means no tax on that part', () => {
+      const r = T.splitTax({ services: 100, products: 50, memberDiscount: 0, otherDeductions: 0, rates: { service: 0, product: 10 } })
+      assert.deepEqual([r.serviceTax, r.productTax], [0, 5])
+      assert.deepEqual(T.effectiveRates({ service_tax_enabled: false, service_tax_rate: 15, product_tax_enabled: true, product_tax_rate: 10 }), { service: 0, product: 10 })
+      assert.deepEqual(T.effectiveRates({ tax_percentage: 8 }), { service: 8, product: 8 })
+    })
+    await t('tax: membership discount only lowers the service part; other discounts are shared', () => {
+      const r = T.splitTax({ services: 100, products: 100, memberDiscount: 20, otherDeductions: 18, rates: { service: 10, product: 10 } })
+      // services 80, products 100 → 18 shared 8 / 10 → bases 72 / 90
+      assert.deepEqual([r.serviceBase, r.productBase, r.serviceTax, r.productTax], [72, 90, 7.2, 9])
+    })
+    await t('tax: same rates give the same tax as one rate on the whole bill', () => {
+      const r = T.splitTax({ services: 123.45, products: 67.8, memberDiscount: 0, otherDeductions: 11.25, rates: { service: 16, product: 16 } })
+      assert.ok(Math.abs(r.tax - Math.round((123.45 + 67.8 - 11.25) * 16) / 100) <= 0.01)
+    })
+    await t('tax: deductions bigger than the bill never make negative tax', () => {
+      const r = T.splitTax({ services: 30, products: 0, memberDiscount: 0, otherDeductions: 99, rates: { service: 15, product: 10 } })
+      assert.equal(r.tax, 0)
+      assert.equal(T.taxLabel('product', 10), 'Product tax (10%)')
+    })
+  }
+
+  // ── bulk import: file reading and column mapping ──
+    await t('import: CSV template round-trips and maps labels to keys', async () => {
+    const csv = toCsv('services', [{ id: 'abc', name: 'Cut, wash', price: 25, duration: 45, online_booking: 'yes' }])
+    assert.ok(csv.startsWith('\uFEFF'))
+    const m = mapRows('services', parseCsv(csv))
+    assert.equal(m.records.length, 1)
+    assert.equal(m.records[0].name, 'Cut, wash'); assert.equal(m.records[0].duration, '45'); assert.equal(m.records[0].id, 'abc')
+    assert.deepEqual(m.unknown, [])
+  })
+    await t('import: header aliases, unknown columns, empty rows skipped with sheet row numbers', async () => {
+    assert.equal(headerKey('staff', 'Commission %'), 'commission_pct')
+    assert.equal(headerKey('clients', 'Mobile'), 'phone')
+    assert.equal(headerKey('services', 'Duration (minutes)'), 'duration')
+    const m = mapRows('clients', [['Name', 'Mobile', 'Favourite colour'], ['A', '1'], ['', ''], ['B', '2']])
+    assert.deepEqual(m.unknown, ['Favourite colour']); assert.equal(m.skipped, 1); assert.deepEqual(m.rowNumbers, [2, 4])
+    assert.ok(mapRows('clients', [['foo', 'bar'], ['1', '2']]).error)
+  })
+    await t('import: reads an Excel file saved with compression (dates, numbers, shared strings, booleans)', async () => {
+    const buf = fs.readFileSync('tests/fixtures/clients.xlsx')
+    const rows = await readXlsx(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength))
+    const m = mapRows('clients', rows)
+    assert.equal(m.records.length, 2); assert.equal(m.skipped, 1)
+    assert.equal(m.records[0].birthday, '1992-11-05'); assert.equal(m.records[0].notes, 'Likes "tea", & quiet')
+    assert.equal(m.records[1].phone, '3001234567'); assert.equal(m.records[1].birthday, '05/11/1990'); assert.equal(m.records[1].notes, 'yes')
+    assert.deepEqual(m.unknown, ['Something else'])
+    assert.equal(excelDate(45000), '2023-03-15')
+  })
+    await t('import: reads the app’s own uncompressed .xlsx exports', async () => {
+    const ab = await xlsxBlob([['Name', 'Price', 'Duration'], ['Blow-dry', 30, 40]]).arrayBuffer()
+    const m = mapRows('services', await readXlsx(ab))
+    assert.deepEqual(m.records, [{ name: 'Blow-dry', price: '30', duration: '40' }])
+  })
 
   console.log(`\n${passed} passed`)
 }

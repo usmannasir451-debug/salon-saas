@@ -34,8 +34,9 @@ export function useReceipt(transactionId: string | null) {
 /**
  * A receipt on screen with its actions: print (thermal size from Settings → Printing), A4 invoice, WhatsApp.
  * autoPrint prints once as soon as the receipt is loaded (used right after payment when the salon turns it on).
+ * reprint: opened from Orders later — preview and print are marked "Duplicate copy". Read-only: nothing is recorded.
  */
-export function ReceiptPanel({ transactionId, autoPrint = false, extraActions }: { transactionId: string | null; autoPrint?: boolean; extraActions?: React.ReactNode }) {
+export function ReceiptPanel({ transactionId, autoPrint = false, extraActions, reprint = false }: { transactionId: string | null; autoPrint?: boolean; extraActions?: React.ReactNode; reprint?: boolean }) {
   const { receipt, error } = useReceipt(transactionId)
   const [share, setShare] = useState(false)
   const [printed, setPrinted] = useState<string | null>(null)
@@ -54,11 +55,11 @@ export function ReceiptPanel({ transactionId, autoPrint = false, extraActions }:
   return (
     <div className="space-y-4">
       <div className="max-h-[52vh] overflow-y-auto rounded-md bg-white py-4 ring-1 ring-[#e4e4ea]">
-        <ReceiptView r={receipt} paper={settings.paper} showLogo={settings.show_logo} />
+        <ReceiptView r={receipt} paper={settings.paper} showLogo={settings.show_logo} duplicate={reprint} />
       </div>
       <div className="flex flex-wrap gap-2">
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={() => printReceipt(receipt.id!, { paper: settings.paper, copies: settings.copies })}><Printer className="size-4" /> Print</Button>
-        <Button variant="outline" size="sm" className="gap-1.5" onClick={() => openReceipt(receipt.id!, 'a4')}><FileText className="size-4" /> A4 invoice</Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={() => printReceipt(receipt.id!, { paper: settings.paper, copies: settings.copies, duplicate: reprint })}><Printer className="size-4" /> {reprint ? 'Print receipt' : 'Print'}</Button>
+        <Button variant="outline" size="sm" className="gap-1.5" onClick={() => openReceipt(receipt.id!, 'a4', reprint)}><FileText className="size-4" /> A4 invoice</Button>
         {receipt.kind !== 'refund' && <Button variant="outline" size="sm" className="gap-1.5" onClick={() => setShare(true)}><MessageCircle className="size-4" /> WhatsApp</Button>}
         {extraActions}
       </div>

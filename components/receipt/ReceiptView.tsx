@@ -22,8 +22,9 @@ const Row = ({ label, value, strong, small }: { label: string; value: string; st
  * The receipt, laid out for a 58 mm or 80 mm thermal roll (black on white, no greys that fade on thermal paper),
  * or as an A4 invoice. The same component is used on screen, for printing, for reprints and on the client's link.
  */
-export function ReceiptView({ r, paper = '80', showLogo = true }: { r: Receipt; paper?: Paper; showLogo?: boolean }) {
-  if (paper === 'a4') return <A4Invoice r={r} showLogo={showLogo} />
+/** duplicate: a reprint (from Orders) — marked so it can't be mistaken for a new sale. */
+export function ReceiptView({ r, paper = '80', showLogo = true, duplicate = false }: { r: Receipt; paper?: Paper; showLogo?: boolean; duplicate?: boolean }) {
+  if (paper === 'a4') return <A4Invoice r={r} showLogo={showLogo} duplicate={duplicate} />
   const w = paper === '58' ? 'w-[48mm] text-[10px]' : 'w-[72mm] text-[11.5px]'
   const hr = <div className="my-[2mm] border-t border-dashed border-black" />
   const footer = r.settings?.footer
@@ -39,6 +40,7 @@ export function ReceiptView({ r, paper = '80', showLogo = true }: { r: Receipt; 
         {r.salon.address && <p>{r.salon.address}</p>}
         {r.salon.phone && <p>{r.salon.phone}</p>}
       </div>
+      {duplicate && <p className="mt-[1.5mm] border border-black py-[0.5mm] text-center font-semibold tracking-wide">DUPLICATE COPY</p>}
       {hr}
       <Row label={r.kind === 'refund' ? 'Refund' : 'Receipt'} value={formatInvoiceNo(r.invoice_no)} strong />
       <Row label="Date" value={receiptDate(r)} />
@@ -70,7 +72,7 @@ export function ReceiptView({ r, paper = '80', showLogo = true }: { r: Receipt; 
   )
 }
 
-function A4Invoice({ r, showLogo }: { r: Receipt; showLogo: boolean }) {
+function A4Invoice({ r, showLogo, duplicate }: { r: Receipt; showLogo: boolean; duplicate: boolean }) {
   return (
     <div className="sf-receipt mx-auto w-[180mm] bg-white text-[10.5pt] leading-snug text-black" style={{ fontVariantNumeric: 'tabular-nums' }}>
       <div className="flex items-start justify-between gap-8">
@@ -87,6 +89,7 @@ function A4Invoice({ r, showLogo }: { r: Receipt; showLogo: boolean }) {
         </div>
         <div className="text-right">
           <p className="text-[18pt] font-semibold">{r.kind === 'refund' ? 'Refund' : 'Invoice'}</p>
+          {duplicate && <p className="font-semibold tracking-wide">Duplicate copy</p>}
           <p className="font-semibold">{formatInvoiceNo(r.invoice_no)}</p>
           <p>{receiptDate(r)}</p>
           {r.status === 'refunded' && <p className="mt-1 font-semibold">Refunded{r.refund ? ` (${formatInvoiceNo(r.refund.invoice_no)})` : ''}</p>}

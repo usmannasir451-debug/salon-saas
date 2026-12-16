@@ -26,6 +26,7 @@ import {
 } from 'recharts'
 import { CalendarDays, TrendingUp, Scissors, Users, Clock, Sparkles, Building2, CheckCircle2, ReceiptText, AlertTriangle, Package, TrendingDown, UserCheck, Star, Gift, CreditCard, Zap, Activity, X, ArrowUpRight, ArrowDownRight, MessageCircle, Crown, Minus, LayoutGrid } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { useDismissed, listKey } from '@/components/dashboard/useDismissed'
 import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { BrandLoader } from '@/components/brand/BrandLoader'
@@ -293,6 +294,7 @@ function EmptyState({ icon: Icon, message }: { icon: React.ElementType; message:
 export default function DashboardPage() {
   const phonePrefix = usePhonePrefix()
   const { role, ownerId, enabledModules, branchIds } = useUserContext()
+  const { isDismissed, dismiss } = useDismissed(ownerId)
   const { formatAmount, currency } = useCurrency()
   const router = useRouter()
   const modOn = useCallback(
@@ -1698,7 +1700,7 @@ export default function DashboardPage() {
       {role === 'owner' && ownerId && <SetupChecklist ownerId={ownerId} onDataChanged={() => window.location.reload()} />}
 
       {/* ── Alerts ── */}
-      {modOn('inventory') && lowStockItems.length > 0 && (
+      {modOn('inventory') && lowStockItems.length > 0 && !isDismissed(`low_stock:${listKey(lowStockItems.map(i => i.id))}`) && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 flex items-center gap-3 dark:bg-amber-900/20 dark:border-amber-700">
           <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
           <p className="text-sm text-amber-800 dark:text-amber-200 flex-1">
@@ -1711,10 +1713,15 @@ export default function DashboardPage() {
               <Package className="w-3 h-3" /> View
             </Button>
           </Link>
+          <button type="button" aria-label="Dismiss low stock notice" title="Hide until other products run low"
+            onClick={() => void dismiss(`low_stock:${listKey(lowStockItems.map(i => i.id))}`)}
+            className="rounded-md p-1 text-amber-600 hover:bg-amber-100 hover:text-amber-800 dark:text-amber-300 dark:hover:bg-amber-500/20">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 
-      {birthdayClients.length > 0 && (
+      {birthdayClients.length > 0 && !isDismissed(`birthdays:${format(new Date(), 'yyyy-MM')}`) && (
         <div className="bg-pink-50 border border-pink-200 rounded-xl p-3 flex items-start gap-3 dark:bg-pink-900/20 dark:border-pink-700">
           <Gift className="w-4 h-4 text-pink-500 flex-shrink-0 mt-0.5" />
           <div className="flex-1 min-w-0">
@@ -1744,6 +1751,11 @@ export default function DashboardPage() {
               <Users className="w-3 h-3" /> View All
             </Button>
           </Link>
+          <button type="button" aria-label="Dismiss birthdays notice" title="Hide until next month"
+            onClick={() => void dismiss(`birthdays:${format(new Date(), 'yyyy-MM')}`)}
+            className="rounded-md p-1 text-pink-500 hover:bg-pink-100 hover:text-pink-700 dark:text-pink-300 dark:hover:bg-pink-500/20">
+            <X className="w-4 h-4" />
+          </button>
         </div>
       )}
 

@@ -15,6 +15,8 @@ export type Receipt = {
   staff: string | null
   lines: { kind: 'service' | 'product' | 'deal' | 'wallet'; name: string; qty: number; unit: number | null; amount: number | null; options?: unknown[] | null }[]
   subtotal: number; discount: number; loyalty: number; tax: number; tax_pct: number; total: number; tip: number
+  /** split and rates as charged on the day (21 Dec update); null on older sales */
+  service_tax?: number | null; product_tax?: number | null; service_tax_rate?: number | null; product_tax_rate?: number | null
   gift_card_used: number; gift_card_code: string | null
   cards_sold: { code: string; amount: number; tax: number; status: string }[]
   payments: { method: string; type: string; label: string; amount: number }[]
@@ -68,7 +70,10 @@ export function receiptTotals(r: Receipt) {
     rows.push({ label: 'Subtotal', value: money(r, r.subtotal) })
     if (n(r.discount) > 0) rows.push({ label: 'Discount', value: `-${money(r, r.discount)}` })
     if (n(r.loyalty) > 0) rows.push({ label: 'Loyalty points', value: `-${money(r, r.loyalty)}` })
-    if (n(r.tax) > 0) rows.push({ label: `Tax${n(r.tax_pct) ? ` (${n(r.tax_pct)}%)` : ''}`, value: money(r, r.tax) })
+    if (r.service_tax != null || r.product_tax != null) {
+      if (n(r.service_tax) > 0) rows.push({ label: `Service tax${n(r.service_tax_rate) ? ` (${n(r.service_tax_rate)}%)` : ''}`, value: money(r, n(r.service_tax)) })
+      if (n(r.product_tax) > 0) rows.push({ label: `Product tax${n(r.product_tax_rate) ? ` (${n(r.product_tax_rate)}%)` : ''}`, value: money(r, n(r.product_tax)) })
+    } else if (n(r.tax) > 0) rows.push({ label: `Tax${n(r.tax_pct) ? ` (${n(r.tax_pct)}%)` : ''}`, value: money(r, r.tax) })
     rows.push({ label: 'Total', value: money(r, r.total), strong: true })
   }
   for (const c of r.cards_sold) rows.push({ label: `Gift card ${c.code}`, value: money(r, c.amount) })

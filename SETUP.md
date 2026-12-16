@@ -323,3 +323,8 @@ select cron.schedule(
 ```
 
 4. **Check:** Settings → Notifications → **Send me a sample report**: it should arrive within a minute. The "Recent emails" list on that page shows every email sent and any that failed (failed emails are retried automatically, up to 5 times).
+
+## 27. Bulk import, separate service/product tax, receipt reprint, dismissible notices (21 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261221_imports_tax_notices.sql`, copy everything, paste into the SQL Editor and Run (after the 20261220 file). Your current tax rate is copied to both the service tax and the product tax, so totals stay exactly the same until you change them. Old sales keep the tax they were charged.
+2. **Check:** Settings shows separate **Service tax** and **Product tax** switches; Services, Staff and Clients have an **Import / export** button; Orders has a **Print receipt** button.

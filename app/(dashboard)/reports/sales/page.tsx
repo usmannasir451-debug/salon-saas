@@ -40,6 +40,8 @@ export default function SalesReportPage() {
   const branchList = useAllowedBranches()
   const branchName = (id: string | null) => branchList.find((b) => b.id === id)?.name ?? '—'
   const [error, setError] = useState<string | null>(null)
+  // tax split by services / products (21 Dec update); null before it
+  const [taxSplit, setTaxSplit] = useState<{ services: number; products: number; unsplit: number } | null>(null)
 
   const load = useCallback(async () => {
     if (!ownerId) return
@@ -53,10 +55,12 @@ export default function SalesReportPage() {
       .eq('user_id', ownerId).gte('created_at', from.toISOString()).lt('created_at', to.toISOString())
       .order('created_at', { ascending: false }).limit(500)
     if (range.branch) q = q.eq('branch_id', range.branch)
-    const [{ data: d, error: e }, t] = await Promise.all([
+    const [{ data: d, error: e }, t, tx] = await Promise.all([
       supabase.rpc('sales_report', { p_from: range.from, p_to: range.to, p_branch: range.branch }),
       q,
+      supabase.rpc('tax_report', { p_from: range.from, p_to: range.to, p_branch: range.branch }),
     ])
+    setTaxSplit(tx.error || !tx.data ? null : (tx.data as { services: number; products: number; unsplit: number }))
     if (e) setError(/sales_report/.test(e.message) ? 'Run the 20261129e database update in Supabase to enable this report.' : e.message)
     else { setError(null); setData(d as Sales) }
     const local = (s: string) => new Date(s).toLocaleDateString('en-CA')
@@ -79,7 +83,7 @@ export default function SalesReportPage() {
 
   function csv() {
     if (!data) return
-    const out: (string | number)[][] = [['Sales', `${range.from} to ${range.to}`], [], ['Services', data.services], ['Products', data.products], ['Memberships & packages', data.memberships], ['Total (excl. tax)', data.total], ['Discounts', data.discounts], ['Tax', data.tax], ['Refunded', data.refunded_amount], ['Tips (not revenue)', data.tips ?? 0], ['Gift cards sold (not revenue)', data.gift_cards_sold ?? 0], ['Wallet top-ups (not revenue)', data.wallet_topped_up ?? 0], ['Paid from wallets', data.wallet_used ?? 0], [], ['Service', 'Times sold', 'Amount']]
+    const out: (string | number)[][] = [['Sales', `${range.from} to ${range.to}`], [], ['Services', data.services], ['Products', data.products], ['Memberships & packages', data.memberships], ['Total (excl. tax)', data.total], ['Discounts', data.discounts], ['Tax', data.tax], ...(taxSplit ? [['Tax on services', Number(taxSplit.services)], ['Tax on products', Number(taxSplit.products)]] : []), ['Refunded', data.refunded_amount], ['Tips (not revenue)', data.tips ?? 0], ['Gift cards sold (not revenue)', data.gift_cards_sold ?? 0], ['Wallet top-ups (not revenue)', data.wallet_topped_up ?? 0], ['Paid from wallets', data.wallet_used ?? 0], [], ['Service', 'Times sold', 'Amount']]
     data.by_service.forEach((r) => out.push([r.name, r.qty, r.amount]))
     out.push([], ['Product', 'Units sold', 'Amount', 'Cost', 'Profit'])
     data.by_product.forEach((r) => out.push([r.name, r.qty, r.amount, r.cost, Number(r.amount) - Number(r.cost)]))
@@ -129,6 +133,8 @@ export default function SalesReportPage() {
             {[
               { l: 'Discounts & points redeemed', v: `−${formatAmount(Number(data.discounts))}` },
               { l: 'Tax collected', v: formatAmount(Number(data.tax)) },
+              ...(taxSplit && Number(taxSplit.services) > 0 ? [{ l: '· on services', v: formatAmount(Number(taxSplit.services)) }] : []),
+              ...(taxSplit && Number(taxSplit.products) > 0 ? [{ l: '· on products', v: formatAmount(Number(taxSplit.products)) }] : []),
               { l: `Refunded (${data.refunds})`, v: formatAmount(Number(data.refunded_amount)) },
               ...(Number(data.tips) > 0 ? [{ l: 'Tips (paid to staff)', v: formatAmount(Number(data.tips)) }] : []),
               ...(Number(data.gift_cards_sold) > 0 ? [{ l: 'Gift cards sold (not sales yet)', v: formatAmount(Number(data.gift_cards_sold)) }] : []),

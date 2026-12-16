@@ -20,6 +20,8 @@ export type SalePayload = {
   loyalty_redeemed: number
   loyalty_earned: number
   tax_amount: number
+  /** the tax split and the rates it was worked out at (checked by the database, 21 Dec update) */
+  tax_split?: { service_tax: number; product_tax: number; service_rate: number; product_rate: number } | null
   total: number
   tip_amount: number
   services: { service_id: string; price: number | null; options: unknown[] | null }[]
@@ -91,6 +93,8 @@ const MESSAGES: Record<string, string> = {
   INVALID_KIND: 'Unknown cash movement',
   PRODUCT_NOT_FOUND: 'One of the products no longer exists. Refresh the page and try again.',
   INVALID_DISCOUNT: 'That discount is more than the bill. Lower it and try again.',
+  TAX_SETTINGS_CHANGED: 'Tax rates were changed in Settings. Refresh the page and try again.',
+  INVALID_TAX: 'The tax on this sale doesn’t add up. Refresh the page and try again.',
 }
 
 export const SPLIT_NEEDS_UPDATE = 'Split payments need the 12 Dec database update (20261212_split_payments_hold.sql). Take one payment method for now.'
@@ -111,7 +115,9 @@ const missingFunction = (e: { code?: string; message: string }) =>
  * updated yet it falls back to the older step-by-step save so the till keeps working.
  */
 export async function completeSale(sb: SupabaseClient, ownerId: string, p: SalePayload): Promise<SaleResult> {
-  const { data, error } = await sb.rpc('complete_sale', { p })
+  // complete_sale_v2 also stores the service / product tax split; before the 21 Dec update use complete_sale
+  let { data, error } = await sb.rpc('complete_sale_v2', { p })
+  if (error && missingFunction(error) && /complete_sale_v2/.test(error.message)) ({ data, error } = await sb.rpc('complete_sale', { p }))
   if (!error) return data as SaleResult
   const split = p.payments.filter((x) => x.amount > 0).length > 1
   // a database without the 12 Dec update accepts one payment method only

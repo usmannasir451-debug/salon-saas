@@ -34,6 +34,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Separator } from '@/components/ui/separator'
 import { countServiceStaff } from '@/lib/staff-count'
 import { BrandLoader } from '@/components/brand/BrandLoader'
+import { Switch } from '@/components/ui/switch'
 
 type MethodType = 'cash' | 'card' | 'bank_transfer' | 'other'
 type PaymentMethodConfig = { value: string; label: string; enabled: boolean; type?: MethodType }
@@ -133,6 +134,8 @@ export default function SettingsPage() {
 
   // Gift card tax: null = database not updated yet (setting hidden)
   const [giftTaxAtSale, setGiftTaxAtSale] = useState<boolean | null>(null)
+  // Separate service / product tax (21 Dec update); null = not available yet → single rate below
+  const [taxes, setTaxes] = useState<{ serviceOn: boolean; serviceRate: string; productOn: boolean; productRate: string } | null>(null)
   // Manual discount limits per role (%): null = not loaded
   const [discLimits, setDiscLimits] = useState<{ manager: string; cashier: string } | null>(null)
 
@@ -140,6 +143,11 @@ export default function SettingsPage() {
     const supabase = createClient()
     supabase.from('profiles').select('gift_card_tax_at_sale').eq('id', ownerId).single()
       .then(({ data, error }) => setGiftTaxAtSale(error ? null : !!(data as { gift_card_tax_at_sale?: boolean } | null)?.gift_card_tax_at_sale))
+    supabase.from('profiles').select('service_tax_enabled, service_tax_rate, product_tax_enabled, product_tax_rate').eq('id', ownerId).single()
+      .then(({ data, error }) => {
+        const d = data as { service_tax_enabled: boolean | null; service_tax_rate: number | null; product_tax_enabled: boolean | null; product_tax_rate: number | null } | null
+        setTaxes(error || !d ? null : { serviceOn: !!d.service_tax_enabled, serviceRate: String(Number(d.service_tax_rate ?? 0)), productOn: !!d.product_tax_enabled, productRate: String(Number(d.product_tax_rate ?? 0)) })
+      })
     supabase.from('profiles').select('max_discount_manager, max_discount_cashier').eq('id', ownerId).single()
       .then(({ data, error }) => {
         const d = data as { max_discount_manager?: number | null; max_discount_cashier?: number | null } | null
@@ -223,7 +231,7 @@ export default function SettingsPage() {
         salon_timezone: form.salon_timezone || null,
         salon_currency: form.salon_currency || null,
         salon_logo_url: form.salon_logo_url || null,
-        tax_percentage: parseFloat(form.tax_percentage) || 0,
+        ...(taxes ? {} : { tax_percentage: parseFloat(form.tax_percentage) || 0 }),
         loyalty_enabled: form.loyalty_enabled,
         loyalty_earn_pct: parseFloat(form.loyalty_earn_pct) || 10,
         loyalty_expiry_days: form.loyalty_expiry_days ? parseInt(form.loyalty_expiry_days) : null,
@@ -231,6 +239,14 @@ export default function SettingsPage() {
       })
       .eq('id', ownerId)
 
+    if (!error && taxes) {
+      const rate = (v: string) => Math.min(100, Math.max(0, Math.round((Number(v) || 0) * 1000) / 1000))
+      const { error: tErr } = await supabase.from('profiles').update({
+        service_tax_enabled: taxes.serviceOn, service_tax_rate: rate(taxes.serviceRate),
+        product_tax_enabled: taxes.productOn, product_tax_rate: rate(taxes.productRate),
+      }).eq('id', ownerId)
+      if (tErr) toast.error(`Tax settings weren’t saved: ${tErr.message}`)
+    }
     if (!error && discLimits) {
       const clamp = (v: string) => Math.min(100, Math.max(0, Math.round(Number(v) || 0)))
       const { error: dErr } = await supabase.from('profiles').update({ max_discount_manager: clamp(discLimits.manager), max_discount_cashier: clamp(discLimits.cashier) }).eq('id', ownerId)
@@ -249,7 +265,7 @@ export default function SettingsPage() {
         actor_role: role,
         action: 'update_settings',
         entity_type: 'settings',
-        details: { salon_name: form.salon_name.trim(), tax_percentage: form.tax_percentage, ...(discLimits ? { max_discount_manager: discLimits.manager, max_discount_cashier: discLimits.cashier } : {}) },
+        details: { salon_name: form.salon_name.trim(), ...(taxes ? { service_tax: taxes.serviceOn ? taxes.serviceRate : 'off', product_tax: taxes.productOn ? taxes.productRate : 'off' } : { tax_percentage: form.tax_percentage }), ...(discLimits ? { max_discount_manager: discLimits.manager, max_discount_cashier: discLimits.cashier } : {}) },
       }).then(() => {})
       router.refresh()
     }
@@ -547,6 +563,38 @@ export default function SettingsPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="pt-5 space-y-4">
+            {taxes ? (
+              <>
+                <p className="text-xs text-gray-500">Services and products can have different tax. Each sale keeps the rates it was charged at, so changing these never alters past sales or receipts.</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  {([['service', 'Service tax', 'Haircuts, treatments, deals'], ['product', 'Product tax', 'Retail products sold at checkout']] as const).map(([k, label, hint]) => {
+                    const on = k === 'service' ? taxes.serviceOn : taxes.productOn
+                    const rate = k === 'service' ? taxes.serviceRate : taxes.productRate
+                    return (
+                      <div key={k} className="rounded-xl border border-gray-100 p-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <span>
+                            <span className="block text-sm font-medium text-gray-900">{label}</span>
+                            <span className="block text-xs text-gray-500">{hint}</span>
+                          </span>
+                          <Switch checked={on} aria-label={`Charge ${label.toLowerCase()}`}
+                            onCheckedChange={(v) => setTaxes((t) => t && (k === 'service' ? { ...t, serviceOn: v } : { ...t, productOn: v }))} />
+                        </div>
+                        {on && (
+                          <div className="relative mt-3">
+                            <Label htmlFor={`${k}_tax_rate`} className="sr-only">{label} rate</Label>
+                            <Input id={`${k}_tax_rate`} type="number" min="0" max="100" step="0.5" value={rate} className="h-10 pr-8"
+                              onChange={(e) => setTaxes((t) => t && (k === 'service' ? { ...t, serviceRate: e.target.value } : { ...t, productRate: e.target.value }))} />
+                            <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">%</span>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
+              </>
+            ) : (
+            <>
             <p className="text-xs text-gray-500">Set the tax percentage applied to invoices. Set to 0 to disable tax.</p>
             <div className="max-w-xs">
               <Label htmlFor="tax_percentage">Tax Rate (%)</Label>
@@ -565,6 +613,8 @@ export default function SettingsPage() {
                 <span className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 text-sm">%</span>
               </div>
             </div>
+            </>
+            )}
             {giftTaxAtSale !== null && (
               <fieldset className="space-y-2 rounded-xl border border-gray-100 p-3">
                 <legend className="px-1 text-sm font-medium text-gray-800">Tax on gift cards</legend>
@@ -625,19 +675,7 @@ export default function SettingsPage() {
                 <p className="text-sm font-medium text-gray-900">Enable Loyalty Points</p>
                 <p className="text-xs text-gray-500 mt-0.5">Clients earn points as a percentage of each bill</p>
               </div>
-              <button
-                type="button"
-                onClick={() => set('loyalty_enabled', !form.loyalty_enabled)}
-                className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none ${
-                  form.loyalty_enabled ? 'bg-primary' : 'bg-gray-200'
-                }`}
-              >
-                <span
-                  className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
-                    form.loyalty_enabled ? 'translate-x-6' : 'translate-x-1'
-                  }`}
-                />
-              </button>
+              <Switch checked={form.loyalty_enabled} aria-label="Enable loyalty points" onCheckedChange={(v) => set('loyalty_enabled', v)} />
             </div>
 
             {form.loyalty_enabled && (

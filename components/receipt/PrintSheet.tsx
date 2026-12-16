@@ -9,7 +9,7 @@ import type { Paper, Receipt } from '@/lib/receipt'
  * auto: opens the print dialog straight away (or prints silently if Chrome runs with --kiosk-printing),
  * then tells the page that opened it that printing is done.
  */
-export function PrintSheet({ receipt, paper, copies, auto, showLogo }: { receipt: Receipt; paper: Paper; copies: number; auto: boolean; showLogo: boolean }) {
+export function PrintSheet({ receipt, paper, copies, auto, showLogo, duplicate = false }: { receipt: Receipt; paper: Paper; copies: number; auto: boolean; showLogo: boolean; duplicate?: boolean }) {
   useEffect(() => {
     if (!auto) return
     const done = () => { try { window.parent?.postMessage({ type: 'sf-printed' }, window.location.origin) } catch { /* standalone tab */ } }
@@ -26,7 +26,7 @@ export function PrintSheet({ receipt, paper, copies, auto, showLogo }: { receipt
       <style>{`@page { size: ${size}; margin: ${margin}; } html, body { background: #fff !important; } @media screen { body { padding: 16px 0; } }
         .sf-copy + .sf-copy { break-before: page; } .sf-receipt { break-inside: auto; }`}</style>
       {Array.from({ length: copies }, (_, i) => (
-        <div key={i} className="sf-copy"><ReceiptView r={receipt} paper={paper} showLogo={showLogo} /></div>
+        <div key={i} className="sf-copy"><ReceiptView r={receipt} paper={paper} showLogo={showLogo} duplicate={duplicate} /></div>
       ))}
       {!auto && (
         <div className="mt-6 flex justify-center gap-2 print:hidden">

@@ -14,11 +14,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Scissors, Plus, Pencil, Trash2, Loader2, Clock, Banknote, Tag, Gift, ListChecks, Layers, FolderTree, Hourglass } from 'lucide-react'
+import { FileSpreadsheet, Scissors, Plus, Pencil, Trash2, Loader2, Clock, Banknote, Tag, Gift, ListChecks, Layers, FolderTree, Hourglass } from 'lucide-react'
 import { LevelPricingPanel } from '@/components/services/LevelPricingPanel'
 import { ServiceOptionsDialog } from '@/components/services/ServiceOptionsDialog'
 import { CategoriesDialog, type Category } from '@/components/services/CategoriesDialog'
 import { BrandLoader } from '@/components/brand/BrandLoader'
+import { BulkImportDialog } from '@/components/import/BulkImportDialog'
 
 const emptyServiceForm = { name: '', duration: '', price: '', category_id: '', description: '', processing: '', finishing: '', buffer_before: '', buffer_after: '' }
 type ServiceRow = Service & { category_id?: string | null; description?: string | null; processing_minutes?: number; finishing_minutes?: number; buffer_before?: number; buffer_after?: number }
@@ -27,6 +28,7 @@ const emptyDealForm = { name: '', description: '', price: '', validity_days: '',
 
 export default function ServicesPage() {
   const { role, ownerId, isOwner } = useUserContext()
+  const [importOpen, setImportOpen] = useState(false)
   const router = useRouter()
   const { formatAmount, currency } = useCurrency()
 
@@ -264,6 +266,9 @@ export default function ServicesPage() {
                 <FolderTree className="w-4 h-4" /> <span className="hidden sm:inline">Categories</span>
               </Button>
             )}
+            <Button variant="outline" onClick={() => setImportOpen(true)} className="gap-2" aria-label="Import or export">
+              <FileSpreadsheet className="w-4 h-4" /> <span className="hidden sm:inline">Import / export</span>
+            </Button>
             <Button onClick={openCreateService} className="bg-primary hover:bg-primary/90 gap-2">
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">Add Service</span>
@@ -594,6 +599,7 @@ export default function ServicesPage() {
           </form>
         </DialogContent>
       </Dialog>
+      {ownerId && <BulkImportDialog kind="services" ownerId={ownerId} open={importOpen} onOpenChange={setImportOpen} onImported={() => void loadAll()} />}
     </div>
   )
 }
