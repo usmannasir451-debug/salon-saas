@@ -100,7 +100,11 @@ export function PermissionGuard({ children }: { children: React.ReactNode }) {
         .filter(([key]) => permSet.has(key) && !OWNER_ONLY_PERM_KEYS.has(key))
         .map(([, href]) => href)
       if (allowed.includes('/reports/pnl')) allowed.push('/reports/sales', '/reports/insights', '/reports/tips')
-    if (allowed.includes('/walkin')) allowed.push('/gift-cards', '/orders', '/shifts')
+      if (allowed.includes('/walkin')) allowed.push('/shifts')
+      // orders and gift cards are their own permissions; older lists without them keep what checkout gave
+      const detailed = permSet.has('v2') || permSet.has('orders') || permSet.has('gift_cards')
+      if (permSet.has('orders') || (!detailed && allowed.includes('/walkin'))) allowed.push('/orders')
+      if (permSet.has('gift_cards') || (!detailed && allowed.includes('/walkin'))) allowed.push('/gift-cards')
     } else {
       allowed = (ROLE_NAV[role] ?? []).filter(
         (p) => !OWNER_ONLY_PATHS.some((op) => p === op || p.startsWith(op + '/'))

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
+import { can } from '@/lib/permissions'
 import { useCurrency } from '@/hooks/useCurrency'
 import type { StaffMember, SalaryType } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -42,7 +43,8 @@ const emptyForm = {
 }
 
 export default function StaffPage() {
-  const { role, ownerId, isOwner } = useUserContext()
+  const { role, ownerId, isOwner, permissions } = useUserContext()
+  const canManageStaff = can({ isOwner, role, permissions }, 'staff_manage')
   const [importOpen, setImportOpen] = useState(false)
   const { currency, formatAmount } = useCurrency()
   const router = useRouter()
@@ -245,8 +247,10 @@ export default function StaffPage() {
             return (
               <div className="flex items-center gap-1.5 mt-1">
                 <span className={`text-xs font-medium px-2 py-0.5 rounded-full border ${isAtLimit ? 'bg-red-50 text-red-600 border-red-200' : isNearLimit ? 'bg-yellow-50 text-yellow-700 border-yellow-200' : 'bg-gray-50 text-gray-600 border-gray-200'}`}>
-                  {activeCount}/{staffLimit} service staff
+                  {activeCount} of {staffLimit} who take appointments
                 </span>
+                {(() => { const fd = staff.filter(s => s.is_active && s.provides_services === false).length
+                  return fd > 0 ? <span className="text-xs text-gray-500" title="Front desk and admin staff (Takes appointments: off) don’t count towards your plan">+ {fd} front desk / admin (not counted)</span> : null })()}
                 {isNearLimit && !isAtLimit && <span className="text-xs text-yellow-600">Approaching limit</span>}
                 {isAtLimit && <span className="text-xs text-red-600">Limit reached</span>}
               </div>
@@ -262,14 +266,18 @@ export default function StaffPage() {
               {showInactive ? 'Hide Inactive' : `Show Inactive (${inactiveCount})`}
             </button>
           )}
-          <Button variant="outline" onClick={() => setImportOpen(true)} className="gap-2" aria-label="Import or export">
+          {canManageStaff && (
+<Button variant="outline" onClick={() => setImportOpen(true)} className="gap-2" aria-label="Import or export">
               <FileSpreadsheet className="w-4 h-4" /> <span className="hidden sm:inline">Import / export</span>
             </Button>
-            <Button onClick={openCreate} className="bg-primary hover:bg-primary/90 gap-2">
+)}
+            {canManageStaff && (
+<Button onClick={openCreate} className="bg-primary hover:bg-primary/90 gap-2">
             <Plus className="w-4 h-4" />
             <span className="hidden sm:inline">Add Staff</span>
             <span className="sm:hidden">Add</span>
           </Button>
+)}
         </div>
       </div>
 
@@ -284,9 +292,11 @@ export default function StaffPage() {
           </div>
           <h3 className="text-lg font-semibold text-gray-900 mb-1">No staff yet</h3>
           <p className="text-gray-400 text-sm mb-6">Add your first team member to get started</p>
-          <Button onClick={openCreate} className="bg-primary hover:bg-primary/90 gap-2">
+          {canManageStaff && (
+<Button onClick={openCreate} className="bg-primary hover:bg-primary/90 gap-2">
             <Plus className="w-4 h-4" /> Add First Team Member
           </Button>
+)}
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
@@ -302,14 +312,18 @@ export default function StaffPage() {
                       {getInitials(member.name)}
                     </div>
                     <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      <button onClick={() => openEdit(member)} aria-label={`Edit ${member.name}`}
+                      {canManageStaff && (
+<button onClick={() => openEdit(member)} aria-label={`Edit ${member.name}`}
                         className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-primary transition-colors">
                         <Pencil className="w-3.5 h-3.5" />
                       </button>
-                      <button onClick={() => handleDelete(member.id)} disabled={deleting === member.id} aria-label={`Delete ${member.name}`}
+)}
+                      {canManageStaff && (
+<button onClick={() => handleDelete(member.id)} disabled={deleting === member.id} aria-label={`Delete ${member.name}`}
                         className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
                         {deleting === member.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                       </button>
+)}
                     </div>
                   </div>
                   <CardTitle className="text-sm mt-3 text-gray-900">{member.name}</CardTitle>
@@ -344,7 +358,7 @@ export default function StaffPage() {
                     </div>
                   )}
                   {/* Active/Inactive toggle */}
-                  <button onClick={() => toggleActive(member)}
+                  <button onClick={() => { if (canManageStaff) void toggleActive(member) }} disabled={!canManageStaff}
                     className={`flex items-center gap-1.5 text-xs rounded-full px-2.5 py-1 border transition-colors ${
                       member.is_active
                         ? 'bg-primary/10 text-primary border-primary/20 hover:bg-red-50 hover:text-red-600 hover:border-red-200'

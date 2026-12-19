@@ -1,6 +1,8 @@
 'use client'
 
 import { useEffect, useState, useCallback, useRef } from 'react'
+import { useRouter } from 'next/navigation'
+import { can } from '@/lib/permissions'
 import { format, addDays, addMonths, addQuarters, addYears } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
@@ -123,7 +125,9 @@ const emptyPkgForm = (): PkgFormData => ({
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function MembershipsPage() {
-  const { ownerId } = useUserContext()
+  const { ownerId, isOwner, role, permissions } = useUserContext()
+  const router = useRouter()
+  const canManageM = can({ isOwner, role, permissions }, 'memberships_manage')
   const { formatAmount } = useCurrency()
 
   const [activeTab, setActiveTab] = useState<Tab>('plans')
@@ -171,7 +175,7 @@ export default function MembershipsPage() {
   const [assignPkgForm, setAssignPkgForm] = useState<AssignPackageForm>({
     client_phone: '', client_name: '', package_id: '', payment_amount: '',
   })
-  const [assigningPkg, setAssigningPkg] = useState(false)
+  const [assigningPkg] = useState(false)
 
   // Status update
   const [updatingMembershipId, setUpdatingMembershipId] = useState<string | null>(null)
@@ -450,13 +454,25 @@ export default function MembershipsPage() {
 
   // ── Assign membership to client ───────────────────────────────────────────
 
+  // Packages and (non-prepaid) memberships are sold through checkout, so tax, payment, receipt and the till are recorded
+  function sellAtCheckout(kind: 'package' | 'membership', id: string, phone: string, name: string) {
+    const q = new URLSearchParams({ sell: `${kind}:${id}` })
+    if (phone.trim()) q.set('phone', phone.trim())
+    if (name.trim()) q.set('name', name.trim())
+    router.push(`/walkin?${q.toString()}`)
+  }
+
   async function assignMembership(e: React.FormEvent) {
     e.preventDefault()
     if (!assignMemberForm.plan_id) { toast.error('Select a plan'); return }
+    const plan = plans.find(p => p.id === assignMemberForm.plan_id)
+    if (!plan) { toast.error('Plan not found'); return }
+    if (plan.type !== 'balance_based') {
+      sellAtCheckout('membership', plan.id, assignMemberForm.client_phone, assignMemberForm.client_name)
+      return
+    }
     setAssigningMember(true)
     const supabase = createClient()
-    const plan = plans.find(p => p.id === assignMemberForm.plan_id)
-    if (!plan) { toast.error('Plan not found'); setAssigningMember(false); return }
 
     const nextBillingDate = plan.billing_period === 'monthly'
       ? format(addMonths(new Date(), 1), 'yyyy-MM-dd')
@@ -464,13 +480,8 @@ export default function MembershipsPage() {
       ? format(addQuarters(new Date(), 1), 'yyyy-MM-dd')
       : format(addYears(new Date(), 1), 'yyyy-MM-dd')
 
-    // Build initial services_remaining for service-based plans
+    // only prepaid-credit plans are started here (others go through checkout)
     const servicesRemaining: Record<string, number> = {}
-    if (plan.type === 'service_based') {
-      plan.services_included.forEach(s => {
-        servicesRemaining[s.service_id] = s.quantity_per_period
-      })
-    }
 
     try {
       const { data: membership, error } = await supabase.from('client_memberships').insert({
@@ -481,7 +492,7 @@ export default function MembershipsPage() {
         status: 'active',
         start_date: format(new Date(), 'yyyy-MM-dd'),
         next_billing_date: nextBillingDate,
-        balance: plan.type === 'balance_based' ? parseFloat(assignMemberForm.payment_amount) || plan.price : 0,
+        balance: parseFloat(assignMemberForm.payment_amount) || plan.price,
         services_remaining: servicesRemaining,
       }).select().single()
 
@@ -514,52 +525,7 @@ export default function MembershipsPage() {
   async function assignPackage(e: React.FormEvent) {
     e.preventDefault()
     if (!assignPkgForm.package_id) { toast.error('Select a package'); return }
-    setAssigningPkg(true)
-    const supabase = createClient()
-    const pkg = packages.find(p => p.id === assignPkgForm.package_id)
-    if (!pkg) { toast.error('Package not found'); setAssigningPkg(false); return }
-
-    const expiryDate = format(addDays(new Date(), pkg.validity_days), 'yyyy-MM-dd')
-
-    const servicesRemaining: Record<string, number> = {}
-    pkg.services_included.forEach(s => {
-      servicesRemaining[s.service_id] = s.quantity
-    })
-
-    try {
-      const amountPaid = parseFloat(assignPkgForm.payment_amount) || pkg.price
-      const { data: sold, error } = await supabase.from('client_packages').insert({
-        owner_id: ownerId,
-        client_phone: assignPkgForm.client_phone.trim(),
-        client_name: assignPkgForm.client_name.trim() || null,
-        package_id: assignPkgForm.package_id,
-        purchase_date: format(new Date(), 'yyyy-MM-dd'),
-        expiry_date: expiryDate,
-        services_remaining: servicesRemaining,
-        status: 'active',
-        amount_paid: amountPaid,
-      }).select('id').single()
-
-      if (error) throw error
-      // Count the sale as revenue (same place membership payments are recorded)
-      if (sold && amountPaid > 0) {
-        await supabase.from('membership_transactions').insert({
-          owner_id: ownerId,
-          client_package_id: sold.id,
-          type: 'payment',
-          amount: amountPaid,
-          description: `Package sold: ${pkg.name}`,
-        })
-      }
-      toast.success('Package assigned successfully')
-      setAssignPkgOpen(false)
-      setAssignPkgForm({ client_phone: '', client_name: '', package_id: '', payment_amount: '' })
-      loadData()
-    } catch {
-      toast.error('Failed to assign package')
-    } finally {
-      setAssigningPkg(false)
-    }
+    sellAtCheckout('package', assignPkgForm.package_id, assignPkgForm.client_phone, assignPkgForm.client_name)
   }
 
   // ── Renew membership (payment + refill allowance + next date) ─────────────
@@ -829,9 +795,11 @@ export default function MembershipsPage() {
                 className="pl-9"
               />
             </div>
-            <Button onClick={openCreatePlan} className="bg-primary hover:bg-primary/90 shrink-0">
+            {canManageM && (
+<Button onClick={openCreatePlan} className="bg-primary hover:bg-primary/90 shrink-0">
               <Plus className="w-4 h-4 mr-1.5" /> New Plan
             </Button>
+)}
           </div>
 
           {filteredPlans.length === 0 ? (
@@ -839,9 +807,11 @@ export default function MembershipsPage() {
               <CardContent className="py-16 text-center">
                 <Crown className="w-12 h-12 text-gray-200 mx-auto mb-3" />
                 <p className="text-gray-400 text-sm">No membership plans yet. Create your first plan to get started.</p>
-                <Button onClick={openCreatePlan} className="mt-4 bg-primary hover:bg-primary/90">
+                {canManageM && (
+<Button onClick={openCreatePlan} className="mt-4 bg-primary hover:bg-primary/90">
                   <Plus className="w-4 h-4 mr-1.5" /> Create Plan
                 </Button>
+)}
               </CardContent>
             </Card>
           ) : (
@@ -890,7 +860,8 @@ export default function MembershipsPage() {
                           {planMemberCount(plan.id)} active member{planMemberCount(plan.id) !== 1 ? 's' : ''}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 flex-shrink-0">
+                      {canManageM && (
+<div className="flex items-center gap-1 flex-shrink-0">
                         <button
                           onClick={() => togglePlan(plan)}
                           disabled={togglingPlanId === plan.id}
@@ -923,6 +894,7 @@ export default function MembershipsPage() {
                           )}
                         </button>
                       </div>
+)}
                     </div>
                   </CardContent>
                 </Card>
@@ -945,9 +917,11 @@ export default function MembershipsPage() {
                 className="pl-9"
               />
             </div>
-            <Button onClick={openCreatePkg} className="bg-primary hover:bg-primary/90 shrink-0">
+            {canManageM && (
+<Button onClick={openCreatePkg} className="bg-primary hover:bg-primary/90 shrink-0">
               <Plus className="w-4 h-4 mr-1.5" /> New Package
             </Button>
+)}
           </div>
 
           {filteredPkgs.length === 0 ? (
@@ -955,9 +929,11 @@ export default function MembershipsPage() {
               <CardContent className="py-16 text-center">
                 <Package className="w-12 h-12 text-gray-200 mx-auto mb-3" />
                 <p className="text-gray-400 text-sm">No packages yet. Create service bundles for your clients.</p>
-                <Button onClick={openCreatePkg} className="mt-4 bg-primary hover:bg-primary/90">
+                {canManageM && (
+<Button onClick={openCreatePkg} className="mt-4 bg-primary hover:bg-primary/90">
                   <Plus className="w-4 h-4 mr-1.5" /> Create Package
                 </Button>
+)}
               </CardContent>
             </Card>
           ) : (
@@ -996,7 +972,8 @@ export default function MembershipsPage() {
                           {pkgSalesCount(pkg.id)} sold
                         </div>
                       </div>
-                      <div className="flex items-center gap-1 flex-shrink-0">
+                      {canManageM && (
+<div className="flex items-center gap-1 flex-shrink-0">
                         <button
                           onClick={() => togglePkg(pkg)}
                           disabled={togglingPkgId === pkg.id}
@@ -1025,6 +1002,7 @@ export default function MembershipsPage() {
                           )}
                         </button>
                       </div>
+)}
                     </div>
                   </CardContent>
                 </Card>
@@ -1151,6 +1129,7 @@ export default function MembershipsPage() {
                             <Loader2 className="w-4 h-4 animate-spin text-gray-400" />
                           ) : (
                             <Select
+                              disabled={!canManageM}
                               value={m.status}
                               onValueChange={v => updateMembershipStatus(m.id, v as ClientMembership['status'])}
                             >
@@ -1231,6 +1210,7 @@ export default function MembershipsPage() {
                           ) : (
                             <Select
                               value={p.status}
+                              disabled={!canManageM}
                               onValueChange={v => updatePackageStatus(p.id, v as ClientPackage['status'])}
                             >
                               <SelectTrigger className="h-7 w-28 text-xs">
@@ -1547,8 +1527,9 @@ export default function MembershipsPage() {
                 </SelectContent>
               </Select>
             </div>
+            {plans.find(p => p.id === assignMemberForm.plan_id)?.type === 'balance_based' ? (
             <div className="space-y-1.5">
-              <Label>Payment Amount</Label>
+              <Label>Amount received (added to their prepaid balance)</Label>
               <Input
                 type="number"
                 min="0"
@@ -1558,9 +1539,12 @@ export default function MembershipsPage() {
                 placeholder="0.00"
               />
             </div>
+            ) : (
+              <p className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">You’ll take payment at checkout — tax, receipt and the till are recorded there, and the membership starts once paid.</p>
+            )}
             <Button type="submit" className="w-full bg-primary hover:bg-primary/90" disabled={assigningMember}>
               {assigningMember ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
-              {assigningMember ? 'Assigning...' : 'Assign Membership'}
+              {assigningMember ? 'Assigning...' : plans.find(p => p.id === assignMemberForm.plan_id)?.type === 'balance_based' ? 'Record payment & start' : 'Continue to checkout'}
             </Button>
           </form>
         </DialogContent>
@@ -1635,20 +1619,10 @@ export default function MembershipsPage() {
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-1.5">
-              <Label>Payment Amount</Label>
-              <Input
-                type="number"
-                min="0"
-                step="0.01"
-                value={assignPkgForm.payment_amount}
-                onChange={e => setAssignPkgForm(f => ({ ...f, payment_amount: e.target.value }))}
-                placeholder="0.00"
-              />
-            </div>
+            <p className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">You’ll take payment at checkout — tax, receipt and the till are recorded there, and the package starts for this client once paid.</p>
             <Button type="submit" className="w-full bg-primary hover:bg-primary/90" disabled={assigningPkg}>
               {assigningPkg ? <Loader2 className="w-4 h-4 animate-spin mr-1.5" /> : null}
-              {assigningPkg ? 'Processing...' : 'Sell Package'}
+              {assigningPkg ? 'Processing...' : 'Continue to checkout'}
             </Button>
           </form>
         </DialogContent>

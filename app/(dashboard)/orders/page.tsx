@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { Printer, Download, FileSpreadsheet, Search, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
+import { can } from '@/lib/permissions'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -16,10 +17,10 @@ import { nowInZone } from '@/lib/calendar'
 import { csvBlob, download, xlsxBlob } from '@/lib/xlsx'
 
 type Row = {
-  id: string; invoice_no: number; kind: 'sale' | 'gift_card_sale' | 'wallet_topup'; created_at: string; walk_in_id: string | null
+  id: string; invoice_no: number; kind: 'sale' | 'gift_card_sale' | 'package_sale' | 'wallet_topup'; created_at: string; walk_in_id: string | null
   client_name: string | null; client_phone: string | null; staff: string | null; items: string
   total: number; tax: number; discount: number; tip: number; gift_card: number; amount: number
-  methods: { method: string; amount: number }[]; status: 'paid' | 'refunded' | 'gift_card_sale' | 'wallet_topup'
+  methods: { method: string; amount: number }[]; status: 'paid' | 'refunded' | 'gift_card_sale' | 'package_sale' | 'wallet_topup'
 }
 type Result = { total: number; sums: { sales: number; money: number; tips: number; refunded: number }; rows: Row[] }
 type Opt = { id: string; name: string }
@@ -29,6 +30,7 @@ const STATUS: Record<Row['status'], { label: string; cls: string }> = {
   paid: { label: 'Paid', cls: 'bg-emerald-50 text-emerald-800' },
   refunded: { label: 'Refunded', cls: 'bg-red-50 text-red-700' },
   gift_card_sale: { label: 'Gift card', cls: 'bg-[#f1f0f7] text-[#3c3591]' },
+  package_sale: { label: 'Package', cls: 'bg-primary/10 text-primary' },
   wallet_topup: { label: 'Wallet top-up', cls: 'bg-amber-50 text-amber-800' },
 }
 
@@ -38,7 +40,7 @@ function addDays(iso: string, d: number) {
 
 /** Orders: every payment taken at the till, with filters, receipts, refunds and export. */
 export default function OrdersPage() {
-  const { ownerId, role, isOwner } = useUserContext()
+  const { ownerId, role, isOwner, permissions } = useUserContext()
   const sb = useMemo(() => createClient(), [])
   const [tz, setTz] = useState('UTC')
   const [currency, setCurrency] = useState('USD')
@@ -57,7 +59,8 @@ export default function OrdersPage() {
   const [loadingMore, setLoadingMore] = useState(false)
   const [open, setOpen] = useState<Row | null>(null)
   const [exporting, setExporting] = useState(false)
-  const canRefund = isOwner || role === 'manager'
+  const canRefund = can({ isOwner, role, permissions }, 'orders_refund')
+  const canDetails = can({ isOwner, role, permissions }, 'orders_details')
   const money = useCallback((n: number) => formatMoney(Number(n) || 0, currency), [currency])
 
   // salon settings + filter lists
@@ -115,10 +118,11 @@ export default function OrdersPage() {
 
   async function refund(row: Row) {
     if (!row.walk_in_id) return
-    const reason = window.prompt(`Refund ${formatInvoiceNo(row.invoice_no)} (${money(row.amount)})? Products go back into stock; unused gift cards bought in this sale are cancelled; anything paid from the wallet goes back into it. Reason (optional):`, '')
+    const reason = window.prompt(`Refund ${formatInvoiceNo(row.invoice_no)} (${money(row.amount)})? Products go back into stock; unused gift cards bought in this sale are cancelled; anything paid from the wallet goes back into it. Reason (required — it’s kept in the activity log):`, '')
     if (reason === null) return
+    if (reason.trim().length < 3) { toast.error('Enter the reason for the refund'); return }
     const { data: res, error: e } = await sb.rpc('refund_sale', { p_walk_in: row.walk_in_id, p_reason: reason || null, p_restock: true })
-    if (e) { toast.error(e.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : e.message.includes('ALREADY_REFUNDED') ? 'This sale was already refunded' : saleError(e.message)); return }
+    if (e) { toast.error(e.message.includes('NOT_ALLOWED') ? 'Your role can’t refund orders. Ask the owner.' : e.message.includes('REASON_REQUIRED') ? 'Enter the reason for the refund' : e.message.includes('ALREADY_REFUNDED') ? 'This sale was already refunded' : saleError(e.message)); return }
     const out = res as { amount: number; refund_invoice_no: number; wallet_restored?: number } | null
     toast.success(out ? `Refunded ${money(out.amount)} · ${formatInvoiceNo(out.refund_invoice_no)}${Number(out.wallet_restored) > 0 ? ` (${money(Number(out.wallet_restored))} back in the client’s wallet)` : ''}` : 'Sale refunded')
     setOpen(null); void load()
@@ -195,7 +199,7 @@ export default function OrdersPage() {
             <option value="">All payments</option>{methods.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
           </select>
           <select aria-label="Status" value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })} className={sel}>
-            <option value="">Any status</option><option value="paid">Paid</option><option value="refunded">Refunded</option><option value="gift_card_sale">Gift card only</option><option value="wallet_topup">Wallet top-ups</option>
+            <option value="">Any status</option><option value="paid">Paid</option><option value="refunded">Refunded</option><option value="gift_card_sale">Gift card only</option><option value="package_sale">Packages &amp; memberships</option><option value="wallet_topup">Wallet top-ups</option>
           </select>
         </div>
       </div>
@@ -228,7 +232,7 @@ export default function OrdersPage() {
                 </thead>
                 <tbody className="divide-y divide-gray-100">
                   {data.rows.map((r) => (
-                    <tr key={r.id} onClick={() => setOpen(r)} className="cursor-pointer hover:bg-gray-50" tabIndex={0} onKeyDown={(e) => { if (e.key === 'Enter') setOpen(r) }}>
+                    <tr key={r.id} onClick={() => { if (canDetails) setOpen(r) }} className={canDetails ? 'cursor-pointer hover:bg-gray-50' : ''} tabIndex={canDetails ? 0 : -1} onKeyDown={(e) => { if (canDetails && e.key === 'Enter') setOpen(r) }}>
                       <td className="px-4 py-3 font-medium whitespace-nowrap text-gray-900">{formatInvoiceNo(r.invoice_no)}</td>
                       <td className="px-4 py-3 whitespace-nowrap text-gray-600">{fmtTime(r.created_at)}</td>
                       <td className="px-4 py-3"><span className="block text-gray-900">{r.client_name || 'Walk-in client'}</span>{r.client_phone && <span className="block text-xs text-gray-500">{r.client_phone}</span>}</td>
@@ -238,8 +242,8 @@ export default function OrdersPage() {
                       <td className="px-4 py-3 text-right font-medium whitespace-nowrap text-gray-900">{money(r.kind === 'sale' ? r.total : r.amount)}{Number(r.tip) > 0 && <span className="block text-xs font-normal text-gray-500">+ {money(r.tip)} tip</span>}</td>
                       <td className="px-4 py-3"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS[r.status].cls}`}>{STATUS[r.status].label}</span></td>
                       <td className="px-3 py-3 text-right">
-                        <Button size="sm" variant="outline" className="h-8 gap-1.5 whitespace-nowrap" aria-label={`Print receipt ${formatInvoiceNo(r.invoice_no)}`}
-                          onClick={(e) => { e.stopPropagation(); setOpen(r) }}><Printer className="size-3.5" /> Print receipt</Button>
+                        {canDetails && <Button size="sm" variant="outline" className="h-8 gap-1.5 whitespace-nowrap" aria-label={`Print receipt ${formatInvoiceNo(r.invoice_no)}`}
+                          onClick={(e) => { e.stopPropagation(); setOpen(r) }}><Printer className="size-3.5" /> Print receipt</Button>}
                       </td>
                     </tr>
                   ))}

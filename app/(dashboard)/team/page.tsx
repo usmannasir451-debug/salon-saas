@@ -16,6 +16,7 @@ import {
 import {
   Building2, Check, Copy, Eye, KeyRound, Loader2, Lock, Pencil, Plus, ShieldCheck, Trash2, UserCog, UserPlus, Users,
 } from 'lucide-react'
+import { PERMISSION_GROUPS, PERM_LABEL, ROLE_TEMPLATES, OWNER_ONLY, togglePerm } from '@/lib/permissions'
 
 type Role = {
   id: string; name: string; description: string | null; permissions: string[]
@@ -27,35 +28,7 @@ type Member = {
 }
 type Ref = { id: string; name: string }
 
-// Page access a role can grant, grouped like the sidebar
-export const ACCESS_GROUPS: { group: string; items: { key: string; label: string; hint?: string }[] }[] = [
-  { group: 'Front desk', items: [
-    { key: 'dashboard', label: 'Home dashboard', hint: 'Revenue and business numbers' },
-    { key: 'calendar', label: 'Calendar' },
-    { key: 'appointments', label: 'Appointments' },
-    { key: 'walkin', label: 'Checkout', hint: 'Take payments, sell products' },
-  ] },
-  { group: 'Clients', items: [
-    { key: 'clients', label: 'Clients' },
-    { key: 'memberships', label: 'Memberships & packages' },
-    { key: 'reviews', label: 'Reviews' },
-  ] },
-  { group: 'Catalog', items: [
-    { key: 'services', label: 'Services' },
-    { key: 'inventory', label: 'Inventory', hint: 'Receive and adjust stock' },
-  ] },
-  { group: 'Team', items: [
-    { key: 'staff', label: 'Staff' },
-    { key: 'performance', label: 'Performance' },
-    { key: 'attendance', label: 'Attendance' },
-  ] },
-  { group: 'Business', items: [
-    { key: 'reports_pnl', label: 'Sales & profit reports' },
-    { key: 'expenses', label: 'Expenses', hint: 'Entries need owner approval' },
-    { key: 'branches', label: 'Locations' },
-  ] },
-]
-const ACCESS_LABEL: Record<string, string> = Object.fromEntries(ACCESS_GROUPS.flatMap((g) => g.items.map((i) => [i.key, i.label])))
+const ACCESS_LABEL = PERM_LABEL
 
 const selectCls = 'h-9 w-full rounded-[10px] border border-input bg-card px-2.5 text-sm shadow-[0_1px_2px_rgb(23_22_58/0.04)] outline-none focus-visible:ring-4 focus-visible:ring-[#6a5fc9]/15'
 
@@ -75,14 +48,13 @@ export default function TeamPage() {
   const [loading, setLoading] = useState(true)
 
   const [userDialog, setUserDialog] = useState<Member | 'new' | null>(null)
-  const [roleDialog, setRoleDialog] = useState<Role | 'new' | null>(null)
+  const [roleDialog, setRoleDialog] = useState<Role | 'new' | (typeof ROLE_TEMPLATES)[number] | null>(null)
   const [credentials, setCredentials] = useState<{ email: string; password: string } | null>(null)
   const [resetFor, setResetFor] = useState<Member | null>(null)
 
   const load = useCallback(async () => {
     if (!ownerId) return
     const supabase = createClient()
-    await supabase.rpc('ensure_default_roles')
     const [r, m, b, s] = await Promise.all([
       supabase.from('team_roles').select('*').eq('owner_id', ownerId).order('created_at'),
       supabase.from('salon_members').select('id, member_user_id, email, display_name, status, role_id, branch_ids, staff_id, last_active_at, joined_at').eq('owner_id', ownerId).order('joined_at', { ascending: false }),
@@ -210,6 +182,16 @@ export default function TeamPage() {
         )
       ) : (
         <div className="grid gap-4 md:grid-cols-2">
+          {roles.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-[#cfcbf2] p-6 md:col-span-2">
+              <p className="font-semibold text-gray-900">Create the roles your salon needs</p>
+              <p className="mt-1 text-sm text-gray-500">A role is a set of permissions — what someone can see and do. Start from scratch, or from one of these and change anything:</p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                {ROLE_TEMPLATES.map((t) => <Button key={t.name} size="sm" variant="outline" onClick={() => setRoleDialog(t)}>{t.name}</Button>)}
+                <Button size="sm" onClick={() => setRoleDialog('new')} className="gap-1.5"><Plus className="size-4" /> From scratch</Button>
+              </div>
+            </div>
+          )}
           {roles.map((r) => (
             <div key={r.id} className="rounded-2xl bg-card p-5 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
               <div className="flex items-start gap-3">
@@ -224,14 +206,14 @@ export default function TeamPage() {
                 <span className="inline-flex items-center gap-1 rounded-full bg-[#fdf0f6] px-2 py-0.5 text-[11.5px] font-medium text-[#941c5a]">
                   <Eye className="size-3" /> {r.appointment_scope === 'own' ? 'Own appointments only' : 'All appointments in their locations'}
                 </span>
-                {r.can_delete && <span className="rounded-full bg-[#fde2e2] px-2 py-0.5 text-[11.5px] font-medium text-[#b42318]">Can delete records</span>}
-                {r.permissions.map((p) => ACCESS_LABEL[p] && (
+                {r.permissions.includes('orders_refund') && <span className="rounded-full bg-[#fde2e2] px-2 py-0.5 text-[11.5px] font-medium text-[#b42318]">Can refund</span>}
+                {r.permissions.filter((p) => p !== 'orders_refund').map((p) => ACCESS_LABEL[p] && (
                   <span key={p} className="rounded-full bg-[#f2f1fc] px-2 py-0.5 text-[11.5px] text-[#3f3797] dark:bg-white/8 dark:text-white/80">{ACCESS_LABEL[p]}</span>
                 ))}
               </div>
             </div>
           ))}
-          <p className="text-xs text-gray-500 md:col-span-2">Billing, settings, payroll and users are always owner-only.</p>
+          {roles.length > 0 && <p className="text-xs text-gray-500 md:col-span-2">{OWNER_ONLY.join(', ')} are always owner-only. Templates: {ROLE_TEMPLATES.map((t, i) => <button key={t.name} type="button" className="text-primary hover:underline" onClick={() => setRoleDialog(t)}>{t.name}{i < ROLE_TEMPLATES.length - 1 ? ',' : ''} </button>)}</p>}
         </div>
       )}
 
@@ -245,9 +227,10 @@ export default function TeamPage() {
       )}
       {roleDialog && (
         <RoleDialog
-          role={roleDialog === 'new' ? null : roleDialog}
+          role={roleDialog === 'new' || !('id' in roleDialog) ? null : roleDialog}
+          template={roleDialog !== 'new' && !('id' in roleDialog) ? roleDialog : null}
           ownerId={ownerId}
-          inUse={roleDialog !== 'new' ? usersPerRole.get(roleDialog.id) ?? 0 : 0}
+          inUse={roleDialog !== 'new' && 'id' in roleDialog ? usersPerRole.get(roleDialog.id) ?? 0 : 0}
           onClose={() => setRoleDialog(null)}
           onSaved={() => { setRoleDialog(null); void load() }}
         />
@@ -321,6 +304,7 @@ function UserDialog({ member, roles, branches, staff, onClose, onCreated }: {
           )}
           <div className="space-y-1.5">
             <Label htmlFor="u-r">Role</Label>
+            {roles.length === 0 && <p className="text-xs text-amber-700">Create a role first (Roles tab) — it decides what this user can see and do.</p>}
             <select id="u-r" className={selectCls} value={roleId} onChange={(e) => setRoleId(e.target.value)}>
               {roles.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
             </select>
@@ -369,25 +353,27 @@ function UserDialog({ member, roles, branches, staff, onClose, onCreated }: {
   )
 }
 
-function RoleDialog({ role, ownerId, inUse, onClose, onSaved }: {
-  role: Role | null; ownerId: string; inUse: number; onClose: () => void; onSaved: () => void
+function RoleDialog({ role, template, ownerId, inUse, onClose, onSaved }: {
+  role: Role | null; template: (typeof ROLE_TEMPLATES)[number] | null; ownerId: string; inUse: number; onClose: () => void; onSaved: () => void
 }) {
-  const [name, setName] = useState(role?.name ?? '')
-  const [description, setDescription] = useState(role?.description ?? '')
-  const [perms, setPerms] = useState<string[]>(role?.permissions ?? ['calendar', 'appointments', 'walkin', 'clients'])
-  const [scope, setScope] = useState<'all' | 'own'>(role?.appointment_scope ?? 'all')
-  const [canDelete, setCanDelete] = useState(role?.can_delete ?? false)
+  const [name, setName] = useState(role?.name ?? template?.name ?? '')
+  const [description, setDescription] = useState(role?.description ?? template?.description ?? '')
+  const [perms, setPerms] = useState<string[]>(role?.permissions ?? template?.permissions ?? ['calendar', 'appointments'])
+  const [scope, setScope] = useState<'all' | 'own'>(role?.appointment_scope ?? template?.scope ?? 'all')
   const [saving, setSaving] = useState(false)
+  const allKeys = PERMISSION_GROUPS.flatMap((g) => g.modules.flatMap((m) => [m.page.key, ...m.actions.map((x) => x.key)]))
 
   async function save() {
     if (!name.trim()) { toast.error('Give the role a name'); return }
     setSaving(true)
     const supabase = createClient()
-    const row = { owner_id: ownerId, name: name.trim(), description: description.trim() || null, permissions: perms, appointment_scope: scope, can_delete: canDelete }
+    // 'v2' marks a role made with the detailed permissions (the database adds nothing to it)
+    const list = [...new Set([...perms.filter((p) => allKeys.includes(p)), 'v2'])]
+    const row = { owner_id: ownerId, name: name.trim(), description: description.trim() || null, permissions: list, appointment_scope: scope }
     const { error } = role ? await supabase.from('team_roles').update(row).eq('id', role.id) : await supabase.from('team_roles').insert(row)
     setSaving(false)
     if (error) { toast.error(/duplicate|unique/i.test(error.message) ? 'A role with that name already exists' : error.message); return }
-    toast.success(role ? (inUse ? `Role updated for ${inUse} user${inUse === 1 ? '' : 's'}` : 'Role updated') : 'Role created')
+    toast.success(role ? (inUse ? `Role updated — ${inUse} user${inUse === 1 ? '' : 's'} see the change next time a page loads` : 'Role updated') : 'Role created')
     onSaved()
   }
   async function remove() {
@@ -401,8 +387,8 @@ function RoleDialog({ role, ownerId, inUse, onClose, onSaved }: {
 
   return (
     <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader><DialogTitle>{role ? `Edit role` : 'New role'}</DialogTitle></DialogHeader>
+      <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader><DialogTitle>{role ? 'Edit role' : 'New role'}</DialogTitle></DialogHeader>
         <div className="space-y-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5"><Label htmlFor="r-n">Role name</Label><Input id="r-n" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Senior cashier" /></div>
@@ -421,30 +407,41 @@ function RoleDialog({ role, ownerId, inUse, onClose, onSaved }: {
           </div>
           <div>
             <div className="mb-1.5 flex items-center justify-between">
-              <Label>Pages they can open</Label>
+              <Label>What they can see and do</Label>
               <div className="flex gap-2 text-xs">
-                <button type="button" className="text-primary hover:underline" onClick={() => setPerms(ACCESS_GROUPS.flatMap((g) => g.items.map((i) => i.key)))}>Select all</button>
+                <button type="button" className="text-primary hover:underline" onClick={() => setPerms(allKeys)}>Everything</button>
                 <button type="button" className="text-gray-500 hover:underline" onClick={() => setPerms([])}>Clear</button>
               </div>
             </div>
-            <div className="grid gap-3 rounded-xl border border-[#e6e5ef] p-3 sm:grid-cols-2 lg:grid-cols-3 dark:border-white/10">
-              {ACCESS_GROUPS.map((g) => (
-                <div key={g.group}>
-                  <p className="mb-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-gray-400">{g.group}</p>
-                  {g.items.map((i) => (
-                    <label key={i.key} className="flex cursor-pointer items-start gap-2 rounded-lg px-1.5 py-1 text-sm hover:bg-[#f7f6fd] dark:hover:bg-white/5" title={i.hint}>
-                      <input type="checkbox" className="mt-0.5 size-4" checked={perms.includes(i.key)} onChange={(e) => setPerms(e.target.checked ? [...perms, i.key] : perms.filter((p) => p !== i.key))} />
-                      <span>{i.label}{i.hint && <span className="block text-[11px] text-gray-400">{i.hint}</span>}</span>
-                    </label>
-                  ))}
+            <div className="divide-y divide-[#efeef5] rounded-xl border border-[#e6e5ef] dark:divide-white/8 dark:border-white/10">
+              {PERMISSION_GROUPS.map((g) => (
+                <div key={g.group} className="p-3">
+                  <p className="mb-1.5 text-xs font-semibold text-gray-500">{g.group}</p>
+                  <div className="grid gap-x-4 gap-y-2 sm:grid-cols-2">
+                    {g.modules.map((m) => {
+                      const on = perms.includes(m.page.key)
+                      return (
+                        <div key={m.key} className="rounded-lg p-1.5">
+                          <label className="flex cursor-pointer items-start gap-2 text-sm" title={m.page.hint}>
+                            <input type="checkbox" className="mt-0.5 size-4" checked={on} onChange={(e) => setPerms(togglePerm(perms, m.page.key, e.target.checked))} aria-label={`${m.label}: ${m.page.label}`} />
+                            <span><span className="font-medium text-gray-900">{m.label}</span>
+                              <span className="block text-[12px] text-gray-500">{m.page.label}{m.page.hint ? ` — ${m.page.hint}` : ''}</span></span>
+                          </label>
+                          {m.actions.map((x) => (
+                            <label key={x.key} className={`ml-6 mt-1 flex items-start gap-2 text-[13px] ${on ? 'cursor-pointer' : 'opacity-50'}`} title={x.hint}>
+                              <input type="checkbox" className="mt-0.5 size-3.5" disabled={!on} checked={perms.includes(x.key)} onChange={(e) => setPerms(togglePerm(perms, x.key, e.target.checked))} aria-label={`${m.label}: ${x.label}`} />
+                              <span className={x.sensitive ? 'text-[#b42318]' : 'text-gray-700'}>{x.label}{x.hint && <span className="block text-[11.5px] text-gray-400">{x.hint}</span>}</span>
+                            </label>
+                          ))}
+                        </div>
+                      )
+                    })}
+                  </div>
                 </div>
               ))}
             </div>
+            <p className="mt-1.5 text-xs text-gray-500">Always yours only: {OWNER_ONLY.join(', ')}. Which locations each person can use is set on the user.</p>
           </div>
-          <label className="flex cursor-pointer items-center gap-2 text-sm">
-            <input type="checkbox" className="size-4" checked={canDelete} onChange={(e) => setCanDelete(e.target.checked)} />
-            Can delete records, approve refunds and edit expenses <span className="text-gray-400">(managers)</span>
-          </label>
         </div>
         <DialogFooter className="sm:justify-between">
           {role ? <Button variant="ghost" size="sm" className="text-red-600 hover:bg-red-50" onClick={remove}><Trash2 className="size-4" /> Delete role</Button> : <span />}

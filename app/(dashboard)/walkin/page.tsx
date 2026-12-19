@@ -12,6 +12,7 @@ import type { DiscountType, DiscountReason, PaymentMethod, WalkIn, Service, Staf
 import FeedbackModal from '@/components/FeedbackModal'
 import InvoiceModal, { type InvoiceData } from '@/components/InvoiceModal'
 import { RedeemGiftCardDialog, SellGiftCardDialog, type AppliedGiftCard, type CartGiftCard } from '@/components/checkout/GiftCardDialogs'
+import { SellPackageDialog, type CartPackage } from '@/components/checkout/SellPackageDialog'
 import { paymentLines } from '@/components/InvoiceModal'
 import { ReceiptPanel } from '@/components/receipt/ReceiptPanel'
 import { effectiveRates, splitTax, taxLabel, type TaxRates } from '@/lib/checkout/tax'
@@ -23,6 +24,7 @@ import type { ShiftCurrent } from '@/lib/shifts'
 import { completeSale, formatInvoiceNo, saleError, type SalePayload, type SaleResult } from '@/lib/checkout/sale'
 import Link from 'next/link'
 import { useFeatures } from '@/lib/features'
+import { can } from '@/lib/permissions'
 import {
   Zap, Loader2, X, Banknote, CreditCard, User, Phone, Search,
   Star, ChevronDown, ChevronUp, CheckCircle2, Receipt, Printer,
@@ -71,7 +73,12 @@ type TodayOrder = {
   walk_in_products?: { name: string; quantity: number }[]
 }
 
-type RetailProduct = { id: string; name: string; selling_price: number; quantity: number; unit: string }
+type RetailProduct = { id: string; name: string; selling_price: number; quantity: number; unit: string; purchase_unit?: string | null; per_purchase?: number | null }
+// retail is sold by the bought unit (a bottle); stock is kept in the usage unit (g) — show and limit in bottles
+const asSold = (p: RetailProduct, qty: number): RetailProduct => {
+  const per = p.purchase_unit ? Math.max(Number(p.per_purchase) || 1, 1e-9) : 1
+  return per === 1 ? { ...p, quantity: qty } : { ...p, quantity: Math.floor((qty / per) * 100) / 100, unit: p.purchase_unit as string }
+}
 
 const DEFAULT_PAYMENT_METHODS: PaymentMethodConfig[] = [
   { value: 'cash', label: 'Cash', enabled: true },
@@ -213,7 +220,10 @@ async function withInvoiceNos(rows: TodayOrder[]): Promise<TodayOrder[]> {
 
 export default function WalkInPage() {
   const { role, ownerId, permissions, branchIds: myBranchIds, isOwner } = useUserContext()
-  const canRefund = isOwner || role === 'manager' || role === 'regional_manager'
+  const permCtx = { isOwner, role, permissions }
+  const canRefund = can(permCtx, 'orders_refund')
+  const canOrders = can(permCtx, 'orders')
+  const canOrderDetails = can(permCtx, 'orders_details')
   const router = useRouter()
 
   // Data
@@ -230,6 +240,7 @@ export default function WalkInPage() {
   const [salonAddress, setSalonAddress] = useState('')
   const [taxPercentage, setTaxPercentage] = useState(0)   // service tax in force (gift cards use it)
   const [taxRates, setTaxRates] = useState<TaxRates>({ service: 0, product: 0 })
+  const [ratesReady, setRatesReady] = useState(false)
   const [loyaltyEnabled, setLoyaltyEnabled] = useState(false)
   const [loyaltyEarnPct, setLoyaltyEarnPct] = useState(10)
   const [loading, setLoading] = useState(true)
@@ -278,6 +289,8 @@ export default function WalkInPage() {
   const [giftCard, setGiftCard] = useState<AppliedGiftCard | null>(null)
   const [giftDialog, setGiftDialog] = useState(false)
   const [sellGiftOpen, setSellGiftOpen] = useState(false)
+  const [sellPkgOpen, setSellPkgOpen] = useState(false)
+  const [cartPkgs, setCartPkgs] = useState<CartPackage[]>([])
   // gift cards bought in this order (created when it's paid) and where gift card tax is charged
   const [cartCards, setCartCards] = useState<CartGiftCard[]>([])
   const [giftTaxAtSale, setGiftTaxAtSale] = useState(false)
@@ -403,7 +416,7 @@ export default function WalkInPage() {
       supabase.from('branches').select('*').eq('user_id', ownerId).order('name'),
     ])
     const { data: prodData } = await supabase.from('inventory_items')
-      .select('id, name, selling_price, quantity, unit').eq('user_id', ownerId).eq('sell_in_pos', true).not('selling_price', 'is', null).order('name')
+      .select('*').eq('user_id', ownerId).eq('sell_in_pos', true).not('selling_price', 'is', null).order('name')
     setRawProducts((prodData ?? []) as RetailProduct[])
     supabase.from('stock_levels').select('item_id, branch_id, quantity').eq('owner_id', ownerId)
       .then(({ data, error }) => setProdLevels(error ? null : ((data ?? []) as { item_id: string; branch_id: string | null; quantity: number }[]).map((l) => ({ ...l, quantity: Number(l.quantity) }))))
@@ -423,7 +436,7 @@ export default function WalkInPage() {
     setSalonAddress(profileRes.data?.salon_address ?? '')
     setTaxPercentage(profileRes.data?.tax_percentage ?? 0)
     supabase.from('profiles').select('service_tax_enabled, service_tax_rate, product_tax_enabled, product_tax_rate').eq('id', ownerId).single()
-      .then(({ data, error }) => setTaxRates(effectiveRates(error || !data ? { tax_percentage: profileRes.data?.tax_percentage ?? 0 } : data as Parameters<typeof effectiveRates>[0])))
+      .then(({ data, error }) => { setTaxRates(effectiveRates(error || !data ? { tax_percentage: profileRes.data?.tax_percentage ?? 0 } : data as Parameters<typeof effectiveRates>[0])); setRatesReady(true) })
     supabase.from('profiles').select('gift_card_tax_at_sale').eq('id', ownerId).single()
       .then(({ data, error }) => setGiftTaxAtSale(!error && !!(data as { gift_card_tax_at_sale?: boolean } | null)?.gift_card_tax_at_sale))
     supabase.from('profiles').select('client_email_mode').eq('id', ownerId).single()
@@ -451,6 +464,32 @@ export default function WalkInPage() {
 
     setLoading(false)
   }
+
+  // Hand-off from Memberships → "Continue to checkout": /walkin?sell=package:<id>&phone=…&name=…
+  const sellHandled = useRef(false)
+  useEffect(() => {
+    if (sellHandled.current || !ownerId || !ratesReady) return
+    const q = new URLSearchParams(window.location.search)
+    const sell = q.get('sell')
+    if (!sell) return
+    sellHandled.current = true
+    const [kind, id] = sell.split(':')
+    if ((kind !== 'package' && kind !== 'membership') || !id) return
+    const sb = createClient()
+    const table = kind === 'package' ? 'packages' : 'membership_plans'
+    void sb.from(table).select('id, name, price').eq('id', id).eq('owner_id', ownerId).maybeSingle().then(({ data }) => {
+      const item = data as { id: string; name: string; price: number } | null
+      if (!item) { toast.error('That package isn’t available any more'); return }
+      const price = Number(item.price)
+      setCartPkgs((prev) => [...prev, { key: `${kind}:${id}:${Date.now()}`, kind, id, name: item.name, price, tax: Math.round(price * taxRates.service) / 100, detail: kind === 'membership' ? 'Membership' : 'Package' }])
+      setActiveMainTab('pos')
+    })
+    const phone = q.get('phone'); const name = q.get('name')
+    if (name) setClientName(name)
+    if (phone) { setClientPhone(phone); void lookupClientRef.current?.(phone) }
+    window.history.replaceState(null, '', '/walkin')
+  }, [ownerId, ratesReady, taxRates.service])
+  const lookupClientRef = useRef<((phone: string) => Promise<void>) | null>(null)
 
   const lookupClient = useCallback(async (phone: string) => {
     const digits = phone.replace(/\D/g, '')
@@ -491,6 +530,7 @@ export default function WalkInPage() {
     setActivePackages((pkgRes.data ?? []) as unknown as ClientPackage[])
     setLookingUp(false)
   }, [ownerId])
+  useEffect(() => { lookupClientRef.current = lookupClient }, [lookupClient])
 
   function addService(id: string) {
     setServiceQuantities(prev => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }))
@@ -569,12 +609,13 @@ export default function WalkInPage() {
   }
 
   async function refundOrder(order: TodayOrder) {
-    const reason = window.prompt(`Refund ${order.client_name || 'this sale'} (${formatCurrency(order.total, currency)})? Products go back into stock, and gift cards bought in this sale are cancelled if unused. Reason (optional):`, '')
+    const reason = window.prompt(`Refund ${order.client_name || 'this sale'} (${formatCurrency(order.total, currency)})? Products go back into stock, and gift cards bought in this sale are cancelled if unused. Reason (required — it’s kept in the activity log):`, '')
     if (reason === null) return
+    if (reason.trim().length < 3) { toast.error('Enter the reason for the refund'); return }
     setRefunding(order.id)
     const { data: res, error } = await createClient().rpc('refund_sale', { p_walk_in: order.id, p_reason: reason || null, p_restock: true })
     setRefunding(null)
-    if (error) { toast.error(error.message.includes('NOT_ALLOWED') ? 'Only owners and managers can refund' : error.message.includes('ALREADY_REFUNDED') ? 'This sale was already refunded' : saleError(error.message)); return }
+    if (error) { toast.error(error.message.includes('NOT_ALLOWED') ? 'Your role can’t refund orders. Ask the owner.' : error.message.includes('REASON_REQUIRED') ? 'Enter the reason for the refund' : error.message.includes('ALREADY_REFUNDED') ? 'This sale was already refunded' : saleError(error.message)); return }
     const out = res as null | { amount: number; refund_invoice_no: number; gift_card_restored: number; wallet_restored?: number; cards_voided: string[]; cards_kept: string[] }
     if (!out) {
       // database not updated yet: the older steps
@@ -643,7 +684,7 @@ export default function WalkInPage() {
     const cart = {
       v: 1, clientPhone, clientName, clientEmail, staffId, branchId, serviceQuantities, posAnswers, bookedLines, linkedAppointmentId,
       selectedDealId, discountType, discountValue, discountReason, loyaltyRedeem, balanceUse, notes, tipAmount, productQuantities,
-      cartCards, membershipRedemptions, packageRedemptions, giftCard,
+      cartCards, cartPkgs, membershipRedemptions, packageRedemptions, giftCard,
     }
     const { error } = await createClient().rpc('hold_cart', { p: {
       label, client_name: clientName.trim() || null, client_phone: clientPhone.trim() || null, branch_id: branchId || null,
@@ -689,6 +730,7 @@ export default function WalkInPage() {
     setLoyaltyRedeem(str(h.loyaltyRedeem)); setBalanceUse(str(h.balanceUse)); setNotes(str(h.notes)); if (h.notes) setShowNotes(true)
     setTipAmount(Number(h.tipAmount) || 0)
     setCartCards(Array.isArray(h.cartCards) ? h.cartCards : [])
+    setCartPkgs(Array.isArray(h.cartPkgs) ? h.cartPkgs : [])
     setMembershipRedemptions(obj(h.membershipRedemptions) as Record<string, string>); setPackageRedemptions(obj(h.packageRedemptions) as Record<string, string>)
     setGiftCard(h.giftCard && typeof h.giftCard === 'object' ? h.giftCard : null)
     if (str(h.clientPhone)) void lookupClient(str(h.clientPhone))
@@ -743,6 +785,7 @@ export default function WalkInPage() {
     setTipAmount(0)
     setGiftCard(null)
     setCartCards([])
+    setCartPkgs([])
     setShowDiscountSection(false)
   }
 
@@ -785,15 +828,15 @@ export default function WalkInPage() {
     const extras = selectedServices.reduce((s, svc) => {
       const qty = serviceQuantities[svc.id] ?? 1
       const isRedeemed = !!membershipRedemptions[svc.id] || !!packageRedemptions[svc.id]
-      return s + (isRedeemed ? 0 : unitFor(svc) * qty)
+      return s + unitFor(svc) * (isRedeemed ? Math.max(qty - 1, 0) : qty)   // a redemption covers one; more of the same are paid
     }, 0)
     return Math.round(((selectedDeal ? Number(selectedDeal.price) : 0) + extras) * 100) / 100
   }, [selectedDeal, selectedServices, membershipRedemptions, packageRedemptions, serviceQuantities, unitFor])
 
   // Products show the stock at the location being sold from
   const products = useMemo(() => {
-    if (!prodLevels || !branchId) return rawProducts
-    return rawProducts.map((p) => ({ ...p, quantity: prodLevels.filter((l) => l.item_id === p.id && l.branch_id === branchId).reduce((t, l) => t + l.quantity, 0) }))
+    if (!prodLevels || !branchId) return rawProducts.map((p) => asSold(p, Number(p.quantity)))
+    return rawProducts.map((p) => asSold(p, prodLevels.filter((l) => l.item_id === p.id && l.branch_id === branchId).reduce((t, l) => t + l.quantity, 0)))
   }, [rawProducts, prodLevels, branchId])
   const selectedProducts = useMemo(() => products.filter(p => (productQuantities[p.id] ?? 0) > 0), [products, productQuantities])
   const productSubtotal = useMemo(
@@ -865,7 +908,9 @@ export default function WalkInPage() {
   // gift cards bought now are paid on top of the bill and are not sales
   const cardsValue = Math.round(cartCards.reduce((t, c) => t + c.amount, 0) * 100) / 100
   const cardsTax = Math.round(cartCards.reduce((t, c) => t + c.tax, 0) * 100) / 100
-  const amountDue = Math.round((total - giftPart + tipAmount + cardsValue + cardsTax) * 100) / 100
+  const pkgsValue = Math.round(cartPkgs.reduce((t, c) => t + c.price, 0) * 100) / 100
+  const pkgsTax = Math.round(cartPkgs.reduce((t, c) => t + c.tax, 0) * 100) / 100
+  const amountDue = Math.round((total - giftPart + tipAmount + cardsValue + cardsTax + pkgsValue + pkgsTax) * 100) / 100
 
   const loyaltyEarned = useMemo(() => {
     if (!loyaltyEnabled) return 0
@@ -873,7 +918,7 @@ export default function WalkInPage() {
   }, [loyaltyEnabled, preTaxTotal, loyaltyEarnPct])
 
   const saleItemCount = Object.keys(serviceQuantities).length + Object.keys(productQuantities).length + (selectedDealId ? 1 : 0)
-  const orderItemCount = saleItemCount + cartCards.length
+  const orderItemCount = saleItemCount + cartCards.length + cartPkgs.length
 
   // Category chips: only categories that have services; 'Other' for services without one
   const catChips = useMemo(() => {
@@ -906,8 +951,12 @@ export default function WalkInPage() {
 
   async function handleComplete(method: PaymentMethod | 'split' | 'wallet', split?: { lines: PaymentLine[]; tendered: number | null; keepChange?: boolean }) {
     const hasSale = saleItemCount > 0
-    if (!hasSale && cartCards.length === 0) {
-      toast.error('Please select at least one service, product or gift card')
+    if (!hasSale && cartCards.length === 0 && cartPkgs.length === 0) {
+      toast.error('Please select at least one service, product, package or gift card')
+      return
+    }
+    if (cartPkgs.length > 0 && !clientPhone.trim()) {
+      toast.error('Add the client’s phone number — the package or membership is started for them')
       return
     }
     if (hasSale && discountError) {
@@ -938,10 +987,11 @@ export default function WalkInPage() {
     const dealIds = new Set(dealServiceIds)
     const dealLeft: Record<string, number> = {}
     dealServiceIds.forEach((id) => { dealLeft[id] = (dealLeft[id] ?? 0) + 1 })
+    const redeemLeft = new Set(Object.keys({ ...membershipRedemptions, ...packageRedemptions }))
     const serviceLines = selectedServiceIds.map((sid) => {
-      // deal components and membership/package redemptions keep their existing pricing
+      // deal components and membership/package redemptions keep their existing pricing (a redemption covers one of a service)
       if (dealIds.has(sid) && dealLeft[sid] > 0) { dealLeft[sid]--; return { service_id: sid, price: null, options: null } }
-      if (membershipRedemptions[sid] || packageRedemptions[sid]) return { service_id: sid, price: null, options: null }
+      if (redeemLeft.has(sid)) { redeemLeft.delete(sid); return { service_id: sid, price: null, options: null } }
       const svc = services.find((x) => x.id === sid)
       const q = quoteOptions(questionsFor(pricing, sid), posAnswers[sid])
       return { service_id: sid, price: svc ? unitFor(svc) : null, options: q.summary.length ? q.summary : null }
@@ -976,6 +1026,7 @@ export default function WalkInPage() {
       package_redemptions: Object.entries(packageRedemptions).map(([service_id, client_package_id]) => ({ client_package_id, service_id })),
       balance_use: balanceUseAmount > 0 && balanceMembership ? { membership_id: balanceMembership.id, amount: balanceUseAmount } : null,
       gift_card: hasSale && giftCard && giftPart > 0 ? { code: giftCard.code, amount: giftPart } : null,
+      new_packages: cartPkgs.map((c) => ({ kind: c.kind, id: c.id, price: c.price, tax: c.tax })),
       new_cards: cartCards.map((c) => ({ amount: c.amount, tax: c.tax, code: c.code, buyer_name: c.buyerName, buyer_phone: c.buyerPhone, recipient_name: c.recipientName, expires: c.expires })),
       // fully paid by gift card: no money payment
       payments: method === 'gift_card' ? [] : split ? split.lines : [{ method, amount: amountDue }],
@@ -1025,7 +1076,8 @@ export default function WalkInPage() {
     clearOrder()
     if (split?.tendered != null && result.change > 0) toast.info(`Give ${formatCurrency(result.change, currency)} change`, { duration: 10000 })
     if (Number(result.change_to_wallet) > 0) toast.info(`${formatCurrency(Number(result.change_to_wallet), currency)} change added to the client’s wallet`, { duration: 10000 })
-    toast.success(hasSale ? `Payment complete${result.invoice_no ? ` · ${formatInvoiceNo(result.invoice_no)}` : ''}` : (result.cards.length === 1 ? 'Gift card sold' : `${result.cards.length} gift cards sold`))
+    const soldPkgs = result.packages?.length ?? 0
+    toast.success(hasSale || soldPkgs ? `Payment complete${result.invoice_no ? ` · ${formatInvoiceNo(result.invoice_no)}` : ''}${soldPkgs ? ` — ${soldPkgs === 1 ? 'package started' : `${soldPkgs} packages started`} for the client` : ''}` : (result.cards.length === 1 ? 'Gift card sold' : `${result.cards.length} gift cards sold`))
 
     // Refresh orders list
     await fetchOrdersForDate(ordersDate)
@@ -1218,6 +1270,21 @@ export default function WalkInPage() {
                 </div>
               )
             })}
+            {cartPkgs.map((c) => (
+              <div key={c.key} className="flex items-center justify-between p-3 rounded-xl bg-primary/5 border border-primary/20">
+                <div className="flex items-center gap-2 min-w-0">
+                  <Package className="w-4 h-4 text-primary flex-shrink-0" />
+                  <div className="min-w-0">
+                    <p className="text-sm font-semibold text-gray-900 truncate">{c.kind === 'membership' ? 'Membership' : 'Package'}: {c.name}</p>
+                    <p className="text-xs text-gray-500 truncate">{c.detail}{c.tax > 0 ? ` · + ${formatCurrency(c.tax, currency)} tax` : ''}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 flex-shrink-0">
+                  <span className="text-sm font-bold text-primary">{formatCurrency(c.price, currency)}</span>
+                  <button type="button" onClick={() => setCartPkgs((prev) => prev.filter((x) => x.key !== c.key))} className="text-gray-400 hover:text-red-500" aria-label={`Remove ${c.name}`}><X className="w-3.5 h-3.5" /></button>
+                </div>
+              </div>
+            ))}
             {cartCards.map((c) => (
               <div key={c.key} className="flex items-center justify-between p-3 rounded-xl bg-emerald-50/60 border border-emerald-200">
                 <div className="flex items-center gap-2 min-w-0">
@@ -1419,7 +1486,7 @@ export default function WalkInPage() {
 
         {/* Total */}
         <div className="flex justify-between items-center py-2 border-t border-gray-100">
-          <span className="text-base font-bold text-gray-900">{cartCards.length || giftCard || tipAmount > 0 ? 'Bill total' : 'Total'}</span>
+          <span className="text-base font-bold text-gray-900">{cartCards.length || cartPkgs.length || giftCard || tipAmount > 0 ? 'Bill total' : 'Total'}</span>
           <span className="text-2xl font-black text-primary">{formatCurrency(total, currency)}</span>
         </div>
         </>)}
@@ -1452,6 +1519,12 @@ export default function WalkInPage() {
             {cardsTax > 0 && (
               <div className="flex justify-between text-sm text-gray-600"><span>Tax on gift cards</span><span>+{formatCurrency(cardsTax, currency)}</span></div>
             )}
+            {pkgsValue > 0 && (
+              <div className="flex justify-between text-sm text-gray-600"><span>{cartPkgs.length > 1 ? `Packages (${cartPkgs.length})` : cartPkgs[0]?.kind === 'membership' ? 'Membership' : 'Package'} bought</span><span>+{formatCurrency(pkgsValue, currency)}</span></div>
+            )}
+            {pkgsTax > 0 && (
+              <div className="flex justify-between text-sm text-gray-600"><span>Tax on packages ({taxRates.service}%)</span><span>+{formatCurrency(pkgsTax, currency)}</span></div>
+            )}
             {saleItemCount > 0 && features.gift_cards && (giftCard ? (
               <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-2.5 py-1.5 text-sm text-emerald-800">
                 <span className="flex items-center gap-1.5"><Gift className="w-3.5 h-3.5" /> Paid by gift card {giftCard.code}</span>
@@ -1468,7 +1541,10 @@ export default function WalkInPage() {
               <Plus className="w-3.5 h-3.5" /> Add a gift card to this order
             </button>
             )}
-            {(tipAmount > 0 || giftCard || cartCards.length > 0) && (
+            <button type="button" onClick={() => setSellPkgOpen(true)} className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
+              <Package className="w-3.5 h-3.5" /> Sell a package or membership
+            </button>
+            {(tipAmount > 0 || giftCard || cartCards.length > 0 || cartPkgs.length > 0) && (
               <div className="flex justify-between items-center border-t border-dashed border-gray-200 pt-2">
                 <span className="text-sm font-semibold text-gray-900">To pay now</span>
                 <span className="text-lg font-bold text-gray-900">{formatCurrency(amountDue, currency)}</span>
@@ -1606,7 +1682,7 @@ export default function WalkInPage() {
           >
             <Zap className="w-3 h-3" /> POS
           </button>
-          <button
+          {canOrders && <button
             onClick={() => setActiveMainTab('history')}
             className={cn(
               'px-3 py-1.5 rounded-md text-xs font-medium transition-colors flex items-center gap-1.5',
@@ -1623,7 +1699,7 @@ export default function WalkInPage() {
                 {todayOrders.length}
               </span>
             )}
-          </button>
+          </button>}
         </div>
         {features.gift_cards && <button type="button" onClick={() => { setActiveMainTab('pos'); setSellGiftOpen(true) }}
           className="hidden sm:flex items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50">
@@ -1700,7 +1776,7 @@ export default function WalkInPage() {
                     key={order.id}
                     role="group"
                     aria-label={`Sale for ${order.client_name || 'walk-in client'}`}
-                    onClick={() => setSelectedOrderDetail(order)}
+                    onClick={() => { if (canOrderDetails) setSelectedOrderDetail(order) }}
                     className="w-full cursor-pointer text-left bg-white border border-gray-100 rounded-xl p-4 hover:border-primary/30 hover:bg-primary/5 transition-all"
                   >
                     <div className="flex items-center justify-between mb-1">
@@ -1723,10 +1799,12 @@ export default function WalkInPage() {
                       <span>{format(new Date(order.created_at), 'h:mm a')}</span>
                       {order.client_phone && <span>{order.client_phone}</span>}
                       {services.length > 0 && <span className="truncate">{services.join(', ')}</span>}
+{canOrderDetails && (
                       <button type="button" aria-label={`Print receipt for ${order.client_name || 'walk-in client'}`} onClick={(e) => { e.stopPropagation(); void openReprint(order.id) }}
                         className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-primary hover:bg-primary/10">
                         {reprintLoading === order.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Printer className="w-3 h-3" />} Print receipt
                       </button>
+                      )}
                       {canRefund && !refunded && (
                         <button type="button" onClick={(e) => { e.stopPropagation(); void refundOrder(order) }}
                           className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-red-600 hover:bg-red-50">
@@ -2216,6 +2294,9 @@ export default function WalkInPage() {
 
       <OpenShiftDialog open={openShiftDlg} onOpenChange={setOpenShiftDlg} branchId={branchId || null} currency={currency}
         branchName={branches.length > 1 ? branches.find((b) => b.id === branchId)?.name ?? null : null} onOpened={(c) => setShiftState(c)} />
+      <SellPackageDialog open={sellPkgOpen} onOpenChange={setSellPkgOpen} ownerId={ownerId ?? ''} serviceRate={taxRates.service}
+        money={(n) => formatCurrency(n, currency)}
+        onAdd={(item) => { setCartPkgs((prev) => [...prev, item]); toast.success(`${item.name} added — paid with this order`) }} />
       <SplitPaymentDialog open={splitOpen} onOpenChange={setSplitOpen} amountDue={amountDue} submitting={submitting}
         methods={[...paymentMethodConfig.filter((pm) => pm.enabled).map((pm) => ({ value: pm.value, label: pm.label, type: pm.type })),
           ...(features.wallet && (walletBalance ?? 0) > 0 ? [{ value: 'wallet', label: `Wallet (${formatCurrency(walletBalance ?? 0, currency)} available)`, type: 'wallet' }] : [])]}

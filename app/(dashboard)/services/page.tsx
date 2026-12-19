@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
+import { can } from '@/lib/permissions'
 import { useCurrency } from '@/hooks/useCurrency'
 import type { Service, Deal } from '@/lib/types'
 import { Button } from '@/components/ui/button'
@@ -27,7 +28,9 @@ const minutes = (v: string) => (v.trim() === '' ? 0 : Math.round(Number(v)))
 const emptyDealForm = { name: '', description: '', price: '', validity_days: '', service_ids: [] as string[] }
 
 export default function ServicesPage() {
-  const { role, ownerId, isOwner } = useUserContext()
+  const { role, ownerId, isOwner, permissions } = useUserContext()
+  const canManageSvc = can({ isOwner, role, permissions }, 'services_manage')
+  const canDeleteSvc = can({ isOwner, role, permissions }, 'services_delete')
   const [importOpen, setImportOpen] = useState(false)
   const router = useRouter()
   const { formatAmount, currency } = useCurrency()
@@ -261,19 +264,23 @@ export default function ServicesPage() {
         {/* ── SERVICES TAB ── */}
         <TabsContent value="services">
           <div className="flex justify-end items-center gap-2 mb-4">
-            {hasTiming && (
+            {hasTiming && canManageSvc && (
               <Button variant="outline" onClick={() => setCatsOpen(true)} className="gap-2">
                 <FolderTree className="w-4 h-4" /> <span className="hidden sm:inline">Categories</span>
               </Button>
             )}
-            <Button variant="outline" onClick={() => setImportOpen(true)} className="gap-2" aria-label="Import or export">
+            {canManageSvc && (
+<Button variant="outline" onClick={() => setImportOpen(true)} className="gap-2" aria-label="Import or export">
               <FileSpreadsheet className="w-4 h-4" /> <span className="hidden sm:inline">Import / export</span>
             </Button>
-            <Button onClick={openCreateService} className="bg-primary hover:bg-primary/90 gap-2">
+)}
+            {canManageSvc && (
+<Button onClick={openCreateService} className="bg-primary hover:bg-primary/90 gap-2">
               <Plus className="w-4 h-4" />
               <span className="hidden sm:inline">Add Service</span>
               <span className="sm:hidden">Add</span>
             </Button>
+)}
           </div>
 
           {loading ? (
@@ -287,9 +294,11 @@ export default function ServicesPage() {
               </div>
               <h3 className="text-lg font-semibold text-gray-900 mb-1">No services yet</h3>
               <p className="text-gray-400 text-sm mb-6">Add your first service to get started</p>
-              <Button onClick={openCreateService} className="bg-primary hover:bg-primary/90 gap-2">
+              {canManageSvc && (
+<Button onClick={openCreateService} className="bg-primary hover:bg-primary/90 gap-2">
                 <Plus className="w-4 h-4" /> Add Your First Service
               </Button>
+)}
             </div>
           ) : (
             <div className="space-y-6">
@@ -308,14 +317,18 @@ export default function ServicesPage() {
                         <Scissors className="w-5 h-5 text-primary" />
                       </div>
                       <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        <button onClick={() => openEditService(service)}
+                        {canManageSvc && (
+<button onClick={() => openEditService(service)}
                           className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-primary transition-colors">
                           <Pencil className="w-3.5 h-3.5" />
                         </button>
-                        <button onClick={() => handleDeleteService(service.id)} disabled={deleting === service.id}
+)}
+                        {canDeleteSvc && (
+<button onClick={() => handleDeleteService(service.id)} disabled={deleting === service.id}
                           className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
                           {deleting === service.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                         </button>
+)}
                       </div>
                     </div>
                     <CardTitle className="text-sm mt-2 text-gray-900 leading-tight">{service.name}</CardTitle>
@@ -354,10 +367,12 @@ export default function ServicesPage() {
         {/* ── DEALS TAB ── */}
         <TabsContent value="deals">
           <div className="flex justify-end items-center gap-2 mb-4">
-            <Button onClick={openCreateDeal} className="bg-primary hover:bg-primary/90 gap-2">
+            {canManageSvc && (
+<Button onClick={openCreateDeal} className="bg-primary hover:bg-primary/90 gap-2">
               <Plus className="w-4 h-4" />
               Create Deal
             </Button>
+)}
           </div>
 
           {loading ? (
@@ -371,9 +386,11 @@ export default function ServicesPage() {
               </div>
               <h3 className="text-lg font-semibold text-gray-900 mb-1">No deals yet</h3>
               <p className="text-gray-400 text-sm mb-6">Create combo packages to attract more clients</p>
-              <Button onClick={openCreateDeal} className="bg-primary hover:bg-primary/90 gap-2">
+              {canManageSvc && (
+<Button onClick={openCreateDeal} className="bg-primary hover:bg-primary/90 gap-2">
                 <Plus className="w-4 h-4" /> Create Your First Deal
               </Button>
+)}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -389,14 +406,18 @@ export default function ServicesPage() {
                           <Gift className="w-5 h-5 text-primary" />
                         </div>
                         <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          <button onClick={() => openEditDeal(deal)}
+                          {canManageSvc && (
+<button onClick={() => openEditDeal(deal)}
                             className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-primary transition-colors">
                             <Pencil className="w-3.5 h-3.5" />
                           </button>
-                          <button onClick={() => handleDeleteDeal(deal.id)} disabled={deleting === deal.id}
+)}
+                          {canDeleteSvc && (
+<button onClick={() => handleDeleteDeal(deal.id)} disabled={deleting === deal.id}
                             className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
                             {deleting === deal.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
                           </button>
+)}
                         </div>
                       </div>
                       <CardTitle className="text-sm mt-2 text-gray-900">{deal.name}</CardTitle>

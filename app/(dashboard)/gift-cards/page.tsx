@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useFeatures } from '@/lib/features'
 import { useUserContext } from '@/components/RoleContext'
+import { can } from '@/lib/permissions'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -19,7 +20,7 @@ type Tx = { id: string; kind: 'issue' | 'redeem' | 'reverse' | 'void'; amount: n
 const KIND: Record<Tx['kind'], string> = { issue: 'Sold', redeem: 'Used at checkout', reverse: 'Put back', void: 'Cancelled' }
 
 export default function GiftCardsPage() {
-  const { ownerId, isOwner, role } = useUserContext()
+  const { ownerId, isOwner, role, permissions } = useUserContext()
   const { formatAmount } = useCurrency()
   const [cards, setCards] = useState<Card[] | null>(null)
   const [missing, setMissing] = useState(false)
@@ -31,7 +32,7 @@ export default function GiftCardsPage() {
   const [methods, setMethods] = useState<{ value: string; label: string }[]>([{ value: 'cash', label: 'Cash' }, { value: 'card', label: 'Card' }])
   const [open, setOpen] = useState<Card | null>(null)
   const [history, setHistory] = useState<Tx[] | null>(null)
-  const canVoid = isOwner || role === 'manager'
+  const canVoid = can({ isOwner, role, permissions }, 'gift_cards_manage')
 
   const load = useCallback(async () => {
     if (!ownerId) return

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { qtyAt, qtyText, stockError, validatePurchaseLines, type InvItem, type PurchaseLineDraft, type StockLevel, type Supplier } from '@/lib/inventory'
+import { qtyAt, qtyText, stockError, validatePurchaseLines, type InvItem, type PurchaseLineDraft, type StockLevel, type Supplier, perBuy, buyUnit, stockText } from '@/lib/inventory'
 import { LocationSelect, selectCls, type BranchLite } from './shared'
 
 const blank = (item_id = '', cost = ''): PurchaseLineDraft => ({ item_id, quantity: '', unit_cost: cost, expiry_date: '' })
@@ -36,7 +36,7 @@ export default function PurchaseDialog({ kind, ownerId, items, levels, suppliers
   const [date, setDate] = useState(() => new Date().toLocaleDateString('en-CA'))
   const [notes, setNotes] = useState('')
   const [asExpense, setAsExpense] = useState(true)
-  const [lines, setLines] = useState<PurchaseLineDraft[]>([blank(first?.id ?? '', first ? String(first.cost_price || '') : '')])
+  const [lines, setLines] = useState<PurchaseLineDraft[]>([blank(first?.id ?? '', first && first.cost_price ? String(Math.round(first.cost_price * perBuy(first) * 100) / 100) : '')])
   const [saving, setSaving] = useState(false)
 
   const needLoc = branchId === null && branches.length > 1
@@ -114,18 +114,18 @@ export default function PurchaseDialog({ kind, ownerId, items, levels, suppliers
             return (
               <div key={i} className={`grid grid-cols-2 gap-2 rounded-xl border border-[#efeef5] p-2 sm:border-0 sm:p-0 ${kind === 'purchase' ? 'sm:grid-cols-[1fr_90px_110px_140px_32px]' : 'sm:grid-cols-[1fr_90px_110px_32px]'}`}>
                 <select className={`${selectCls} col-span-2 sm:col-span-1`} value={l.item_id} aria-label={`Product, line ${i + 1}`}
-                  onChange={(e) => { const x = itemById[e.target.value]; setLine(i, { item_id: e.target.value, unit_cost: l.unit_cost || (x ? String(x.cost_price || '') : '') }) }}>
+                  onChange={(e) => { const x = itemById[e.target.value]; setLine(i, { item_id: e.target.value, unit_cost: l.unit_cost || (x && x.cost_price ? String(Math.round(x.cost_price * perBuy(x) * 100) / 100) : '') }) }}>
                   <option value="">Choose a product…</option>
                   {items.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
                 </select>
                 <div className="relative">
                   <Input type="number" min={0} step="any" value={l.quantity} onChange={(e) => setLine(i, { quantity: e.target.value })} aria-label={`Quantity, line ${i + 1}`} className={it ? 'pr-11' : ''} />
-                  {it && <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[11px] text-gray-400">{it.unit}</span>}
+                  {it && <span className="pointer-events-none absolute top-1/2 right-2.5 -translate-y-1/2 text-[11px] text-gray-400">{buyUnit(it)}</span>}
                 </div>
-                <Input type="number" min={0} step="any" value={l.unit_cost} onChange={(e) => setLine(i, { unit_cost: e.target.value })} aria-label={`Cost per unit, line ${i + 1}`} placeholder="Cost" />
+                <Input type="number" min={0} step="any" value={l.unit_cost} onChange={(e) => setLine(i, { unit_cost: e.target.value })} aria-label={`Cost per unit, line ${i + 1}`} placeholder={it ? `Cost per ${buyUnit(it)}` : 'Cost'} />
                 {kind === 'purchase' && <Input type="date" value={l.expiry_date} onChange={(e) => setLine(i, { expiry_date: e.target.value })} aria-label={`Expiry date, line ${i + 1}`} />}
                 <Button size="icon-sm" variant="ghost" className="justify-self-end" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, j) => j !== i))} aria-label={`Remove line ${i + 1}`}><X className="size-4" /></Button>
-                {it && kind === 'return' && have !== null && <p className="col-span-2 text-[12px] text-gray-500 sm:col-span-4">{qtyText(have)} {it.unit} in stock here</p>}
+                {it && kind === 'return' && have !== null && <p className="col-span-2 text-[12px] text-gray-500 sm:col-span-4">{stockText(have, it)} in stock here</p>}
               </div>
             )
           })}

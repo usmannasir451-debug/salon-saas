@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { stockError, type InvItem, type Supplier } from '@/lib/inventory'
+import { buyUnit, changeFactor, perBuy, qtyText, stockError, unitFactor, type InvItem, type Supplier } from '@/lib/inventory'
 import { LocationSelect, UNITS, selectCls, type BranchLite } from './shared'
 
 type Usage = { service_id: string; item_id: string; quantity: number }
@@ -23,7 +23,11 @@ export default function ProductDialog({ item, ownerId, isOwner, catLabel, servic
 }) {
   const [f, setF] = useState({
     name: item?.name ?? '', category: item?.category ?? 'hair_products', unit: item?.unit ?? 'pcs',
-    quantity: item ? '' : '0', reorder_level: String(item?.reorder_level ?? 2), cost_price: String(item?.cost_price ?? ''),
+    // bought as (e.g. bottle) and how much of `unit` one holds; cost, reorder level and opening stock are per bought unit
+    buy: item ? buyUnit(item) : 'pcs', per: String(item ? perBuy(item) : 1),
+    quantity: item ? '' : '0',
+    reorder_level: String(item ? Math.round((Number(item.reorder_level ?? 0) / perBuy(item)) * 1000) / 1000 : 2),
+    cost_price: item?.cost_price != null ? String(Math.round(Number(item.cost_price) * perBuy(item) * 100) / 100) : '',
     supplier_id: item?.supplier_id ?? '', expiry: '',
     selling_price: item?.selling_price != null ? String(item.selling_price) : '', sell_in_pos: item?.sell_in_pos ?? false,
   })
@@ -33,6 +37,13 @@ export default function ProductDialog({ item, ownerId, isOwner, catLabel, servic
   const [newCat, setNewCat] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
   const needLoc = !item && branchId === null && branches.length > 1
+  const split = f.buy !== f.unit                       // bought in one unit, used in another
+  const std = split ? unitFactor(f.buy, f.unit) : 1    // kg→g, L→ml: fixed
+  const per = split ? (std ?? Math.max(Number(f.per) || 0, 0)) : 1
+  const next = { unit: f.unit, purchase_unit: split ? f.buy : null, per_purchase: per }
+  const unitsChanged = !!item && (item.unit !== next.unit || (item.purchase_unit || null) !== next.purchase_unit || perBuy(item) !== per)
+  const factor = item && unitsChanged ? changeFactor(item, next) : 1
+  const currentQty = Number(item?.quantity ?? 0)
   const opening = Math.max(0, Number(f.quantity || 0))
 
   async function save() {
@@ -40,6 +51,7 @@ export default function ProductDialog({ item, ownerId, isOwner, catLabel, servic
     const cost = Number(f.cost_price || 0)
     if (cost < 0) { toast.error('Cost can’t be negative'); return }
     if (needLoc && opening > 0 && !loc) { toast.error('Choose where the opening stock is'); return }
+    if (split && !(per > 0)) { toast.error(`Enter how much one ${f.buy} holds`); return }
     const cleanLinks = links.filter((l) => l.service_id && Number(l.quantity) > 0)
     if (new Set(cleanLinks.map((l) => l.service_id)).size !== cleanLinks.length) { toast.error('Each service can only be listed once'); return }
     const sellPrice = f.selling_price === '' ? null : Number(f.selling_price)
@@ -53,18 +65,24 @@ export default function ProductDialog({ item, ownerId, isOwner, catLabel, servic
     }
     const supplierName = suppliers.find((s) => s.id === f.supplier_id)?.name ?? null
     const payload = {
-      name: f.name.trim(), category, unit: f.unit,
-      reorder_level: Math.max(0, Number(f.reorder_level || 0)), cost_price: cost,
+      name: f.name.trim(), category,
+      // stored per counting unit (e.g. per g); entered per bought unit (e.g. per bottle)
+      reorder_level: Math.max(0, Number(f.reorder_level || 0)) * per, cost_price: cost / per,
       supplier_id: f.supplier_id || null, supplier: supplierName,
       selling_price: sellPrice, sell_in_pos: f.sell_in_pos,
     }
     let id = item?.id
     if (item) {
+      if (unitsChanged) {
+        const { error: ue } = await supabase.rpc('set_item_units', { p_item: item.id, p_unit: next.unit, p_purchase_unit: next.purchase_unit, p_per_purchase: per })
+        if (ue) { setSaving(false); toast.error(stockError(ue.message)); return }
+      }
       const { error } = await supabase.from('inventory_items').update(payload).eq('id', item.id)
       if (error) { setSaving(false); toast.error(error.message); return }
     } else {
-      const { data, error } = await supabase.from('inventory_items').insert({ ...payload, user_id: ownerId, quantity: 0 }).select('id').single()
-      if (error || !data) { setSaving(false); toast.error(error?.message ?? 'Could not save'); return }
+      const unitCols = split ? { unit: f.unit, purchase_unit: f.buy, per_purchase: per } : { unit: f.unit }
+      const { data, error } = await supabase.from('inventory_items').insert({ ...payload, ...unitCols, user_id: ownerId, quantity: 0 }).select('id').single()
+      if (error || !data) { setSaving(false); toast.error(error ? stockError(error.message) : 'Could not save'); return }
       id = data.id
       // Opening stock is recorded as a purchase: it shows in stock history, keeps the expiry date and (optionally) goes to Expenses
       if (opening > 0) {
@@ -108,13 +126,41 @@ export default function ProductDialog({ item, ownerId, isOwner, catLabel, servic
               )}
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="p-u">Counted in</Label>
-              <select id="p-u" className={selectCls} value={f.unit} onChange={(e) => setF({ ...f, unit: e.target.value })}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select>
+              <Label htmlFor="p-b">Bought as</Label>
+              <select id="p-b" className={selectCls} value={f.buy} onChange={(e) => { const b = e.target.value; setF({ ...f, buy: b, per: String(unitFactor(b, f.unit) ?? f.per) }) }}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select>
             </div>
           </div>
+          <div className="rounded-xl bg-[#f6f5fb] p-3 dark:bg-white/5">
+            <div className="grid grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="p-u">Used &amp; counted in</Label>
+                <select id="p-u" className={selectCls} value={f.unit} onChange={(e) => { const u = e.target.value; setF({ ...f, unit: u, per: String(unitFactor(f.buy, u) ?? f.per) }) }}>{UNITS.map((u) => <option key={u}>{u}</option>)}</select>
+              </div>
+              {split && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="p-per">1 {f.buy} holds</Label>
+                  <div className="relative">
+                    <Input id="p-per" type="number" min={0} step="any" value={std ?? f.per} disabled={std !== null} onChange={(e) => setF({ ...f, per: e.target.value })} className="pr-12" />
+                    <span className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-[12px] text-gray-400">{f.unit}</span>
+                  </div>
+                </div>
+              )}
+            </div>
+            <p className="mt-2 text-[12px] text-gray-500">
+              {split
+                ? `Buy and sell it by the ${f.buy}; services use it in ${f.unit}. Buying 10 ${f.buy} adds ${qtyText(10 * per)} ${f.unit}.`
+                : 'If you buy it in bottles but use it in grams or ml, choose the bottle under “Bought as”.'}
+            </p>
+            {item && unitsChanged && (
+              factor === null
+                ? <p className="mt-1.5 text-[12px] font-medium text-[#b42318]">{currentQty > 0 ? `This can’t be converted from ${item.unit}. Choose “Bought as: ${item.unit}” to say how much one holds.` : 'Only the label changes (nothing in stock yet).'}</p>
+                : factor !== 1 && <p className="mt-1.5 text-[12px] font-medium text-[#3c3591]">Stock, history and service usage are converted: {qtyText(currentQty)} {item.unit} become {qtyText(Math.round(currentQty * factor * 100) / 100)} {f.unit}. Stock value doesn’t change.</p>
+            )}
+          </div>
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1.5"><Label htmlFor="p-r">Reorder at</Label><Input id="p-r" type="number" min={0} step="any" value={f.reorder_level} onChange={(e) => setF({ ...f, reorder_level: e.target.value })} /></div>
-            <div className="space-y-1.5"><Label htmlFor="p-cost">Cost per {f.unit}</Label><Input id="p-cost" type="number" min={0} step="any" value={f.cost_price} onChange={(e) => setF({ ...f, cost_price: e.target.value })} /></div>
+            <div className="space-y-1.5"><Label htmlFor="p-r">Reorder at ({f.buy})</Label><Input id="p-r" type="number" min={0} step="any" value={f.reorder_level} onChange={(e) => setF({ ...f, reorder_level: e.target.value })} /></div>
+            <div className="space-y-1.5"><Label htmlFor="p-cost">Cost per {f.buy}</Label><Input id="p-cost" type="number" min={0} step="any" value={f.cost_price} onChange={(e) => setF({ ...f, cost_price: e.target.value })} />
+              {split && Number(f.cost_price) > 0 && per > 0 && <p className="text-[11.5px] text-gray-400">= {(Number(f.cost_price) / per).toFixed(per >= 100 ? 4 : 2)} per {f.unit}</p>}</div>
           </div>
           <p className="-mt-1 text-[12px] text-gray-500">Each location is warned when its own stock reaches the reorder level.</p>
           <div className="space-y-1.5">
@@ -130,7 +176,7 @@ export default function ProductDialog({ item, ownerId, isOwner, catLabel, servic
               <p className="text-sm font-semibold text-gray-900">Opening stock</p>
               <div className="mt-2 grid grid-cols-2 gap-3">
                 {needLoc && <div className="col-span-2"><LocationSelect id="p-loc" value={loc} onChange={setLoc} branches={branches} /></div>}
-                <div className="space-y-1.5"><Label htmlFor="p-q">Quantity</Label><Input id="p-q" type="number" min={0} step="any" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></div>
+                <div className="space-y-1.5"><Label htmlFor="p-q">Quantity ({f.buy})</Label><Input id="p-q" type="number" min={0} step="any" value={f.quantity} onChange={(e) => setF({ ...f, quantity: e.target.value })} /></div>
                 <div className="space-y-1.5"><Label htmlFor="p-x">Expiry date <span className="text-gray-400">(optional)</span></Label><Input id="p-x" type="date" value={f.expiry} onChange={(e) => setF({ ...f, expiry: e.target.value })} /></div>
               </div>
               {opening > 0 && Number(f.cost_price) > 0 && (
@@ -151,7 +197,7 @@ export default function ProductDialog({ item, ownerId, isOwner, catLabel, servic
             <p className="mt-0.5 text-[12.5px] text-gray-500">Shows under Products at checkout. Sales and service use both come out of the same stock.</p>
             {f.sell_in_pos && (
               <div className="mt-2.5 grid grid-cols-2 gap-3">
-                <div className="space-y-1.5"><Label htmlFor="p-sp">Selling price per {f.unit}</Label><Input id="p-sp" type="number" min={0} step="any" value={f.selling_price} onChange={(e) => setF({ ...f, selling_price: e.target.value })} /></div>
+                <div className="space-y-1.5"><Label htmlFor="p-sp">Selling price per {f.buy}</Label><Input id="p-sp" type="number" min={0} step="any" value={f.selling_price} onChange={(e) => setF({ ...f, selling_price: e.target.value })} /></div>
                 <div className="space-y-1.5"><Label>Margin</Label>
                   <p className="flex h-9 items-center rounded-[10px] bg-[#f6f5fb] px-3 text-sm font-semibold text-gray-900 dark:bg-white/5">
                     {Number(f.selling_price) > 0 ? `${Math.round(((Number(f.selling_price) - Number(f.cost_price || 0)) / Number(f.selling_price)) * 100)}%` : '—'}
@@ -166,7 +212,7 @@ export default function ProductDialog({ item, ownerId, isOwner, catLabel, servic
           <div className="rounded-xl border border-[#e6e5ef] p-3 dark:border-white/10">
             <p className="flex items-center gap-1.5 text-sm font-semibold text-gray-900"><Scissors className="size-4 text-[#8a80d9]" /> Used in services <span className="font-normal text-gray-400">(optional)</span></p>
             <p className="mt-0.5 text-[12.5px] text-gray-500">How much one service uses. It’s deducted automatically, at the location where the service is checked out.</p>
-            <p className="mt-1 text-[12px] text-gray-400">Tip: if one {f.unit} lasts about 20 services, enter 0.05 (1 ÷ 20).</p>
+            <p className="mt-1 text-[12px] text-gray-400">{split ? `Enter the ${f.unit} one service uses, e.g. 15.` : `Tip: if one ${f.unit} lasts about 20 services, enter 0.05 (1 ÷ 20).`}</p>
             <div className="mt-2.5 space-y-2">
               {links.map((l, i) => (
                 <div key={i} className="flex items-center gap-2">

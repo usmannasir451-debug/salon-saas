@@ -31,6 +31,8 @@ export type SalePayload = {
   balance_use: { membership_id: string; amount: number } | null
   gift_card: { code: string; amount: number } | null
   new_cards: { amount: number; tax: number; code: string; buyer_name: string; buyer_phone: string; recipient_name: string; expires: string; note?: string }[]
+  /** packages / memberships bought in this order (22 Dec update): price and tax as shown, checked by the database */
+  new_packages?: { kind: 'package' | 'membership'; id: string; price: number; tax: number }[]
   payments: { method: string; amount: number }[]
   tendered?: number | null
   change_to_wallet?: boolean
@@ -48,6 +50,7 @@ export type SaleResult = {
   change_to_wallet?: number
   wallet_balance?: number | null
   cards: { code: string; amount: number; tax: number }[]
+  packages?: { kind: string; id: string; name: string; price: number; tax: number }[]
   created_at: string
 }
 
@@ -64,8 +67,15 @@ const MESSAGES: Record<string, string> = {
   BALANCE_INSUFFICIENT: 'The client’s prepaid balance is too low',
   MEMBERSHIP_USED_UP: 'That membership service has already been used up',
   PACKAGE_USED_UP: 'That package service has already been used up',
+  PACKAGE_NEEDS_CLIENT: 'Add the client’s phone number — the package or membership is started for them',
+  PACKAGE_NOT_FOUND: 'That package or membership isn’t available any more. Refresh and choose again.',
+  PACKAGE_PRICE_CHANGED: 'The package price was changed. Remove it from the order and add it again.',
+  PREPAID_PLAN_NOT_AT_CHECKOUT: 'Prepaid-credit memberships are sold from Memberships',
+  PACKAGE_NOT_ACTIVE: 'That package is no longer active',
+  PACKAGE_EXPIRED: 'That package has expired',
+  PACKAGE_OTHER_CLIENT: 'That package belongs to another client',
+  MEMBERSHIP_OTHER_CLIENT: 'That membership belongs to another client',
   MEMBERSHIP_NOT_FOUND: 'That membership is no longer active',
-  PACKAGE_NOT_FOUND: 'That package wasn’t found',
   INVALID_SERVICE: 'One of the services no longer exists. Refresh the page and try again.',
   INVALID_PRODUCT: 'One of the products no longer exists. Refresh the page and try again.',
   INVALID_REFERENCE: 'The staff member, branch or appointment is no longer available. Refresh the page.',
@@ -119,6 +129,9 @@ export async function completeSale(sb: SupabaseClient, ownerId: string, p: SaleP
   let { data, error } = await sb.rpc('complete_sale_v2', { p })
   if (error && missingFunction(error) && /complete_sale_v2/.test(error.message)) ({ data, error } = await sb.rpc('complete_sale', { p }))
   if (!error) return data as SaleResult
+  if (p.new_packages?.length && /PAYMENT_MISMATCH|EMPTY_ORDER/.test(error.message)) {
+    throw new Error('Selling packages at checkout needs the 22 Dec database update (20261222_limits_units_roles.sql).')
+  }
   const split = p.payments.filter((x) => x.amount > 0).length > 1
   // a database without the 12 Dec update accepts one payment method only
   if (split && (missingFunction(error) || error.message.includes('INVALID_PAYMENT'))) throw new Error(SPLIT_NEEDS_UPDATE)

@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { qtyAt, qtyText, stockError, type InvItem, type StockLevel } from '@/lib/inventory'
+import { qtyAt, qtyText, stockError, type InvItem, type StockLevel, stockText } from '@/lib/inventory'
 import { LocationSelect, selectCls, type BranchLite } from './shared'
 
 export type MoveKind = 'used' | 'damaged' | 'count' | 'transfer'
@@ -66,7 +66,7 @@ export default function MoveDialog({ item, initialKind, levels, branches, branch
     <Dialog open onOpenChange={(o) => { if (!o) onClose() }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader><DialogTitle>{item.name}</DialogTitle></DialogHeader>
-        {have !== null && <p className="-mt-2 text-sm text-gray-500">In stock{multi && here ? ` at ${branches.find((b) => b.id === here)?.name}` : ''}: <span className="font-semibold text-gray-900">{qtyText(have)} {item.unit}</span></p>}
+        {have !== null && <p className="-mt-2 text-sm text-gray-500">In stock{multi && here ? ` at ${branches.find((b) => b.id === here)?.name}` : ''}: <span className="font-semibold text-gray-900">{stockText(have, item)}</span></p>}
         <div role="tablist" aria-label="What happened" className={`grid gap-1 rounded-[11px] bg-[#ecebf3] p-[3px] text-[13px] dark:bg-muted ${opts.length === 4 ? 'grid-cols-4' : 'grid-cols-3'}`}>
           {opts.map((o) => (
             <button key={o.k} role="tab" aria-selected={kind === o.k} type="button" onClick={() => setKind(o.k)} className={`flex items-center justify-center gap-1 rounded-[8px] px-2 py-1.5 font-medium transition ${kind === o.k ? 'bg-card text-gray-900 shadow-sm' : 'text-gray-500'}`}><o.icon className="size-3.5" /> {o.label}</button>
@@ -95,7 +95,7 @@ export default function MoveDialog({ item, initialKind, levels, branches, branch
           </div>
           <div className="space-y-1.5">
             <Label>{kind === 'transfer' ? 'Left here' : 'After this'}</Label>
-            <p className="flex h-9 items-center rounded-[10px] bg-[#f6f5fb] px-3 text-sm font-semibold text-gray-900 dark:bg-white/5">{preview === null ? '—' : `${qtyText(preview)} ${item.unit}`}</p>
+            <p className="flex h-9 items-center rounded-[10px] bg-[#f6f5fb] px-3 text-sm font-semibold text-gray-900 dark:bg-white/5">{preview === null ? '—' : stockText(preview, item)}</p>
           </div>
         </div>
         <div className="space-y-1.5"><Label htmlFor="mv-n">Note <span className="text-gray-400">(optional)</span></Label><Input id="mv-n" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Reason" /></div>

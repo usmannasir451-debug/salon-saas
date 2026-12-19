@@ -8,13 +8,13 @@ import { useUserContext } from '@/components/RoleContext'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import {
+import { LayoutDashboard,
   AlertTriangle, ArrowDownToLine, BarChart3, Boxes, CalendarClock, History, Link2, Minus, Package, PackageX, Pencil,
   Plus, Search, ShoppingCart, Trash2, Truck, Wallet,
 } from 'lucide-react'
 import {
   EXPIRY_SOON_DAYS, expiryLabel, nextExpiry, qtyAt, qtyText, stockStatus, stockedAt, stockValue, daysUntil,
-  type InvItem, type LocationKey, type StockBatch, type StockLevel, type Supplier,
+  type InvItem, type LocationKey, type StockBatch, type StockLevel, type Supplier, stockText, perBuy, buyUnit,
 } from '@/lib/inventory'
 import { KIND_META, PRESET_CATEGORIES, selectCls, type BranchLite } from '@/components/inventory/shared'
 import ProductDialog from '@/components/inventory/ProductDialog'
@@ -23,21 +23,23 @@ import PurchaseDialog from '@/components/inventory/PurchaseDialog'
 import PurchasesTab from '@/components/inventory/PurchasesTab'
 import SuppliersTab, { type PurchaseRow } from '@/components/inventory/SuppliersTab'
 import StockReportTab from '@/components/inventory/StockReportTab'
+import InsightsTab from '@/components/inventory/InsightsTab'
+import { can } from '@/lib/permissions'
 
 type Movement = {
   id: string; item_id: string; adjustment: number; reason: string; adjusted_by: string | null
   kind: string | null; quantity_after: number | null; created_at: string; branch_id: string | null
 }
 type Usage = { service_id: string; item_id: string; quantity: number }
-type Tab = 'products' | 'purchases' | 'suppliers' | 'history' | 'reports'
+type Tab = 'dashboard' | 'products' | 'purchases' | 'suppliers' | 'history' | 'reports'
 
 const LOC_KEY = 'sf.inventoryLocation'
 
 export default function InventoryPage() {
   const { ownerId, role, isOwner, permissions } = useUserContext()
   const { formatAmount } = useCurrency()
-  const canManage = isOwner || role === 'manager' || role === 'regional_manager' || (permissions ?? []).includes('inventory')
-  const canDelete = isOwner || role === 'manager' || role === 'regional_manager'
+  const canManage = can({ isOwner, role, permissions }, 'inventory_manage')
+  const canDelete = can({ isOwner, role, permissions }, 'supervise')
 
   const [items, setItems] = useState<InvItem[]>([])
   const [levels, setLevels] = useState<StockLevel[]>([])
@@ -52,7 +54,8 @@ export default function InventoryPage() {
   const [loading, setLoading] = useState(true)
   const [needsUpdate, setNeedsUpdate] = useState(false)
   const [loc, setLoc] = useState<LocationKey>('all')
-  const [tab, setTab] = useState<Tab>('products')
+  const [tabPick, setTab] = useState<Tab>('dashboard')
+  const tab: Tab = tabPick
   const [q, setQ] = useState('')
   const [cat, setCat] = useState('')
   const [lowOnly, setLowOnly] = useState(false)
@@ -65,7 +68,7 @@ export default function InventoryPage() {
   const load = useCallback(async () => {
     const supabase = createClient()
     const [i, m, u, s, c, b, lv, bt, sp, pu] = await Promise.all([
-      supabase.from('inventory_items').select('id, name, category, quantity, unit, reorder_level, cost_price, supplier, supplier_id, selling_price, sell_in_pos').eq('user_id', ownerId).order('name'),
+      supabase.from('inventory_items').select('*').eq('user_id', ownerId).order('name'),
       supabase.from('stock_adjustments').select('id, item_id, adjustment, reason, adjusted_by, kind, quantity_after, created_at, branch_id').eq('user_id', ownerId).order('created_at', { ascending: false }).limit(400),
       supabase.from('service_products').select('service_id, item_id, quantity').eq('owner_id', ownerId),
       supabase.from('services').select('id, name').eq('user_id', ownerId).order('name'),
@@ -215,7 +218,7 @@ export default function InventoryPage() {
                 {restock.slice(0, 8).map(({ it, l, qty }) => (
                   <span key={it.id + l} className="inline-flex items-center gap-2 rounded-full bg-white py-1 pr-1 pl-3 text-[13px] ring-1 ring-[#f6d7c2] dark:bg-white/5 dark:ring-white/10">
                     <span className="font-medium text-gray-900">{it.name}{multi && l ? <span className="font-normal text-gray-500"> · {branchName[l]}</span> : null}</span>
-                    <span className={qty <= 0 ? 'text-[#b42318]' : 'text-[#9a4a12]'}>{qtyText(qty)} {it.unit}</span>
+                    <span className={qty <= 0 ? 'text-[#b42318]' : 'text-[#9a4a12]'}>{stockText(qty, it)}</span>
                     {canManage && <button onClick={() => setBuying({ kind: 'purchase', itemId: it.id })} className="rounded-full bg-[#1f1d4f] px-2.5 py-0.5 text-[12px] font-medium text-white hover:bg-[#2b2867]">Reorder</button>}
                   </span>
                 ))}
@@ -231,7 +234,7 @@ export default function InventoryPage() {
                   return (
                     <li key={b.id} className="flex flex-wrap items-center gap-x-2 text-[13px]">
                       <span className="font-medium text-gray-900">{it.name}</span>
-                      <span className="text-gray-500">{qtyText(b.quantity_left)} {it.unit}{multi && b.branch_id ? ` · ${branchName[b.branch_id]}` : ''}</span>
+                      <span className="text-gray-500">{stockText(b.quantity_left, it)}{multi && b.branch_id ? ` · ${branchName[b.branch_id]}` : ''}</span>
                       <span className={d < 0 ? 'font-semibold text-[#b42318]' : 'text-[#9a4a12]'}>{expiryLabel(d)}</span>
                       {canManage && d < 0 && <button onClick={() => { if (b.branch_id && loc === 'all') chooseLoc(b.branch_id); setMoving({ item: it, kind: 'damaged' }) }} className="text-[12px] font-medium text-[#1f1d4f] underline-offset-2 hover:underline dark:text-[#cfcbf2]">Write off</button>}
                     </li>
@@ -245,7 +248,7 @@ export default function InventoryPage() {
 
       {/* Tabs */}
       <div role="tablist" aria-label="Inventory sections" className="flex items-center gap-1 overflow-x-auto rounded-[11px] bg-[#ecebf3] p-[3px] text-sm sm:w-fit dark:bg-muted">
-        {([['products', 'Products', Boxes], ['purchases', 'Purchases', ShoppingCart], ['suppliers', 'Suppliers', Truck], ['history', 'Stock history', History], ...(canManage ? [['reports', 'Reports', BarChart3] as const] : [])] as const).map(([k, l, I]) => (
+        {([['dashboard', 'Dashboard', LayoutDashboard], ['products', 'Products', Boxes], ['purchases', 'Purchases', ShoppingCart], ['suppliers', 'Suppliers', Truck], ['history', 'Stock history', History], ['reports', 'Reports', BarChart3]] as const).map(([k, l, I]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] px-3.5 py-1.5 font-medium transition ${tab === k ? 'bg-card text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}><I className="size-4" /> {l}</button>
         ))}
       </div>
@@ -312,7 +315,7 @@ export default function InventoryPage() {
                           {st === 'none' ? <span className="text-[12.5px] text-gray-400">Not stocked here</span> : (
                             <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[12.5px] font-semibold ${st === 'out' ? 'bg-[#fde2e2] text-[#b42318]' : st === 'low' ? 'bg-[#fce1cf] text-[#9a4a12]' : 'bg-[#d3eedb] text-[#14532f]'}`}>
                               <span className={`size-1.5 rounded-full ${st === 'out' ? 'bg-[#b42318]' : st === 'low' ? 'bg-[#e07b2c]' : 'bg-[#1f9a70]'}`} />
-                              {qtyText(qty)} {it.unit}
+                              {stockText(qty, it)}
                             </span>
                           )}
                           {loc === 'all' && multi && here.length > 0 && <p className="mt-1 text-[12px] text-gray-500">{branches.filter((b) => here.includes(b.id)).map((b) => `${b.name} ${qtyText(qtyAt(levels, it.id, b.id))}`).join(' · ')}</p>}
@@ -320,8 +323,8 @@ export default function InventoryPage() {
                         <td className="px-3 py-3 text-[12.5px]">
                           {exp ? <span className={exp.days < 0 ? 'font-semibold text-[#b42318]' : exp.days <= EXPIRY_SOON_DAYS ? 'text-[#9a4a12]' : 'text-gray-500'} title={exp.date}>{expiryLabel(exp.days)}</span> : <span className="text-gray-400">—</span>}
                         </td>
-                        <td className="px-3 py-3 text-right tabular-nums text-gray-600">{qtyText(it.reorder_level)}</td>
-                        <td className="px-3 py-3 text-right tabular-nums text-gray-600">{formatAmount(it.cost_price)}</td>
+                        <td className="px-3 py-3 text-right tabular-nums text-gray-600">{qtyText(Math.round((it.reorder_level / perBuy(it)) * 100) / 100)}{perBuy(it) !== 1 ? <span className="text-[11.5px] text-gray-400"> {buyUnit(it)}</span> : null}</td>
+                        <td className="px-3 py-3 text-right tabular-nums text-gray-600">{formatAmount(it.cost_price * perBuy(it))}{perBuy(it) !== 1 ? <span className="block text-[11.5px] text-gray-400">per {buyUnit(it)}</span> : null}</td>
                         <td className="px-3 py-3 text-right tabular-nums">{it.sell_in_pos && it.selling_price != null ? <span className="font-medium text-[#0f4f4c] dark:text-[#a9e2e0]">{formatAmount(it.selling_price)}</span> : <span className="text-[12.5px] text-gray-400">Salon use</span>}</td>
                         <td className="px-3 py-3 text-right font-medium tabular-nums text-gray-900">{formatAmount(Math.max(0, qty) * it.cost_price)}</td>
                         <td className="max-w-[200px] px-3 py-3">
@@ -361,7 +364,10 @@ export default function InventoryPage() {
           formatAmount={formatAmount} onChanged={() => void load()} />
       )}
 
-      {tab === 'reports' && canManage && (
+      {tab === 'dashboard' && (
+        <InsightsTab branchId={loc === 'all' ? null : loc || null} branches={branches} formatAmount={formatAmount} />
+      )}
+      {tab === 'reports' && (
         <StockReportTab branchId={loc === 'all' ? null : loc || null} branches={branches} catLabel={catLabel} formatAmount={formatAmount} />
       )}
 

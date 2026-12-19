@@ -23,6 +23,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react'
 import { BulkImportDialog } from '@/components/import/BulkImportDialog'
+import { can } from '@/lib/permissions'
 
 const SEGMENT_STYLE: Record<SegmentKey, { icon: React.ElementType; tint: string }> = {
   new: { icon: Sparkles, tint: 'bg-[#e0daf8] text-[#3c3591]' },
@@ -51,7 +52,8 @@ type SortKey = 'spend' | 'visits' | 'last' | 'name'
 const PAGE = 50
 
 export default function ClientsPage() {
-  const { role, ownerId } = useUserContext()
+  const { role, ownerId, isOwner, permissions } = useUserContext()
+  const canEditClients = can({ isOwner, role, permissions }, 'clients_edit')
   const [importOpen, setImportOpen] = useState(false)
   const router = useRouter()
   const { formatAmount } = useCurrency()
@@ -166,8 +168,8 @@ export default function ClientsPage() {
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={exportCsv} disabled={!filtered.length} className="gap-1.5"><Download className="size-4" /> Export{anyFilter ? ' list' : ''}</Button>
-          <Button variant="outline" onClick={() => setImportOpen(true)} className="gap-1.5"><FileSpreadsheet className="size-4" /> Import / update</Button>
-          <Button onClick={() => setAddOpen(true)} className="gap-1.5"><UserPlus className="size-4" /> Add client</Button>
+          {canEditClients && <Button variant="outline" onClick={() => setImportOpen(true)} className="gap-1.5"><FileSpreadsheet className="size-4" /> Import / update</Button>}
+          {canEditClients && <Button onClick={() => setAddOpen(true)} className="gap-1.5"><UserPlus className="size-4" /> Add client</Button>}
         </div>
       </div>
 

@@ -6,7 +6,27 @@ import { Select as SelectPrimitive } from "@base-ui/react/select"
 import { cn } from "@/lib/utils"
 import { ChevronDownIcon, CheckIcon, ChevronUpIcon } from "lucide-react"
 
-const Select = SelectPrimitive.Root
+// Shows the chosen option's label (never its raw value, such as a database ID): the labels are
+// collected from the SelectItem elements inside, unless `items` is given.
+function collectItems(node: React.ReactNode, out: { value: unknown; label: React.ReactNode }[]) {
+  React.Children.forEach(node, (child) => {
+    if (!React.isValidElement(child)) return
+    const props = child.props as { value?: unknown; children?: React.ReactNode }
+    if (child.type === SelectItem) { out.push({ value: props.value, label: props.children }); return }
+    if (props.children) collectItems(props.children, out)
+  })
+}
+
+function Select<Value, Multiple extends boolean | undefined = false>(props: SelectPrimitive.Root.Props<Value, Multiple>) {
+  let items = (props as { items?: unknown }).items
+  if (items === undefined) {
+    const found: { value: unknown; label: React.ReactNode }[] = []
+    collectItems(props.children, found)
+    if (found.length) items = found
+  }
+  const Root = SelectPrimitive.Root as unknown as React.ComponentType<Record<string, unknown>>
+  return <Root {...(props as Record<string, unknown>)} items={items} />
+}
 
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
   return (

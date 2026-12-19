@@ -4,7 +4,7 @@ import { formatInvoiceNo } from '@/lib/checkout/sale'
 /** One receipt, as returned by receipt_data / public_receipt (20261211_orders_receipts.sql). */
 export type Receipt = {
   id?: string
-  kind: 'sale' | 'gift_card_sale' | 'refund' | 'wallet_topup'
+  kind: 'sale' | 'gift_card_sale' | 'package_sale' | 'refund' | 'wallet_topup'
   invoice_no: number
   created_at: string
   receipt_token?: string
@@ -19,6 +19,7 @@ export type Receipt = {
   service_tax?: number | null; product_tax?: number | null; service_tax_rate?: number | null; product_tax_rate?: number | null
   gift_card_used: number; gift_card_code: string | null
   cards_sold: { code: string; amount: number; tax: number; status: string }[]
+  packages_sold?: { kind: 'package' | 'membership'; name: string; amount: number; tax: number; rate: number | null; expires: string | null }[] | null
   payments: { method: string; type: string; label: string; amount: number }[]
   amount: number
   tendered: number | null
@@ -79,6 +80,15 @@ export function receiptTotals(r: Receipt) {
   for (const c of r.cards_sold) rows.push({ label: `Gift card ${c.code}`, value: money(r, c.amount) })
   const cardTax = r.cards_sold.reduce((t, c) => t + n(c.tax), 0)
   if (cardTax > 0) rows.push({ label: 'Tax on gift cards', value: money(r, cardTax) })
+  // packages / memberships bought in this order: taxed once, here (services used from them later aren't taxed again)
+  const pkgs = r.packages_sold ?? []
+  for (const k of pkgs) rows.push({ label: `${k.kind === 'membership' ? 'Membership' : 'Package'}: ${k.name}${k.expires ? ` (valid to ${k.expires})` : ''}`, value: money(r, n(k.amount)) })
+  const pkgTax = pkgs.reduce((t, k) => t + n(k.tax), 0)
+  if (pkgTax > 0) {
+    const rates = [...new Set(pkgs.filter((k) => n(k.tax) > 0).map((k) => n(k.rate)))]
+    rows.push({ label: `Tax on packages${rates.length === 1 && rates[0] ? ` (${rates[0]}%)` : ''}`, value: money(r, pkgTax) })
+  }
+  if (!isSale && (r.cards_sold.length + pkgs.length) > 1) rows.push({ label: 'Total', value: money(r, n(r.amount)), strong: true })
   if (n(r.tip) > 0) rows.push({ label: 'Tip', value: money(r, r.tip) })
   return rows
 }

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import { mapRows, parseCsv, toCsv, headerKey } from '../lib/import/spec'
 import { readXlsx, excelDate } from '../lib/import/xlsx-read'
+import { stockText, changeFactor, unitFactor, perBuy, buyUnit } from '../lib/inventory'
+import { togglePerm, can, ROLE_TEMPLATES, ALL_PERMS } from '../lib/permissions'
 import { xlsxBlob } from '../lib/xlsx'
 import crypto from 'node:crypto'
 import { accessState } from '../lib/billing/access'
@@ -636,6 +638,36 @@ async function main() {
     const m = mapRows('services', await readXlsx(ab))
     assert.deepEqual(m.records, [{ name: 'Blow-dry', price: '30', duration: '40' }])
   })
+
+    await t('units: stock shown in counting and bought units', () => {
+      const sh = { unit: 'g', purchase_unit: 'bottle', per_purchase: 500 }
+      assert.equal(stockText(6985, sh), '6985 g · 13.97 bottle')
+      assert.equal(stockText(4, { unit: 'pcs', purchase_unit: null, per_purchase: 1 }), '4 pcs')
+      assert.equal(perBuy(sh), 500); assert.equal(buyUnit(sh), 'bottle'); assert.equal(perBuy({ purchase_unit: null, per_purchase: 500 }), 1)
+    })
+    await t('units: conversion factor matches the database rule', () => {
+      assert.equal(unitFactor('kg', 'g'), 1000); assert.equal(unitFactor('L', 'ml'), 1000); assert.equal(unitFactor('g', 'ml'), null)
+      assert.equal(changeFactor({ unit: 'bottle' }, { unit: 'g', purchase_unit: 'bottle', per_purchase: 500 }), 500)
+      assert.equal(changeFactor({ unit: 'g', purchase_unit: 'bottle', per_purchase: 500 }, { unit: 'bottle', purchase_unit: null, per_purchase: 1 }), 0.002)
+      assert.equal(changeFactor({ unit: 'g', purchase_unit: 'bottle', per_purchase: 500 }, { unit: 'g', purchase_unit: 'bottle', per_purchase: 450 }), 1)
+      assert.equal(changeFactor({ unit: 'pcs' }, { unit: 'box', purchase_unit: null, per_purchase: 1 }), null)
+    })
+
+    await t('permissions: actions need their page, and leave with it', () => {
+      assert.deepEqual(togglePerm([], 'orders_refund', true).sort(), ['orders', 'orders_refund'])
+      assert.deepEqual(togglePerm(['orders', 'orders_details', 'orders_refund', 'walkin'], 'orders', false).sort(), ['walkin'])
+      assert.deepEqual(togglePerm(['orders', 'orders_refund'], 'orders_refund', false), ['orders'])
+    })
+    await t('permissions: owner can do all; a role only what it lists; older roles keep their access', () => {
+      assert.equal(can({ isOwner: true }, 'orders_refund'), true)
+      assert.equal(can({ role: 'cashier', permissions: ['walkin', 'orders'] }, 'orders_refund'), false)
+      assert.equal(can({ role: 'cashier', permissions: ['walkin', 'orders'] }, 'orders'), true)
+      assert.equal(can({ role: 'manager', permissions: null }, 'orders_refund'), true)
+      assert.equal(can({ role: 'cashier', permissions: null }, 'orders_refund'), false)
+      const cashier = ROLE_TEMPLATES.find((r) => r.name === 'Cashier')!
+      assert.ok(!cashier.permissions.includes('orders_refund') && cashier.permissions.includes('walkin'))
+      assert.equal(new Set(ALL_PERMS.map((p) => p.key)).size, ALL_PERMS.length)
+    })
 
   console.log(`\n${passed} passed`)
 }

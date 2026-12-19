@@ -80,9 +80,10 @@ export function BulkImportDialog({ kind, ownerId, open, onOpenChange, onImported
   const [preview, setPreview] = useState<(Preview & { file: string; records: Record<string, string>[]; rowNumbers: number[]; unknown: string[]; skipped: number }) | null>(null)
   const [filter, setFilter] = useState<'all' | 'new' | 'update' | 'error' | 'unchanged'>('all')
   const [showGuide, setShowGuide] = useState(false)
+  const [done, setDone] = useState<Preview & { skipped: number; rowNumbers: number[] } | null>(null)
   const [one, many] = NOUN[kind]
 
-  function reset() { setPreview(null); setFilter('all'); if (fileRef.current) fileRef.current.value = '' }
+  function reset() { setPreview(null); setDone(null); setFilter('all'); if (fileRef.current) fileRef.current.value = '' }
   function close(o: boolean) { if (!o) reset(); onOpenChange(o) }
 
   async function exportCurrent() {
@@ -118,15 +119,25 @@ export function BulkImportDialog({ kind, ownerId, open, onOpenChange, onImported
     setBusy('')
   }
 
-  async function commit() {
+  async function commit(skipErrors = false) {
     if (!preview) return
     setBusy('commit')
-    const { data, error } = await sb.rpc(RPC[kind], { p_rows: preview.records, p_commit: true })
+    const { data, error } = await sb.rpc(RPC[kind], skipErrors ? { p_rows: preview.records, p_commit: true, p_skip_errors: true } : { p_rows: preview.records, p_commit: true })
     setBusy('')
-    if (error) { toast.error(readError(error.message, kind)); return }
-    const c = (data as Preview).counts
+    if (error) {
+      toast.error(/p_skip_errors|could not find the function/i.test(error.message) ? 'Saving only the OK rows needs the 22 Dec database update (20261222_limits_units_roles.sql).' : readError(error.message, kind))
+      return
+    }
+    const r = data as Preview & { skipped?: number }
+    const c = r.counts
+    onImported()
+    if (c.error > 0) {
+      setDone({ ...r, skipped: r.skipped ?? c.error, rowNumbers: preview.rowNumbers }); setPreview(null); setFilter('error')
+      toast.success(`Imported ${c.new} new and ${c.update} updated — ${c.error} ${c.error === 1 ? 'row' : 'rows'} refused`)
+      return
+    }
     toast.success(`Imported: ${c.new} new, ${c.update} updated${c.unchanged ? `, ${c.unchanged} unchanged` : ''}`)
-    reset(); onOpenChange(false); onImported()
+    reset(); onOpenChange(false)
   }
 
   const rows = preview ? preview.rows.filter((r) => filter === 'all' || r.action === filter) : []
@@ -138,7 +149,25 @@ export function BulkImportDialog({ kind, ownerId, open, onOpenChange, onImported
     <Dialog open={open} onOpenChange={close}>
       <DialogContent className="max-h-[92vh] overflow-y-auto sm:max-w-3xl">
         <DialogHeader><DialogTitle>Import or update {many}</DialogTitle></DialogHeader>
-        {!preview ? (
+        {done ? (
+          <div className="space-y-4">
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl bg-emerald-50 p-3"><p className="text-2xl font-bold text-emerald-700">{done.counts.new}</p><p className="text-xs text-emerald-800">added</p></div>
+              <div className="rounded-xl bg-blue-50 p-3"><p className="text-2xl font-bold text-blue-700">{done.counts.update}</p><p className="text-xs text-blue-800">updated</p></div>
+              <div className="rounded-xl bg-red-50 p-3"><p className="text-2xl font-bold text-red-700">{done.counts.error}</p><p className="text-xs text-red-800">refused — not saved</p></div>
+            </div>
+            <p className="text-sm text-gray-600">These rows were not saved. Fix them in your file and upload it again — rows already saved will show as “No change”.</p>
+            <ul className="max-h-[46vh] divide-y divide-gray-100 overflow-y-auto rounded-xl border border-gray-200">
+              {done.rows.filter((r) => r.action === 'error').map((r) => (
+                <li key={r.row} className="px-3 py-2.5 text-sm">
+                  <span className="mr-2 text-xs text-gray-400">Row {done.rowNumbers[r.row - 1] ?? r.row + 1}</span><span className="font-medium text-gray-900">{r.label || '(no name)'}</span>
+                  <ul className="mt-1 space-y-0.5 text-xs text-red-700">{r.errors.map((e, i) => <li key={i} className="flex gap-1"><AlertCircle className="mt-0.5 size-3 shrink-0" />{e}</li>)}</ul>
+                </li>
+              ))}
+            </ul>
+            <div className="flex justify-end"><Button onClick={() => close(false)}>Done</Button></div>
+          </div>
+        ) : !preview ? (
           <div className="space-y-4">
             <p className="text-sm text-gray-600">Add many {many} at once, or change existing ones in Excel. Nothing is saved until you’ve checked the preview and confirmed.</p>
             <div className="grid gap-3 sm:grid-cols-3">
@@ -227,12 +256,17 @@ export function BulkImportDialog({ kind, ownerId, open, onOpenChange, onImported
               )}
             </div>
             {c!.error > 0
-              ? <p className="flex items-start gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-800"><AlertCircle className="mt-0.5 size-4 shrink-0" />Fix the {c!.error} {c!.error === 1 ? 'row' : 'rows'} with errors in your file and upload it again. Nothing is imported until every row is OK.</p>
+              ? <p className="flex items-start gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-800"><AlertCircle className="mt-0.5 size-4 shrink-0" />{c!.error} {c!.error === 1 ? 'row has' : 'rows have'} errors and can’t be saved. Fix them in your file and upload again{todo > 0 ? <>, or import only the {todo} {todo === 1 ? 'row' : 'rows'} that are OK — the rest are refused and listed afterwards</> : ''}.</p>
               : todo === 0 ? <p className="flex items-start gap-2 rounded-lg bg-gray-50 p-3 text-sm text-gray-700"><CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />Everything in this file is already saved. Nothing to import.</p>
               : null}
             <div className="flex flex-wrap justify-end gap-2">
               <Button variant="outline" onClick={reset}>Cancel</Button>
-              <Button onClick={commit} disabled={busy === 'commit' || c!.error > 0 || todo === 0} className="gap-1.5">
+              {c!.error > 0 && todo > 0 && (
+                <Button variant="outline" onClick={() => void commit(true)} disabled={busy === 'commit'} className="gap-1.5">
+                  {busy === 'commit' && <Loader2 className="size-4 animate-spin" />} Import {todo} OK, skip {c!.error}
+                </Button>
+              )}
+              <Button onClick={() => void commit()} disabled={busy === 'commit' || c!.error > 0 || todo === 0} className="gap-1.5">
                 {busy === 'commit' && <Loader2 className="size-4 animate-spin" />}
                 Import {c!.new ? `${c!.new} new` : ''}{c!.new && c!.update ? ' and ' : ''}{c!.update ? `update ${c!.update}` : ''}{!todo ? '' : ''}
               </Button>

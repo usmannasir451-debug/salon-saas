@@ -328,3 +328,8 @@ select cron.schedule(
 
 1. **Database:** open `supabase/migrations/20261221_imports_tax_notices.sql`, copy everything, paste into the SQL Editor and Run (after the 20261220 file). Your current tax rate is copied to both the service tax and the product tax, so totals stay exactly the same until you change them. Old sales keep the tax they were charged.
 2. **Check:** Settings shows separate **Service tax** and **Product tax** switches; Services, Staff and Clients have an **Import / export** button; Orders has a **Print receipt** button.
+
+## 28. Plan limits, inventory units & dashboard, packages at checkout, roles & permissions (22 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261222_limits_units_roles.sql`, copy everything, paste into the SQL Editor and Run (after the 20261221 file). Existing roles keep exactly what they can do today; refunds stay with roles that could already refund (managers).
+2. **Check:** Team → Users & roles → Roles shows the new permission list (Orders → Refund is separate). Inventory opens on a Dashboard tab. Checkout has "Sell a package or membership".

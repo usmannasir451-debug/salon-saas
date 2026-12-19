@@ -117,7 +117,11 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
     const permSet = new Set(permissions)
     allowedPaths = Object.entries(PERM_TO_HREF).filter(([key]) => permSet.has(key)).map(([, href]) => href)
     if (allowedPaths.includes('/reports/pnl')) allowedPaths.push('/reports/sales', '/reports/insights', '/reports/tips')
-    if (allowedPaths.includes('/walkin')) allowedPaths.push('/gift-cards', '/orders', '/shifts')
+    if (allowedPaths.includes('/walkin')) allowedPaths.push('/shifts')
+    // orders and gift cards are their own permissions; older lists without them keep what checkout gave
+    const detailed = permSet.has('v2') || permSet.has('orders') || permSet.has('gift_cards')
+    if (permSet.has('orders') || (!detailed && allowedPaths.includes('/walkin'))) allowedPaths.push('/orders')
+    if (permSet.has('gift_cards') || (!detailed && allowedPaths.includes('/walkin'))) allowedPaths.push('/gift-cards')
   } else {
     allowedPaths = ROLE_NAV[role]
   }

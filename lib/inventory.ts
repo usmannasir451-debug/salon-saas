@@ -7,6 +7,41 @@ export type InvItem = {
   id: string; name: string; category: string; quantity: number; unit: string
   reorder_level: number; cost_price: number; supplier: string | null; supplier_id: string | null
   selling_price: number | null; sell_in_pos: boolean
+  /** bought in a bigger unit (e.g. 'bottle') holding per_purchase of `unit` (e.g. 500 g); null = bought as counted */
+  purchase_unit?: string | null; per_purchase?: number | null
+}
+
+// ── Units: bought in one unit, used in another ──────────────────────────────
+/** the unit a product is bought (and sold at checkout) in */
+export const buyUnit = (it: Pick<InvItem, 'unit' | 'purchase_unit'>) => it.purchase_unit || it.unit
+/** how many counting units one bought unit holds (1 when bought as counted) */
+export const perBuy = (it: Pick<InvItem, 'per_purchase' | 'purchase_unit'>) => (it.purchase_unit ? Math.max(Number(it.per_purchase) || 1, 1e-9) : 1)
+
+/** "6985 g · 13.97 bottle" — counting units, plus bought units when they differ */
+export function stockText(qty: number, it: Pick<InvItem, 'unit' | 'purchase_unit' | 'per_purchase'>) {
+  const base = `${qtyText(qty)} ${it.unit}`
+  if (!it.purchase_unit || perBuy(it) === 1) return base
+  return `${base} · ${qtyText(Math.round((qty / perBuy(it)) * 100) / 100)} ${it.purchase_unit}`
+}
+
+/** Standard conversions: how many `to` one `from` is (kg→g 1000, L→ml 1000), or null. */
+export function unitFactor(from: string, to: string): number | null {
+  const a = from.toLowerCase(), b = to.toLowerCase()
+  if (a === b) return 1
+  const pairs: Record<string, number> = { 'kg>g': 1000, 'g>kg': 0.001, 'l>ml': 1000, 'ml>l': 0.001 }
+  return pairs[`${a}>${b}`] ?? null
+}
+
+/**
+ * Same rule as the database (set_item_units): how many new counting units one old counting unit becomes,
+ * or null when it can't tell (then the change is only allowed while the product has no stock or history).
+ */
+export function changeFactor(old: { unit: string; purchase_unit?: string | null; per_purchase?: number | null }, next: { unit: string; purchase_unit: string | null; per_purchase: number }): number | null {
+  const std = unitFactor(old.unit, next.unit)
+  if (std !== null) return std
+  if (next.purchase_unit && next.purchase_unit.toLowerCase() === old.unit.toLowerCase()) return next.per_purchase
+  if (old.purchase_unit && old.purchase_unit.toLowerCase() === next.unit.toLowerCase()) return 1 / (Number(old.per_purchase) || 1)
+  return null
 }
 export type StockLevel = { item_id: string; branch_id: string | null; quantity: number }
 export type StockBatch = { id: string; item_id: string; branch_id: string | null; expiry_date: string | null; quantity_left: number }
@@ -102,6 +137,9 @@ export function stockError(message: string): string {
   if (message.includes('BAD_TRANSFER')) return 'Choose two different locations'
   if (message.includes('PRODUCT_NOT_FOUND')) return 'One of the products no longer exists. Refresh and try again.'
   if (message.includes('BAD_QUANTITY')) return 'Enter a quantity above zero'
+  if (message.includes('UNIT_CHANGE_UNCLEAR')) return 'The new unit can’t be worked out from the old one. Use “Bought as” with how much each one holds, or record the stock again.'
+  if (message.includes('BAD_UNIT')) return 'Choose a unit'
+  if (/set_item_units|per_purchase|purchase_unit/.test(message)) return 'Buying and using in different units needs the 22 Dec database update (20261222_limits_units_roles.sql).'
   if (/record_purchase|transfer_stock|stock_levels|function .* does not exist|could not find the function/i.test(message))
     return 'Run the 19 Dec database update (20261219_inventory_locations.sql) in Supabase first.'
   return message
