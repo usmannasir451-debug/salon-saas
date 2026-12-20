@@ -1,4 +1,7 @@
 'use client'
+/* eslint-disable react-hooks/preserve-manual-memoization --
+   The order panel is rendered by calling renderOrderPanel() (so its inputs keep focus while typing);
+   the React Compiler can't keep this page's useMemo calls around that, but it isn't enabled for this app. */
 
 import { useEffect, useState, useMemo, useCallback, useRef } from 'react'
 import { format } from 'date-fns'
@@ -1094,7 +1097,9 @@ export default function WalkInPage() {
   }
 
   // ──────────────── Order Panel Content ────────────────
-  const OrderPanel = ({ compact = false }: { compact?: boolean }) => (
+  // Rendered by calling it (not as <OrderPanel />): a component declared inside the page would be
+  // a new component on every render, remounting the panel and dropping focus from its inputs after each keystroke.
+  const renderOrderPanel = ({ compact = false }: { compact?: boolean } = {}) => (
     <div className={cn('flex flex-col h-full', compact ? '' : '')}>
       {/* Order items */}
       <div className="flex-1 overflow-y-auto px-4 py-3 space-y-2 min-h-0">
@@ -2174,7 +2179,7 @@ export default function WalkInPage() {
               )}
             </h2>
           </div>
-          <OrderPanel />
+          {renderOrderPanel()}
         </div>
       </div>
       )} {/* end activeMainTab === 'pos' */}
@@ -2205,7 +2210,7 @@ export default function WalkInPage() {
             </DialogTitle>
           </DialogHeader>
           <div className="flex-1 overflow-hidden">
-            <OrderPanel compact />
+            {renderOrderPanel({ compact: true })}
           </div>
         </DialogContent>
       </Dialog>

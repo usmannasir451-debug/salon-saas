@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
@@ -11,11 +11,12 @@ import type { StaffMember, SalaryType } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
-import { FileSpreadsheet, Users, Plus, Pencil, Trash2, Loader2, Phone, CalendarDays, UserCheck, UserX, Wallet, Percent } from 'lucide-react'
+import { FileSpreadsheet, Users, Plus, Pencil, Trash2, Loader2, UserCheck, UserX, Wallet, Percent, Search, Scissors } from 'lucide-react'
+import { Pagination, usePaged } from '@/components/ui/pagination'
+import { ServicePicker, type PickCategory, type PickService } from '@/components/services/ServicePicker'
 import { BrandLoader } from '@/components/brand/BrandLoader'
 import { BulkImportDialog } from '@/components/import/BulkImportDialog'
 
@@ -40,6 +41,8 @@ const emptyForm = {
   provides_services:       true,
   level_id:                '',
   branch_ids:              [] as string[],   // empty = works at every location
+  all_services:            true,             // false = only service_ids
+  service_ids:             [] as string[],
 }
 
 export default function StaffPage() {
@@ -63,12 +66,17 @@ export default function StaffPage() {
   // locations this person may assign (the database only lists their own)
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([])
   const [origBranchIds, setOrigBranchIds] = useState<string[]>([])
+  // which services each person does (23 Dec update; hidden until it's run)
+  const [svcList, setSvcList] = useState<PickService[]>([])
+  const [svcCats, setSvcCats] = useState<PickCategory[]>([])
+  const [assigned, setAssigned] = useState<Record<string, string[]>>({})
+  const [hasSvcAssign, setHasSvcAssign] = useState(false)
+  const [search, setSearch] = useState('')
   useEffect(() => {
     if (!['owner', 'manager'].includes(role)) { router.replace('/appointments'); return }
     loadStaff()
   }, [role, router]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  if (!['owner', 'manager'].includes(role)) return null
 
   async function loadStaff() {
     const supabase = createClient()
@@ -87,6 +95,17 @@ export default function StaffPage() {
     const br = await supabase.from('branches').select('id, name').eq('user_id', ownerId).order('name')
     setBranches((br.data ?? []) as { id: string; name: string }[])
     setLevelPricing(!lp.error && !!lp.data?.level_pricing_enabled)
+    const [sv, sc, ss] = await Promise.all([
+      supabase.from('services').select('id, name, category_id').eq('user_id', ownerId).order('name'),
+      supabase.from('service_categories').select('id, name').eq('owner_id', ownerId).order('sort'),
+      supabase.from('staff_services').select('staff_id, service_id').eq('owner_id', ownerId),
+    ])
+    setSvcList((sv.data ?? []) as PickService[])
+    setSvcCats(sc.error ? [] : ((sc.data ?? []) as PickCategory[]))
+    setHasSvcAssign(!ss.error && (staffRes.data ?? []).every((r) => 'all_services' in (r as object)))
+    const map: Record<string, string[]> = {}
+    for (const r of (ss.data ?? []) as { staff_id: string; service_id: string }[]) (map[r.staff_id] ??= []).push(r.service_id)
+    setAssigned(map)
     setLoading(false)
   }
 
@@ -114,6 +133,8 @@ export default function StaffPage() {
       provides_services:       member.provides_services !== false,
       level_id:                member.level_id ?? '',
       branch_ids:              (member as StaffMember & { branch_ids?: string[] | null }).branch_ids ?? [],
+      all_services:            (member as StaffMember & { all_services?: boolean }).all_services !== false,
+      service_ids:             assigned[member.id] ?? [],
     })
     setOrigBranchIds((member as StaffMember & { branch_ids?: string[] | null }).branch_ids ?? [])
     setDialogOpen(true)
@@ -123,6 +144,10 @@ export default function StaffPage() {
     e.preventDefault()
     if (!form.name.trim() || !form.phone.trim()) {
       toast.error('Name and phone are required')
+      return
+    }
+    if (hasSvcAssign && form.provides_services && !form.all_services && form.service_ids.length === 0) {
+      toast.error('Choose the services they do, or pick “All services”')
       return
     }
     setSaving(true)
@@ -145,6 +170,7 @@ export default function StaffPage() {
       user_id:                 ownerId,
       provides_services:       form.provides_services,
       ...(levels.length ? { level_id: form.provides_services && form.level_id ? form.level_id : null } : {}),
+      ...(hasSvcAssign ? { all_services: form.all_services } : {}),
       // locations: keep any this person can't see (they can't change those), empty = every location
       ...(branches.length > 1 || origBranchIds.length ? (() => {
         const hidden = origBranchIds.filter((id) => !branches.some((b) => b.id === id))
@@ -153,11 +179,31 @@ export default function StaffPage() {
       })() : {}),
     }
     // Databases without the 20261130 update don't have these columns yet — save without them.
-    const legacy = (msg: string) => /provides_services|level_id|branch_ids/.test(msg)
-    const { provides_services: _ps, level_id: _lv, branch_ids: _br, ...legacyPayload } = payload as typeof payload & { level_id?: string | null; branch_ids?: string[] | null }
-    void _ps; void _lv; void _br
+    const legacy = (msg: string) => /provides_services|level_id|branch_ids|all_services/.test(msg)
+    const { provides_services: _ps, level_id: _lv, branch_ids: _br, all_services: _as, ...legacyPayload } = payload as typeof payload & { level_id?: string | null; branch_ids?: string[] | null; all_services?: boolean }
+    void _ps; void _lv; void _br; void _as
+
+    // keep the person's service list in step (only the changes)
+    async function syncServices(staffId: string): Promise<boolean> {
+      if (!hasSvcAssign) return true
+      const want = form.all_services ? [] : form.service_ids
+      const had = assigned[staffId] ?? []
+      const add = want.filter((id) => !had.includes(id))
+      const drop = had.filter((id) => !want.includes(id))
+      if (drop.length) {
+        const { error } = await supabase.from('staff_services').delete().eq('staff_id', staffId).in('service_id', drop)
+        if (error) { toast.error(error.message); return false }
+      }
+      if (add.length) {
+        const { error } = await supabase.from('staff_services').insert(add.map((service_id) => ({ owner_id: ownerId, staff_id: staffId, service_id })))
+        if (error) { toast.error(error.message); return false }
+      }
+      return true
+    }
 
     if (editingId) {
+      // services first, so a narrowed list never leaves "only these" with nothing ticked
+      if (!(await syncServices(editingId))) { setSaving(false); return }
       let { error } = await supabase.from('staff').update(payload).eq('id', editingId)
       if (error && legacy(error.message)) ({ error } = await supabase.from('staff').update(legacyPayload).eq('id', editingId))
       if (error) { toast.error(error.message); setSaving(false); return }
@@ -170,9 +216,10 @@ export default function StaffPage() {
         setSaving(false)
         return
       }
-      let { error } = await supabase.from('staff').insert(payload)
-      if (error && legacy(error.message)) ({ error } = await supabase.from('staff').insert(legacyPayload))
-      if (error) { toast.error(error.message); setSaving(false); return }
+      let { data: created, error } = await supabase.from('staff').insert(payload).select('id').single()
+      if (error && legacy(error.message)) ({ data: created, error } = await supabase.from('staff').insert(legacyPayload).select('id').single())
+      if (error || !created) { toast.error(error?.message ?? 'Could not add the staff member'); setSaving(false); return }
+      if (!(await syncServices(created.id))) { setSaving(false); await loadStaff(); setDialogOpen(false); return }
       toast.success('Staff member added')
     }
 
@@ -228,8 +275,23 @@ export default function StaffPage() {
     'bg-teal-100 text-teal-600',
   ]
 
-  const filtered      = showInactive ? staff : staff.filter(m => m.is_active)
   const inactiveCount = staff.filter(m => !m.is_active).length
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase()
+    return staff.filter((m) => (showInactive || m.is_active) &&
+      (!term || m.name.toLowerCase().includes(term) || (m.designation ?? '').toLowerCase().includes(term) || (m.phone ?? '').toLowerCase().includes(term)))
+  }, [staff, showInactive, search])
+  const paged = usePaged(filtered, 'staff', [search, showInactive])
+  const svcName = useMemo(() => Object.fromEntries(svcList.map((x) => [x.id, x.name])), [svcList])
+  function servicesText(m: StaffMember): { short: string; full: string } | null {
+    if (!hasSvcAssign || m.provides_services === false) return null
+    if ((m as StaffMember & { all_services?: boolean }).all_services !== false) return { short: 'All services', full: 'Does every service' }
+    const names = (assigned[m.id] ?? []).map((id) => svcName[id]).filter(Boolean)
+    if (!names.length) return { short: 'No services', full: 'No services chosen — not bookable' }
+    return { short: names.length <= 2 ? names.join(', ') : `${names.slice(0, 2).join(', ')} +${names.length - 2}`, full: names.join(', ') }
+  }
+
+  if (!['owner', 'manager'].includes(role)) return null
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
@@ -281,10 +343,18 @@ export default function StaffPage() {
         </div>
       </div>
 
+      {!loading && staff.length > 0 && (
+        <div className="relative mb-3 max-w-sm">
+          <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-gray-400" />
+          <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name, title or phone" className="pl-9" aria-label="Search staff" />
+        </div>
+      )}
       {loading ? (
         <div className="flex items-center justify-center h-48">
           <BrandLoader />
         </div>
+      ) : filtered.length === 0 && search.trim() ? (
+        <p className="rounded-2xl bg-card py-12 text-center text-sm text-gray-500 ring-1 ring-[#e6e5ef]">No team members match “{search.trim()}”.</p>
       ) : filtered.length === 0 ? (
         <div className="text-center py-16">
           <div className="w-16 h-16 bg-primary/10 rounded-2xl flex items-center justify-center mx-auto mb-4">
@@ -299,80 +369,85 @@ export default function StaffPage() {
 )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-          {filtered.map((member, idx) => {
-            const salaryType = SALARY_TYPES.find(t => t.value === (member.salary_type ?? 'fixed'))
-            const salaryLabel = getSalaryLabel(member)
-            return (
-              <Card key={member.id}
-                className={`border-gray-100 hover:shadow-md transition-shadow group ${!member.is_active ? 'opacity-60' : ''}`}>
-                <CardHeader className="pb-2">
-                  <div className="flex items-start justify-between">
-                    <div className={`w-12 h-12 rounded-2xl flex items-center justify-center text-base font-bold flex-shrink-0 ${avatarColors[idx % avatarColors.length]}`}>
-                      {getInitials(member.name)}
-                    </div>
-                    <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                      {canManageStaff && (
-<button onClick={() => openEdit(member)} aria-label={`Edit ${member.name}`}
-                        className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-primary transition-colors">
-                        <Pencil className="w-3.5 h-3.5" />
+        <div className="overflow-hidden rounded-2xl bg-card shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+          <div className="overflow-x-auto">
+          <table className="w-full min-w-[760px] text-sm">
+            <thead className="border-b border-[#efeef5] bg-[#faf9fd] text-left dark:border-white/8 dark:bg-white/3">
+              <tr>
+                <th className="px-4 py-2.5">Team member</th>
+                {hasSvcAssign && <th className="px-3 py-2.5">Services</th>}
+                {branches.length > 1 && <th className="hidden px-3 py-2.5 lg:table-cell">Works at</th>}
+                <th className="hidden px-3 py-2.5 md:table-cell">Pay</th>
+                <th className="px-3 py-2.5">Status</th>
+                <th className="px-3 py-2.5" />
+              </tr>
+            </thead>
+            <tbody>
+              {paged.rows.map((member) => {
+                const salaryType = SALARY_TYPES.find(t => t.value === (member.salary_type ?? 'fixed'))
+                const salaryLabel = getSalaryLabel(member)
+                const idx = staff.findIndex((x) => x.id === member.id)
+                const svc = servicesText(member)
+                const level = levelPricing && member.level_id ? levels.find(l => l.id === member.level_id)?.name : null
+                return (
+                  <tr key={member.id} className={`border-b border-[#efeef5] last:border-0 hover:bg-[#f8f7fc] dark:border-white/6 dark:hover:bg-white/3 ${!member.is_active ? 'opacity-60' : ''}`}>
+                    <td className="px-4 py-2.5">
+                      <div className="flex items-center gap-3">
+                        <span className={`flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${avatarColors[idx % avatarColors.length]}`}>{getInitials(member.name)}</span>
+                        <div className="min-w-0">
+                          <p className="truncate font-semibold text-gray-900">{member.name}</p>
+                          <p className="truncate text-xs text-gray-500">
+                            {[member.designation, level, member.provides_services === false ? 'Front desk / admin · not bookable' : null, member.phone].filter(Boolean).join(' · ')}
+                          </p>
+                        </div>
+                      </div>
+                    </td>
+                    {hasSvcAssign && (
+                      <td className="max-w-[260px] px-3 py-2.5">
+                        {svc ? (
+                          <span title={svc.full} className={`inline-flex max-w-full items-center gap-1.5 truncate rounded-full px-2.5 py-0.5 text-xs font-medium ${svc.short === 'All services' ? 'bg-[#efeefb] text-[#3c3591] dark:bg-white/10 dark:text-white' : svc.short === 'No services' ? 'bg-amber-50 text-amber-800' : 'bg-[#e8f4f3] text-[#0f4f4c]'}`}>
+                            <Scissors className="size-3 shrink-0" /> <span className="truncate">{svc.short}</span>
+                          </span>
+                        ) : <span className="text-xs text-gray-400">—</span>}
+                      </td>
+                    )}
+                    {branches.length > 1 && (
+                      <td className="hidden px-3 py-2.5 text-gray-600 lg:table-cell">
+                        {(() => { const ids = (member as StaffMember & { branch_ids?: string[] | null }).branch_ids; return ids?.length ? ids.map((id) => branches.find((b) => b.id === id)?.name).filter(Boolean).join(', ') || 'Other locations' : 'All locations' })()}
+                      </td>
+                    )}
+                    <td className="hidden px-3 py-2.5 md:table-cell">
+                      {salaryType && <span className="flex flex-wrap items-center gap-1.5"><Badge className={`text-[10.5px] border ${salaryType.color}`}>{salaryType.label}</Badge>{salaryLabel && <span className="text-xs text-gray-500">{salaryLabel}</span>}</span>}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <button onClick={() => { if (canManageStaff) void toggleActive(member) }} disabled={!canManageStaff} title={canManageStaff ? (member.is_active ? 'Mark as inactive' : 'Mark as active') : undefined}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs transition-colors ${
+                          member.is_active
+                            ? 'bg-primary/10 text-primary border-primary/20 hover:bg-red-50 hover:text-red-600 hover:border-red-200'
+                            : 'bg-gray-100 text-gray-500 border-gray-200 hover:bg-green-50 hover:text-green-600 hover:border-green-200'
+                        }`}>
+                        {member.is_active ? <><UserCheck className="w-3 h-3" /> Active</> : <><UserX className="w-3 h-3" /> Inactive</>}
                       </button>
-)}
+                    </td>
+                    <td className="px-3 py-2.5">
                       {canManageStaff && (
-<button onClick={() => handleDelete(member.id)} disabled={deleting === member.id} aria-label={`Delete ${member.name}`}
-                        className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
-                        {deleting === member.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                      </button>
-)}
-                    </div>
-                  </div>
-                  <CardTitle className="text-sm mt-3 text-gray-900">{member.name}</CardTitle>
-                  {member.designation && <p className="text-xs text-gray-500 -mt-1">{member.designation}</p>}
-                  {member.provides_services === false
-                    ? <p className="text-[10.5px] font-medium text-gray-400 mt-0.5">Team member · not bookable</p>
-                    : levelPricing && member.level_id && <p className="text-[10.5px] font-medium text-primary mt-0.5">{levels.find(l => l.id === member.level_id)?.name}</p>}
-                </CardHeader>
-                <CardContent className="pt-0 space-y-2">
-                  <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                    <Phone className="w-3.5 h-3.5 text-gray-400" />
-                    <span>{member.phone}</span>
-                  </div>
-                  {branches.length > 1 && (
-                    <p className="text-xs text-gray-500">
-                      {(() => { const ids = (member as StaffMember & { branch_ids?: string[] | null }).branch_ids; return ids?.length ? ids.map((id) => branches.find((b) => b.id === id)?.name).filter(Boolean).join(', ') || 'Other locations' : 'All locations' })()}
-                    </p>
-                  )}
-                  {member.joining_date && (
-                    <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                      <CalendarDays className="w-3.5 h-3.5 text-gray-400" />
-                      <span>Joined {new Date(member.joining_date + 'T00:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span>
-                    </div>
-                  )}
-                  {/* Salary badge */}
-                  {salaryType && (
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <Badge className={`text-[10px] border ${salaryType.color}`}>{salaryType.label}</Badge>
-                      {salaryLabel && (
-                        <span className="text-[10px] text-gray-500 font-medium">{salaryLabel}</span>
+                        <div className="flex justify-end gap-1">
+                          <Button size="icon-sm" variant="ghost" title="Edit" aria-label={`Edit ${member.name}`} onClick={() => openEdit(member)}><Pencil className="size-4" /></Button>
+                          <Button size="icon-sm" variant="ghost" title="Remove" aria-label={`Delete ${member.name}`} className="text-red-600 hover:bg-red-50" disabled={deleting === member.id} onClick={() => handleDelete(member.id)}>
+                            {deleting === member.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                          </Button>
+                        </div>
                       )}
-                    </div>
-                  )}
-                  {/* Active/Inactive toggle */}
-                  <button onClick={() => { if (canManageStaff) void toggleActive(member) }} disabled={!canManageStaff}
-                    className={`flex items-center gap-1.5 text-xs rounded-full px-2.5 py-1 border transition-colors ${
-                      member.is_active
-                        ? 'bg-primary/10 text-primary border-primary/20 hover:bg-red-50 hover:text-red-600 hover:border-red-200'
-                        : 'bg-gray-100 text-gray-500 border-gray-200 hover:bg-green-50 hover:text-green-600 hover:border-green-200'
-                    }`}>
-                    {member.is_active
-                      ? <><UserCheck className="w-3 h-3" /> Active</>
-                      : <><UserX className="w-3 h-3" /> Inactive</>
-                    }
-                  </button>
-                </CardContent>
-              </Card>
-            )
-          })}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          </div>
+          <div className="border-t border-[#efeef5] px-3 dark:border-white/8">
+            <Pagination page={paged.page} size={paged.size} total={paged.total} onPage={paged.setPage} onSize={paged.setSize} label="team members" />
+          </div>
         </div>
       )}
 
@@ -417,6 +492,19 @@ export default function StaffPage() {
                     </SelectContent>
                   </Select>
                 </div>
+              )}
+              {form.provides_services && hasSvcAssign && svcList.length > 0 && (
+                <fieldset className="space-y-2 pl-6">
+                  <legend className="mb-1 text-sm font-medium">Services they do</legend>
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+                    <label className="flex items-center gap-2"><input type="radio" name="svc-mode" className="size-4" checked={form.all_services} onChange={() => setForm({ ...form, all_services: true })} /> All services</label>
+                    <label className="flex items-center gap-2"><input type="radio" name="svc-mode" className="size-4" checked={!form.all_services} onChange={() => setForm({ ...form, all_services: false })} /> Only the ones I choose</label>
+                  </div>
+                  {!form.all_services && (
+                    <ServicePicker services={svcList} categories={svcCats} value={form.service_ids} onChange={(ids) => setForm({ ...form, service_ids: ids })} idPrefix="staff-svc" />
+                  )}
+                  <p className="text-xs text-gray-500">{form.all_services ? 'They can be booked for any service.' : 'They’re only offered — online and in the calendar — for these services.'}</p>
+                </fieldset>
               )}
             </div>
 

@@ -13,6 +13,8 @@ import type { InvItem, Supplier } from '@/lib/inventory'
 export type PurchaseRow = {
   id: string; kind: 'purchase' | 'return'; supplier_id: string | null; branch_id: string | null; reference: string | null
   purchased_on: string; total: number; notes: string | null; lines: { name: string | null; quantity: number; unit_cost: number; expiry_date: string | null }[]
+  /** goods received note number and the order it was received against (23 Dec update) */
+  grn_number?: number | null; po_id?: string | null
 }
 
 /** Suppliers with what the salon buys from them. */

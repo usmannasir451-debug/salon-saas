@@ -14,7 +14,10 @@ import { templatesFor } from '../lib/onboarding-templates'
 import { regionFor } from '../lib/region'
 import * as cal from '../lib/calendar'
 import * as cl from '../lib/clients'
-import { slugify, isValidSlug, addDays, weekdayOf, hoursFor, formatTime, buildIcs, bookingErrorMessage } from '../lib/booking'
+import { slugify, isValidSlug, addDays, weekdayOf, hoursFor, formatTime, buildIcs, bookingErrorMessage, staffDoesOnline, addTime } from '../lib/booking'
+import { receiveProgress, remaining, validateReceipt, validatePOLines, poError, docText, poNumber, grnNumber, type PODoc, type GRNDoc } from '../lib/purchase-orders'
+import { clampPage, pageSlice, rangeLabel, pageNumbers } from '../lib/pagination'
+import { staffDoes, staffDoesAll, firstMissing, planBlocks, addMinutes, eligibilityError } from '../lib/staff-services'
 
 let passed = 0
 async function t(name: string, fn: () => void | Promise<void>) {
@@ -667,6 +670,95 @@ async function main() {
       const cashier = ROLE_TEMPLATES.find((r) => r.name === 'Cashier')!
       assert.ok(!cashier.permissions.includes('orders_refund') && cashier.permissions.includes('walkin'))
       assert.equal(new Set(ALL_PERMS.map((p) => p.key)).size, ALL_PERMS.length)
+    })
+
+    // ── 23 Dec: purchase orders, pagination, services per staff member ──
+    await t('purchase orders: progress, remaining and numbers', () => {
+      const p = receiveProgress([{ quantity: 8, received: 5 }, { quantity: 50, received: 50 }, { quantity: 2, received: 3 }])
+      assert.deepEqual(p, { ordered: 60, received: 57, outstanding: 3, pct: 88 })
+      assert.equal(remaining({ quantity: 8, received: 5 }), 3)
+      assert.equal(remaining({ quantity: 2, received: 3 }), 0)
+      assert.equal(poNumber(7), 'PO-0007')
+      assert.equal(grnNumber(12), 'GRN-0012')
+      assert.equal(grnNumber(null), null)
+    })
+    await t('purchase orders: a delivery skips lines left at 0, flags more than ordered, needs a cost', () => {
+      const order = [{ id: 'a', name: 'Shampoo', quantity: 8, received: 5 }, { id: 'b', name: 'Files', quantity: 50, received: 0 }]
+      const ok = validateReceipt([{ po_line_id: 'a', quantity: '3', unit_cost: '22', expiry_date: '' }, { po_line_id: 'b', quantity: '0', unit_cost: '0.5', expiry_date: '' }], order)
+      assert.ok(!('error' in ok))
+      if (!('error' in ok)) { assert.equal(ok.lines.length, 1); assert.deepEqual(ok.over, []); assert.equal(ok.total, 66) }
+      const over = validateReceipt([{ po_line_id: 'a', quantity: '4', unit_cost: '20', expiry_date: '' }], order)
+      assert.ok(!('error' in over) && over.over[0] === 'Shampoo')
+      assert.ok('error' in validateReceipt([{ po_line_id: 'a', quantity: '0', unit_cost: '20', expiry_date: '' }], order))
+      assert.ok('error' in validateReceipt([{ po_line_id: 'a', quantity: '-1', unit_cost: '20', expiry_date: '' }], order))
+      assert.ok('error' in validateReceipt([{ po_line_id: 'a', quantity: '1', unit_cost: '', expiry_date: '' }], order))
+      assert.ok('error' in validateReceipt([{ po_line_id: 'zz', quantity: '1', unit_cost: '1', expiry_date: '' }], order))
+    })
+    await t('purchase orders: order lines need a product once each and a quantity', () => {
+      const v = validatePOLines([{ item_id: 'x', quantity: '6', unit_cost: '20' }, { item_id: '', quantity: '', unit_cost: '' }])
+      assert.ok(!('error' in v) && v.lines.length === 1 && v.total === 120)
+      assert.ok('error' in validatePOLines([{ item_id: 'x', quantity: '1', unit_cost: '' }, { item_id: 'x', quantity: '2', unit_cost: '' }]))
+      assert.ok('error' in validatePOLines([{ item_id: 'x', quantity: '0', unit_cost: '1' }]))
+      assert.ok('error' in validatePOLines([]))
+      assert.match(poError('ERROR: OVER_RECEIPT'), /More than was ordered/)
+      assert.match(poError('Could not find the function public.po_save'), /23 Dec database update/)
+    })
+    await t('purchase orders: the WhatsApp/email text lists lines, totals, price changes and the link', () => {
+      const salon = { name: 'Glow', logo: null, address: '1 High St', phone: null, email: null, location: null, currency: 'USD', locale: 'en-US' }
+      const po: PODoc = { kind: 'po', number: 'PO-0001', status: 'sent', order_date: '2026-12-20', expected_on: '2026-12-23', notes: 'Before 10am', total: 185, sent_at: null, close_reason: null,
+        salon, supplier: { name: 'Glow Supplies' }, lines: [{ name: 'Shampoo', unit: 'bottle', quantity: 8, unit_cost: 20, received: 0, total: 160 }] }
+      const money = (n: number) => `$${n.toFixed(2)}`
+      const t1 = docText(po, money, 'https://x/po/abc')
+      assert.match(t1, /Purchase order PO-0001 from Glow/)
+      assert.match(t1, /Shampoo — 8 bottle × \$20\.00 = \$160\.00/)
+      assert.match(t1, /Needed by 2026-12-23/)
+      assert.match(t1, /https:\/\/x\/po\/abc$/)
+      const grn: GRNDoc = { kind: 'grn', number: 'GRN-0001', po_number: 'PO-0001', date: '2026-12-21', reference: 'INV-9', notes: null, total: 110, salon, supplier: { name: 'Glow Supplies' },
+        lines: [{ name: 'Shampoo', unit: 'bottle', quantity: 5, unit_cost: 22, expiry_date: null, ordered: 8, ordered_cost: 20, received_total: 5, total: 110 }] }
+      const t2 = docText(grn, money)
+      assert.match(t2, /received 5 bottle \(ordered 8\) × \$22\.00 \(ordered at \$20\.00\)/)
+      assert.match(t2, /For order PO-0001 · Your ref INV-9/)
+    })
+    await t('pagination: pages, slices, labels and page numbers', () => {
+      assert.equal(clampPage(9, 45, 20), 3)
+      assert.equal(clampPage(0, 45, 20), 1)
+      assert.equal(clampPage(2, 0, 20), 1)
+      assert.deepEqual(pageSlice([1, 2, 3, 4, 5], 2, 2), [3, 4])
+      assert.deepEqual(pageSlice([1, 2, 3, 4, 5], 9, 2), [5])
+      assert.equal(rangeLabel(2, 20, 135), '21–40 of 135')
+      assert.equal(rangeLabel(1, 20, 0), '0 results')
+      assert.deepEqual(pageNumbers(1, 5), [1, 2, 3, 4, 5])
+      assert.deepEqual(pageNumbers(6, 20), [1, '…', 5, 6, 7, '…', 20])
+      assert.deepEqual(pageNumbers(1, 20), [1, 2, 3, 4, '…', 20])
+      assert.deepEqual(pageNumbers(20, 20), [1, '…', 17, 18, 19, 20])
+    })
+    await t('services per staff member: who does what, and a booking split between people', () => {
+      const maya = { id: 'm', name: 'Maya', all_services: false }, jo = { id: 'j', name: 'Jo' }
+      const assigned = { m: ['cut', 'blow'] }
+      assert.equal(staffDoes(maya, 'cut', assigned), true)
+      assert.equal(staffDoes(maya, 'facial', assigned), false)
+      assert.equal(staffDoes(jo, 'facial', assigned), true)
+      assert.equal(staffDoesAll(maya, ['cut', 'blow'], assigned), true)
+      assert.equal(firstMissing(maya, ['cut', 'facial', 'wax'], assigned), 'facial')
+      const who: Record<string, string> = { cut: 'm', blow: 'm', facial: 'p' }
+      const dur: Record<string, number> = { cut: 60, blow: 30, facial: 75 }
+      assert.deepEqual(planBlocks(['cut', 'blow', 'facial'], (s) => who[s], (s) => dur[s]), [
+        { staffId: 'm', serviceIds: ['cut', 'blow'], offset: 0, duration: 90 },
+        { staffId: 'p', serviceIds: ['facial'], offset: 90, duration: 75 },
+      ])
+      assert.equal(addMinutes('10:30', 75), '11:45')
+      assert.equal(addMinutes('23:30', 90), '23:59')
+      assert.match(eligibilityError('STAFF_NOT_ELIGIBLE', 'Maya doesn’t do Facial') ?? '', /^Maya doesn’t do Facial\. Choose someone/)
+      assert.equal(eligibilityError('other'), null)
+    })
+    await t('online booking: who is offered for a service at a location, and plan times', () => {
+      const p = { id: 'a', name: 'A', title: null, services: ['cut'], branch_ids: ['b1'] }
+      assert.equal(staffDoesOnline(p, 'cut', 'b1'), true)
+      assert.equal(staffDoesOnline(p, 'cut', 'b2'), false)
+      assert.equal(staffDoesOnline(p, 'wax', 'b1'), false)
+      assert.equal(staffDoesOnline({ id: 'b', name: 'B', title: null }, 'wax', null), true)
+      assert.equal(addTime('10:00', 75), '11:15')
+      assert.equal(bookingErrorMessage('POLICY_REQUIRED'), 'Please accept the booking policy to continue.')
     })
 
   console.log(`\n${passed} passed`)

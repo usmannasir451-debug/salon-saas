@@ -8,6 +8,7 @@ import { useUserContext } from '@/components/RoleContext'
 import { can } from '@/lib/permissions'
 import { useCurrency } from '@/hooks/useCurrency'
 import { Button } from '@/components/ui/button'
+import { Pagination, usePaged } from '@/components/ui/pagination'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { SellGiftCardDialog } from '@/components/checkout/GiftCardDialogs'
@@ -65,6 +66,7 @@ export default function GiftCardsPage() {
     return !s || c.code.toLowerCase().includes(s) || (c.recipient_name ?? '').toLowerCase().includes(s) || (c.purchaser_name ?? '').toLowerCase().includes(s)
       || (c.purchaser_phone ?? '').replace(/\D/g, '').includes(s.replace(/\D/g, '') || '§')
   }), [cards, q, filter])
+  const paged = usePaged(shown, 'gift-cards', [q, filter])
   const owed = (cards ?? []).filter((c) => c.status === 'active' && !(c.expires_on && c.expires_on < today)).reduce((a, c) => a + c.balance, 0)
   const sold = (cards ?? []).reduce((a, c) => a + c.initial_amount, 0)
 
@@ -119,7 +121,7 @@ export default function GiftCardsPage() {
                 <th className="px-2 py-2.5 font-medium">Sold</th><th className="px-2 py-2.5 text-right font-medium">Value</th><th className="px-4 py-2.5 text-right font-medium">Balance</th>
               </tr></thead>
               <tbody>
-                {shown.map((c) => {
+                {paged.rows.map((c) => {
                   const expired = !!c.expires_on && c.expires_on < today
                   return (
                     <tr key={c.id} onClick={() => setOpen(c)} className="cursor-pointer border-b border-gray-50 last:border-0 hover:bg-gray-50/60">
@@ -136,6 +138,9 @@ export default function GiftCardsPage() {
                 })}
               </tbody>
             </table>
+            <div className="border-t border-gray-100 px-3">
+              <Pagination page={paged.page} size={paged.size} total={paged.total} onPage={paged.setPage} onSize={paged.setSize} label="gift cards" />
+            </div>
           </div>
         )}
 

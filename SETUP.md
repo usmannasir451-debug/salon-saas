@@ -333,3 +333,9 @@ select cron.schedule(
 
 1. **Database:** open `supabase/migrations/20261222_limits_units_roles.sql`, copy everything, paste into the SQL Editor and Run (after the 20261221 file). Existing roles keep exactly what they can do today; refunds stay with roles that could already refund (managers).
 2. **Check:** Team → Users & roles → Roles shows the new permission list (Orders → Refund is separate). Inventory opens on a Dashboard tab. Checkout has "Sell a package or membership".
+
+## 29. Purchase orders, staff services, bookings with several people, booking page options (23 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261223_po_staff_booking.sql`, copy everything, paste into the SQL Editor and Run (after the 20261222 file). Nothing changes for existing data: every staff member still does every service until you choose otherwise, and past deliveries get goods received note numbers.
+2. **Check:** Inventory has an **Orders** tab; editing a staff member shows **Services they do**; Settings → Online booking has a **Booking page** section.
+3. Emailing orders to suppliers uses the same email setup as reminders (RESEND_API_KEY). Without it, WhatsApp and Print still work.

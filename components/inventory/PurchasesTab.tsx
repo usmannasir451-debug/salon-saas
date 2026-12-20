@@ -1,24 +1,30 @@
 'use client'
 
 import { useState } from 'react'
-import { ArrowDownToLine, ChevronDown, ChevronUp, ShoppingCart, Undo2 } from 'lucide-react'
+import { ArrowDownToLine, ChevronDown, ChevronUp, Eye, Printer, Send, ShoppingCart, Undo2 } from 'lucide-react'
+import { Pagination, usePaged } from '@/components/ui/pagination'
+import { grnNumber } from '@/lib/purchase-orders'
+import { openPrint } from './DocViewDialog'
 import { Button } from '@/components/ui/button'
 import { qtyText, type Supplier } from '@/lib/inventory'
 import type { PurchaseRow } from './SuppliersTab'
 import type { BranchLite } from './shared'
 
 /** Purchase and return history, newest first. */
-export default function PurchasesTab({ purchases, suppliers, branches, canManage, formatAmount, onNew }: {
+export default function PurchasesTab({ purchases, suppliers, branches, canManage, formatAmount, onNew, onView, onShare }: {
   purchases: PurchaseRow[]; suppliers: Supplier[]; branches: BranchLite[]; canManage: boolean
   formatAmount: (n: number) => string; onNew: (kind: 'purchase' | 'return') => void
+  /** open / send the goods received note of a delivery */
+  onView?: (id: string) => void; onShare?: (id: string) => void
 }) {
   const [open, setOpen] = useState<string | null>(null)
+  const paged = usePaged(purchases, 'inventory-deliveries')
   const sup = Object.fromEntries(suppliers.map((s) => [s.id, s.name]))
   const loc = Object.fromEntries(branches.map((b) => [b.id, b.name]))
   return (
     <div className="overflow-hidden rounded-2xl bg-card shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#efeef5] p-3 dark:border-white/8">
-        <p className="text-sm text-gray-500">Deliveries and returns, newest first</p>
+        <p className="text-sm text-gray-500">Deliveries received and returns, newest first</p>
         {canManage && (
           <div className="flex gap-2">
             <Button size="sm" variant="outline" className="gap-1.5" onClick={() => onNew('return')}><Undo2 className="size-4" /> Return to supplier</Button>
@@ -34,13 +40,13 @@ export default function PurchasesTab({ purchases, suppliers, branches, canManage
         </div>
       ) : (
         <ul className="divide-y divide-[#f2f1f7] dark:divide-white/5">
-          {purchases.map((p) => {
+          {paged.rows.map((p) => {
             const isOpen = open === p.id
             return (
               <li key={p.id}>
                 <button type="button" onClick={() => setOpen(isOpen ? null : p.id)} aria-expanded={isOpen}
                   className="flex w-full flex-wrap items-center gap-3 px-4 py-3 text-left hover:bg-[#f8f7fc] dark:hover:bg-white/3">
-                  <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${p.kind === 'return' ? 'bg-[#fce1cf] text-[#9a4a12]' : 'bg-[#d3eedb] text-[#14532f]'}`}>{p.kind === 'return' ? 'Return' : 'Purchase'}</span>
+                  <span className={`rounded-full px-2.5 py-0.5 text-[12px] font-semibold ${p.kind === 'return' ? 'bg-[#fce1cf] text-[#9a4a12]' : 'bg-[#d3eedb] text-[#14532f]'}`}>{p.kind === 'return' ? 'Return' : grnNumber(p.grn_number) ?? 'Delivery'}</span>
                   <div className="min-w-[180px] flex-1">
                     <p className="text-sm font-medium text-gray-900">{(p.supplier_id && sup[p.supplier_id]) || 'No supplier'}{p.reference ? <span className="font-normal text-gray-500"> · {p.reference}</span> : null}</p>
                     <p className="text-[12px] text-gray-500">{p.purchased_on}{p.branch_id && branches.length > 1 ? ` · ${loc[p.branch_id] ?? ''}` : ''} · {p.lines.length} {p.lines.length === 1 ? 'product' : 'products'}</p>
@@ -65,6 +71,13 @@ export default function PurchasesTab({ purchases, suppliers, branches, canManage
                       </tbody>
                     </table>
                     {p.notes && <p className="mt-1.5 text-[12.5px] text-gray-500">{p.notes}</p>}
+                    {p.kind === 'purchase' && p.grn_number && onView && (
+                      <div className="mt-2.5 flex flex-wrap gap-2">
+                        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => onView(p.id)}><Eye className="size-4" /> Goods received note</Button>
+                        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => openPrint('grn', p.id)}><Printer className="size-4" /> Print</Button>
+                        {canManage && onShare && <Button size="sm" variant="outline" className="gap-1.5" onClick={() => onShare(p.id)}><Send className="size-4" /> Send to supplier</Button>}
+                      </div>
+                    )}
                   </div>
                 )}
               </li>
@@ -72,6 +85,9 @@ export default function PurchasesTab({ purchases, suppliers, branches, canManage
           })}
         </ul>
       )}
+      <div className="border-t border-[#efeef5] px-3 dark:border-white/8">
+        <Pagination page={paged.page} size={paged.size} total={paged.total} onPage={paged.setPage} onSize={paged.setSize} label="deliveries and returns" one="delivery or return" />
+      </div>
     </div>
   )
 }

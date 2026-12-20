@@ -12,6 +12,7 @@ import { cn } from '@/lib/utils'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Pagination, usePaged } from '@/components/ui/pagination'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import {
@@ -643,6 +644,9 @@ export default function MembershipsPage() {
     p.client_phone.includes(memberSearch)
   )
 
+  const memberPages = usePaged(filteredMemberships, 'memberships', [memberSearch])
+  const pkgPages = usePaged(filteredClientPkgs, 'client-packages', [memberSearch])
+
   const planMemberCount = (planId: string) => memberships.filter(m => m.plan_id === planId && m.status === 'active').length
   const pkgSalesCount = (pkgId: string) => clientPackages.filter(p => p.package_id === pkgId).length
 
@@ -1074,7 +1078,7 @@ export default function MembershipsPage() {
               <Card className="border-gray-100">
                 <CardContent className="p-0">
                   <div className="divide-y divide-gray-50">
-                    {filteredMemberships.map(m => (
+                    {memberPages.rows.map(m => (
                       <div key={m.id} className="px-4 py-3 flex items-center gap-3 flex-wrap">
                         <div className="w-8 h-8 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
                           <span className="text-primary text-xs font-bold">
@@ -1147,6 +1151,7 @@ export default function MembershipsPage() {
                         </div>
                       </div>
                     ))}
+                    <div className="px-3"><Pagination page={memberPages.page} size={memberPages.size} total={memberPages.total} onPage={memberPages.setPage} onSize={memberPages.setSize} label="members" /></div>
                   </div>
                 </CardContent>
               </Card>
@@ -1166,7 +1171,7 @@ export default function MembershipsPage() {
               <Card className="border-gray-100">
                 <CardContent className="p-0">
                   <div className="divide-y divide-gray-50">
-                    {filteredClientPkgs.map(p => (
+                    {pkgPages.rows.map(p => (
                       <div key={p.id} className="px-4 py-3 flex items-center gap-3 flex-wrap">
                         <div className="w-8 h-8 rounded-full bg-blue-50 flex items-center justify-center flex-shrink-0">
                           <Package className="w-4 h-4 text-blue-600" />
@@ -1226,6 +1231,7 @@ export default function MembershipsPage() {
                         </div>
                       </div>
                     ))}
+                    <div className="px-3"><Pagination page={pkgPages.page} size={pkgPages.size} total={pkgPages.total} onPage={pkgPages.setPage} onSize={pkgPages.setSize} label="packages" /></div>
                   </div>
                 </CardContent>
               </Card>

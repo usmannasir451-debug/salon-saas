@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
@@ -11,11 +11,10 @@ import type { Service, Deal } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
-import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { FileSpreadsheet, Scissors, Plus, Pencil, Trash2, Loader2, Clock, Banknote, Tag, Gift, ListChecks, Layers, FolderTree, Hourglass } from 'lucide-react'
+import { FileSpreadsheet, Scissors, Plus, Pencil, Trash2, Loader2, Gift, ListChecks, Layers, FolderTree, Search, EyeOff } from 'lucide-react'
+import { Pagination, usePaged } from '@/components/ui/pagination'
 import { LevelPricingPanel } from '@/components/services/LevelPricingPanel'
 import { ServiceOptionsDialog } from '@/components/services/ServiceOptionsDialog'
 import { CategoriesDialog, type Category } from '@/components/services/CategoriesDialog'
@@ -23,7 +22,10 @@ import { BrandLoader } from '@/components/brand/BrandLoader'
 import { BulkImportDialog } from '@/components/import/BulkImportDialog'
 
 const emptyServiceForm = { name: '', duration: '', price: '', category_id: '', description: '', processing: '', finishing: '', buffer_before: '', buffer_after: '' }
-type ServiceRow = Service & { category_id?: string | null; description?: string | null; processing_minutes?: number; finishing_minutes?: number; buffer_before?: number; buffer_after?: number }
+type ServiceRow = Service & { category_id?: string | null; description?: string | null; processing_minutes?: number; finishing_minutes?: number; buffer_before?: number; buffer_after?: number; online_bookable?: boolean }
+// one colour per category, so a category reads the same everywhere on the page
+const CAT_COLORS = ['#7c6fd6', '#d9739b', '#2f9e8f', '#d48a2c', '#4f86d6', '#a066c2', '#6b9e3a', '#c45c5c']
+const fmtMin = (m: number) => (m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`)
 const minutes = (v: string) => (v.trim() === '' ? 0 : Math.round(Number(v)))
 const emptyDealForm = { name: '', description: '', price: '', validity_days: '', service_ids: [] as string[] }
 
@@ -57,13 +59,43 @@ export default function ServicesPage() {
   // Options (customizations) dialog
   const [optionsFor, setOptionsFor] = useState<Service | null>(null)
   const [optionCounts, setOptionCounts] = useState<Record<string, number>>({})
+  // who does each service (23 Dec update)
+  const [team, setTeam] = useState<{ id: string; name: string; all_services?: boolean }[]>([])
+  const [doneBy, setDoneBy] = useState<Record<string, string[]> | null>(null)
+  const [svcQ, setSvcQ] = useState('')
+  const [svcCat, setSvcCat] = useState('')
+  const [dealQ, setDealQ] = useState('')
+
+  // services in menu order (category, then name), filtered; paged with category headings inside each page
+  const catIndex = useMemo(() => Object.fromEntries(categories.map((c, i) => [c.id, i])), [categories])
+  const catColor = (id?: string | null) => (id && catIndex[id] !== undefined ? CAT_COLORS[catIndex[id] % CAT_COLORS.length] : '#a3a2b8')
+  const shownServices = useMemo(() => {
+    const term = svcQ.trim().toLowerCase()
+    const known = (id?: string | null) => !!id && catIndex[id] !== undefined
+    return services
+      .filter((sv) => (!term || sv.name.toLowerCase().includes(term) || (sv.description ?? '').toLowerCase().includes(term)) &&
+        (!svcCat || (svcCat === '__none' ? !known(sv.category_id) : sv.category_id === svcCat)))
+      .sort((a, b) => (known(a.category_id) ? catIndex[a.category_id!] : 1e6) - (known(b.category_id) ? catIndex[b.category_id!] : 1e6) || a.name.localeCompare(b.name))
+  }, [services, svcQ, svcCat, catIndex])
+  const svcPages = usePaged(shownServices, 'services', [svcQ, svcCat])
+  const shownDeals = useMemo(() => {
+    const term = dealQ.trim().toLowerCase()
+    return deals.filter((d) => !term || d.name.toLowerCase().includes(term) || (d.deal_services ?? []).some((x) => x.services?.name.toLowerCase().includes(term)))
+  }, [deals, dealQ])
+  const dealPages = usePaged(shownDeals, 'deals', [dealQ])
+  /** "Everyone", "Maya, Jordan", or nobody (then it can't be booked) */
+  function doneByText(serviceId: string): { text: string; warn: boolean; title: string } | null {
+    if (!doneBy) return null
+    const people = team.filter((t) => t.all_services !== false || (doneBy[serviceId] ?? []).includes(t.id))
+    if (!people.length) return { text: 'Nobody yet', warn: true, title: 'No active team member does this service, so it can’t be booked. Choose who does it on the Staff page.' }
+    if (people.length === team.length) return { text: 'Whole team', warn: false, title: people.map((p) => p.name).join(', ') }
+    return { text: people.length <= 2 ? people.map((p) => p.name.split(' ')[0]).join(', ') : `${people.length} people`, warn: false, title: people.map((p) => p.name).join(', ') }
+  }
 
   useEffect(() => {
     if (!['owner', 'manager'].includes(role)) { router.replace('/appointments'); return }
     loadAll()
   }, [role, router]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  if (!['owner', 'manager'].includes(role)) return null
 
   async function loadAll() {
     const supabase = createClient()
@@ -80,6 +112,18 @@ export default function ServicesPage() {
     for (const q of (oq.error ? [] : oq.data ?? []) as { service_id: string }[]) counts[q.service_id] = (counts[q.service_id] ?? 0) + 1
     setOptionCounts(counts)
     setDeals((dealRes.data as unknown as (Deal & { deal_services: { services: Service }[] })[]) ?? [])
+    const [st, ss] = await Promise.all([
+      supabase.from('staff').select('*').eq('user_id', ownerId).eq('is_active', true).order('name'),
+      supabase.from('staff_services').select('staff_id, service_id').eq('owner_id', ownerId),
+    ])
+    const people = ((st.data ?? []) as { id: string; name: string; all_services?: boolean; provides_services?: boolean | null }[]).filter((x) => x.provides_services !== false)
+    setTeam(people)
+    if (ss.error || people.some((x) => !('all_services' in x))) setDoneBy(null)
+    else {
+      const m: Record<string, string[]> = {}
+      for (const r of (ss.data ?? []) as { staff_id: string; service_id: string }[]) (m[r.service_id] ??= []).push(r.staff_id)
+      setDoneBy(m)
+    }
     setLoading(false)
   }
 
@@ -235,6 +279,8 @@ export default function ServicesPage() {
     setDeleting(null)
   }
 
+  if (!['owner', 'manager'].includes(role)) return null
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
       {/* Header */}
@@ -263,7 +309,21 @@ export default function ServicesPage() {
 
         {/* ── SERVICES TAB ── */}
         <TabsContent value="services">
-          <div className="flex justify-end items-center gap-2 mb-4">
+          <div className="flex flex-wrap justify-end items-center gap-2 mb-4">
+            {services.length > 0 && (
+              <div className="relative mr-auto min-w-[200px] flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-gray-400" />
+                <Input value={svcQ} onChange={(e) => setSvcQ(e.target.value)} placeholder="Search services" className="pl-9" aria-label="Search services" />
+              </div>
+            )}
+            {categories.length > 0 && services.length > 0 && (
+              <select value={svcCat} onChange={(e) => setSvcCat(e.target.value)} aria-label="Category"
+                className="h-9 rounded-[10px] border border-input bg-card px-2.5 text-sm outline-none focus-visible:ring-4 focus-visible:ring-[#6a5fc9]/15">
+                <option value="">All categories</option>
+                {categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                <option value="__none">Other services</option>
+              </select>
+            )}
             {hasTiming && canManageSvc && (
               <Button variant="outline" onClick={() => setCatsOpen(true)} className="gap-2">
                 <FolderTree className="w-4 h-4" /> <span className="hidden sm:inline">Categories</span>
@@ -301,72 +361,100 @@ export default function ServicesPage() {
 )}
             </div>
           ) : (
-            <div className="space-y-6">
-            {[...categories.map((c) => ({ id: c.id, name: c.name })), { id: '', name: categories.length ? 'Other services' : '' }]
-              .map((g) => ({ g, list: services.filter((sv) => (sv.category_id ?? '') === g.id || (g.id === '' && sv.category_id && !categories.some((c) => c.id === sv.category_id))) }))
-              .filter((x) => x.list.length > 0)
-              .map(({ g, list }) => (
-            <section key={g.id || 'none'}>
-              {g.name && <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-gray-500">{g.name} <span className="font-normal text-gray-400">· {list.length}</span></h3>}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {list.map((service) => (
-                <Card key={service.id} className="border-gray-100 hover:shadow-md transition-shadow group">
-                  <CardHeader className="pb-2">
-                    <div className="flex items-start justify-between">
-                      <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center flex-shrink-0">
-                        <Scissors className="w-5 h-5 text-primary" />
-                      </div>
-                      <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                        {canManageSvc && (
-<button onClick={() => openEditService(service)}
-                          className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-primary transition-colors">
-                          <Pencil className="w-3.5 h-3.5" />
-                        </button>
-)}
-                        {canDeleteSvc && (
-<button onClick={() => handleDeleteService(service.id)} disabled={deleting === service.id}
-                          className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
-                          {deleting === service.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                        </button>
-)}
-                      </div>
-                    </div>
-                    <CardTitle className="text-sm mt-2 text-gray-900 leading-tight">{service.name}</CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-0 space-y-2">
-                    <Badge className="bg-green-50 text-green-700 border-green-200 gap-1 text-xs">
-                      <Banknote className="w-3 h-3" />
-                      {formatAmount(service.price)}
-                    </Badge>
-                    <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                      <Clock className="w-3.5 h-3.5 text-gray-400" />
-                      {service.duration} minutes
-                    </div>
-                    {((service.processing_minutes ?? 0) > 0 || (service.buffer_before ?? 0) > 0 || (service.buffer_after ?? 0) > 0) && (
-                      <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                        <Hourglass className="w-3.5 h-3.5 text-gray-400" />
-                        {[(service.processing_minutes ?? 0) > 0 && `${service.processing_minutes} min processing`,
-                          ((service.buffer_before ?? 0) + (service.buffer_after ?? 0)) > 0 && `${(service.buffer_before ?? 0) + (service.buffer_after ?? 0)} min buffer`].filter(Boolean).join(' · ')}
-                      </div>
-                    )}
-                    <button type="button" onClick={() => setOptionsFor(service)}
-                      className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
-                      <ListChecks className="w-3.5 h-3.5" />
-                      {optionCounts[service.id] ? `${optionCounts[service.id]} question${optionCounts[service.id] === 1 ? '' : 's'} · edit options` : 'Add options'}
-                    </button>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-            </section>
-              ))}
+            <div className="overflow-hidden rounded-2xl bg-card shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+              {shownServices.length === 0 ? (
+                <p className="px-6 py-12 text-center text-sm text-gray-500">No services match. Try another search or category.</p>
+              ) : (
+              <div className="overflow-x-auto">
+              <table className="w-full min-w-[720px] text-sm">
+                <thead className="border-b border-[#efeef5] bg-[#faf9fd] text-left dark:border-white/8 dark:bg-white/3">
+                  <tr>
+                    <th className="px-4 py-2.5">Service</th>
+                    <th className="px-3 py-2.5">Duration</th>
+                    <th className="px-3 py-2.5 text-right">Price</th>
+                    {doneBy && <th className="hidden px-3 py-2.5 md:table-cell">Done by</th>}
+                    <th className="hidden px-3 py-2.5 lg:table-cell">Options</th>
+                    <th className="px-3 py-2.5" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {svcPages.rows.map((service, i) => {
+                    const prev = svcPages.rows[i - 1]
+                    const known = !!service.category_id && catIndex[service.category_id] !== undefined
+                    const groupKey = known ? service.category_id : ''
+                    const prevKey = prev ? (prev.category_id && catIndex[prev.category_id] !== undefined ? prev.category_id : '') : null
+                    const heading = categories.length > 0 && groupKey !== prevKey
+                    const groupCount = shownServices.filter((x) => (x.category_id && catIndex[x.category_id] !== undefined ? x.category_id : '') === groupKey).length
+                    const extra = (service.processing_minutes ?? 0) > 0 || (service.buffer_before ?? 0) > 0 || (service.buffer_after ?? 0) > 0
+                    const who = doneByText(service.id)
+                    return (
+                      <FragmentRow key={service.id} heading={heading ? (
+                        <tr className="bg-[#fbfbfd] dark:bg-white/2">
+                          <td colSpan={doneBy ? 6 : 5} className="px-4 pt-3 pb-1.5 text-[11.5px] font-semibold tracking-[0.06em] text-gray-500 uppercase">
+                            <span className="inline-flex items-center gap-2"><span className="size-2 rounded-full" style={{ background: catColor(groupKey) }} />{known ? categories[catIndex[groupKey!]].name : 'Other services'} <span className="font-normal tracking-normal normal-case text-gray-400">· {groupCount}</span></span>
+                          </td>
+                        </tr>
+                      ) : null}>
+                        <tr className="group border-b border-[#efeef5] last:border-0 hover:bg-[#f8f7fc] dark:border-white/6 dark:hover:bg-white/3">
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-start gap-2.5">
+                              {categories.length > 0 && <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ background: catColor(service.category_id) }} aria-hidden="true" />}
+                              <div className="min-w-0">
+                                <p className="font-medium text-gray-900">{service.name}{service.online_bookable === false && <span title="Not offered on your online booking page" className="ml-2 inline-flex items-center gap-1 rounded-full bg-gray-100 px-1.5 py-px align-middle text-[10.5px] font-medium text-gray-500"><EyeOff className="size-3" /> Not online</span>}</p>
+                                {service.description && <p className="line-clamp-1 max-w-md text-xs text-gray-500">{service.description}</p>}
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3 py-2.5 whitespace-nowrap text-gray-700">
+                            {fmtMin(Number(service.duration))}
+                            {extra && <span className="block text-[11.5px] text-gray-400">{[(service.processing_minutes ?? 0) > 0 && `${service.processing_minutes} min processing`, ((service.buffer_before ?? 0) + (service.buffer_after ?? 0)) > 0 && `${(service.buffer_before ?? 0) + (service.buffer_after ?? 0)} min buffer`].filter(Boolean).join(' · ')}</span>}
+                          </td>
+                          <td className="px-3 py-2.5 text-right font-semibold whitespace-nowrap text-gray-900 tabular-nums">{formatAmount(service.price)}</td>
+                          {doneBy && (
+                            <td className="hidden px-3 py-2.5 md:table-cell">
+                              {who && <span title={who.title} className={`text-xs ${who.warn ? 'font-medium text-amber-700' : 'text-gray-600'}`}>{who.text}</span>}
+                            </td>
+                          )}
+                          <td className="hidden px-3 py-2.5 lg:table-cell">
+                            <button type="button" onClick={() => setOptionsFor(service)} className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+                              <ListChecks className="size-3.5" />{optionCounts[service.id] ? `${optionCounts[service.id]} question${optionCounts[service.id] === 1 ? '' : 's'}` : 'Add options'}
+                            </button>
+                          </td>
+                          <td className="px-3 py-2.5">
+                            <div className="flex justify-end gap-1">
+                              <Button size="icon-sm" variant="ghost" className="lg:hidden" title="Options" aria-label={`Options for ${service.name}`} onClick={() => setOptionsFor(service)}><ListChecks className="size-4" /></Button>
+                              {canManageSvc && <Button size="icon-sm" variant="ghost" title="Edit" aria-label={`Edit ${service.name}`} onClick={() => openEditService(service)}><Pencil className="size-4" /></Button>}
+                              {canDeleteSvc && (
+                                <Button size="icon-sm" variant="ghost" title="Delete" aria-label={`Delete ${service.name}`} className="text-red-600 hover:bg-red-50" disabled={deleting === service.id} onClick={() => handleDeleteService(service.id)}>
+                                  {deleting === service.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                                </Button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      </FragmentRow>
+                    )
+                  })}
+                </tbody>
+              </table>
+              </div>
+              )}
+              <div className="border-t border-[#efeef5] px-3 dark:border-white/8">
+                <Pagination page={svcPages.page} size={svcPages.size} total={svcPages.total} onPage={svcPages.setPage} onSize={svcPages.setSize} label="services" />
+              </div>
             </div>
           )}
         </TabsContent>
 
         {/* ── DEALS TAB ── */}
         <TabsContent value="deals">
-          <div className="flex justify-end items-center gap-2 mb-4">
+          <div className="flex flex-wrap justify-end items-center gap-2 mb-4">
+            {deals.length > 0 && (
+              <div className="relative mr-auto min-w-[200px] flex-1 sm:max-w-xs">
+                <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-gray-400" />
+                <Input value={dealQ} onChange={(e) => setDealQ(e.target.value)} placeholder="Search deals or services" className="pl-9" aria-label="Search deals" />
+              </div>
+            )}
             {canManageSvc && (
 <Button onClick={openCreateDeal} className="bg-primary hover:bg-primary/90 gap-2">
               <Plus className="w-4 h-4" />
@@ -393,62 +481,55 @@ export default function ServicesPage() {
 )}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {deals.map((deal) => {
-                const includedSvcs = (deal.deal_services ?? []).map(ds => ds.services).filter(Boolean)
-                const originalPrice = includedSvcs.reduce((s, svc) => s + Number(svc.price), 0)
-                const saving = originalPrice - deal.price
-                return (
-                  <Card key={deal.id} className="border-gray-100 hover:shadow-md transition-shadow group">
-                    <CardHeader className="pb-2">
-                      <div className="flex items-start justify-between">
-                        <div className="w-10 h-10 bg-primary/10 rounded-xl flex items-center justify-center flex-shrink-0">
-                          <Gift className="w-5 h-5 text-primary" />
-                        </div>
-                        <div className="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                          {canManageSvc && (
-<button onClick={() => openEditDeal(deal)}
-                            className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-primary transition-colors">
-                            <Pencil className="w-3.5 h-3.5" />
-                          </button>
-)}
-                          {canDeleteSvc && (
-<button onClick={() => handleDeleteDeal(deal.id)} disabled={deleting === deal.id}
-                            className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors">
-                            {deleting === deal.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
-                          </button>
-)}
-                        </div>
-                      </div>
-                      <CardTitle className="text-sm mt-2 text-gray-900">{deal.name}</CardTitle>
-                      {deal.description && <p className="text-xs text-gray-500">{deal.description}</p>}
-                    </CardHeader>
-                    <CardContent className="pt-0 space-y-2">
-                      {/* Included services */}
-                      <div className="flex flex-wrap gap-1">
-                        {includedSvcs.map((svc) => (
-                          <span key={svc.id} className="bg-gray-100 text-gray-600 text-xs rounded px-1.5 py-0.5">{svc.name}</span>
-                        ))}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge className="bg-primary/10 text-primary border-primary/20 gap-1 text-xs font-bold">
-                          <Tag className="w-3 h-3" />
-                          {formatAmount(deal.price)}
-                        </Badge>
-                        {saving > 0 && originalPrice > 0 && (
-                          <span className="text-xs text-green-600">Save {formatAmount(saving)}</span>
-                        )}
-                      </div>
-                      {originalPrice > 0 && saving > 0 && (
-                        <p className="text-xs text-gray-400 line-through">{formatAmount(originalPrice)} normally</p>
-                      )}
-                      {deal.validity_days && (
-                        <p className="text-xs text-gray-500">Valid for {deal.validity_days} days</p>
-                      )}
-                    </CardContent>
-                  </Card>
-                )
-              })}
+            <div className="overflow-hidden rounded-2xl bg-card shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
+              {shownDeals.length === 0 ? <p className="px-6 py-12 text-center text-sm text-gray-500">No deals match.</p> : (
+              <div className="overflow-x-auto">
+              <table className="w-full min-w-[680px] text-sm">
+                <thead className="border-b border-[#efeef5] bg-[#faf9fd] text-left dark:border-white/8 dark:bg-white/3">
+                  <tr><th className="px-4 py-2.5">Deal</th><th className="px-3 py-2.5">Includes</th><th className="px-3 py-2.5 text-right">Price</th><th className="hidden px-3 py-2.5 md:table-cell">Valid for</th><th className="px-3 py-2.5" /></tr>
+                </thead>
+                <tbody>
+                  {dealPages.rows.map((deal) => {
+                    const includedSvcs = (deal.deal_services ?? []).map(ds => ds.services).filter(Boolean)
+                    const originalPrice = includedSvcs.reduce((t, svc) => t + Number(svc.price), 0)
+                    const saving = originalPrice - deal.price
+                    return (
+                      <tr key={deal.id} className={`border-b border-[#efeef5] last:border-0 hover:bg-[#f8f7fc] dark:border-white/6 dark:hover:bg-white/3 ${deal.is_active === false ? 'opacity-60' : ''}`}>
+                        <td className="px-4 py-2.5">
+                          <p className="font-medium text-gray-900">{deal.name}{deal.is_active === false && <span className="ml-2 text-xs font-normal text-gray-500">(inactive)</span>}</p>
+                          {deal.description && <p className="line-clamp-1 max-w-xs text-xs text-gray-500">{deal.description}</p>}
+                        </td>
+                        <td className="max-w-[320px] px-3 py-2.5">
+                          <div className="flex flex-wrap gap-1">
+                            {includedSvcs.slice(0, 3).map((svc) => <span key={svc.id} className="rounded bg-gray-100 px-1.5 py-0.5 text-xs text-gray-600 dark:bg-white/10 dark:text-gray-300">{svc.name}</span>)}
+                            {includedSvcs.length > 3 && <span className="px-1 py-0.5 text-xs text-gray-500" title={includedSvcs.slice(3).map((x) => x.name).join(', ')}>+{includedSvcs.length - 3} more</span>}
+                          </div>
+                        </td>
+                        <td className="px-3 py-2.5 text-right whitespace-nowrap">
+                          <p className="font-semibold text-gray-900 tabular-nums">{formatAmount(deal.price)}</p>
+                          {saving > 0 && originalPrice > 0 && <p className="text-[11.5px] text-green-700">saves {formatAmount(saving)} <span className="text-gray-400 line-through">{formatAmount(originalPrice)}</span></p>}
+                        </td>
+                        <td className="hidden px-3 py-2.5 text-gray-600 md:table-cell">{deal.validity_days ? `${deal.validity_days} days` : '—'}</td>
+                        <td className="px-3 py-2.5">
+                          <div className="flex justify-end gap-1">
+                            {canManageSvc && <Button size="icon-sm" variant="ghost" title="Edit" aria-label={`Edit ${deal.name}`} onClick={() => openEditDeal(deal)}><Pencil className="size-4" /></Button>}
+                            {canDeleteSvc && (
+                              <Button size="icon-sm" variant="ghost" title="Delete" aria-label={`Delete ${deal.name}`} className="text-red-600 hover:bg-red-50" disabled={deleting === deal.id} onClick={() => handleDeleteDeal(deal.id)}>
+                                {deleting === deal.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}
+                              </Button>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+              </div>
+              )}
+              <div className="border-t border-[#efeef5] px-3 dark:border-white/8">
+                <Pagination page={dealPages.page} size={dealPages.size} total={dealPages.total} onPage={dealPages.setPage} onSize={dealPages.setSize} label="deals" />
+              </div>
             </div>
           )}
         </TabsContent>
@@ -623,4 +704,9 @@ export default function ServicesPage() {
       {ownerId && <BulkImportDialog kind="services" ownerId={ownerId} open={importOpen} onOpenChange={setImportOpen} onImported={() => void loadAll()} />}
     </div>
   )
+}
+
+/** A table row with an optional heading row above it (category headings inside a paged table). */
+function FragmentRow({ heading, children }: { heading: React.ReactNode; children: React.ReactNode }) {
+  return <>{heading}{children}</>
 }

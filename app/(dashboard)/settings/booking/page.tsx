@@ -12,7 +12,8 @@ import { cn } from '@/lib/utils'
 import { Switch } from '@/components/ui/switch'
 
 type Hour = { weekday: number; open: boolean; opens: string; closes: string }
-type Row = { id: string; name: string; online_bookable: boolean }
+type Row = { id: string; name: string; online_bookable: boolean; category_id?: string | null }
+type PageOpts = { booking_show_prices: boolean; booking_show_durations: boolean; booking_staff_choice: 'optional' | 'required' | 'hidden'; booking_policy: string; booking_notes_enabled: boolean }
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const ORDER = [1, 2, 3, 4, 5, 6, 0]
@@ -41,6 +42,9 @@ export default function BookingSettingsPage() {
   const [weeks, setWeeks] = useState<Record<string, Hour[]>>({ default: emptyWeek() })
   const [ownHours, setOwnHours] = useState<Record<string, boolean>>({})
   const [services, setServices] = useState<Row[]>([])
+  const [categories, setCategories] = useState<{ id: string; name: string }[]>([])
+  // 23 Dec update: what the booking page shows (null when the database doesn't have it yet)
+  const [page, setPage] = useState<PageOpts | null>(null)
   const [staff, setStaff] = useState<Row[]>([])
 
   useEffect(() => {
@@ -51,7 +55,7 @@ export default function BookingSettingsPage() {
         supabase.from('profiles').select('salon_name, booking_enabled, booking_slug, booking_auto_confirm, booking_lead_minutes, booking_max_days, booking_slot_minutes, booking_require_email, booking_note, reminders_enabled, reminder_hours_before').eq('id', ownerId).single(),
         supabase.from('branches').select('id, name').eq('user_id', ownerId).order('created_at'),
         supabase.from('business_hours').select('branch_id, weekday, opens, closes').eq('owner_id', ownerId),
-        supabase.from('services').select('id, name, online_bookable').eq('user_id', ownerId).order('name'),
+        supabase.from('services').select('*').eq('user_id', ownerId).order('name'),
         supabase.from('staff').select('*').eq('user_id', ownerId).eq('is_active', true).order('name'),
       ])
       if (p.data) {
@@ -71,6 +75,14 @@ export default function BookingSettingsPage() {
       }
       const ex = await supabase.from('profiles').select('booking_change_hours, booking_waitlist_enabled').eq('id', ownerId).single()
       if (!ex.error && ex.data) setExtra({ booking_change_hours: ex.data.booking_change_hours ?? null, booking_waitlist_enabled: ex.data.booking_waitlist_enabled ?? true })
+      const po = await supabase.from('profiles').select('booking_show_prices, booking_show_durations, booking_staff_choice, booking_policy, booking_notes_enabled').eq('id', ownerId).single()
+      if (!po.error && po.data) setPage({
+        booking_show_prices: po.data.booking_show_prices !== false, booking_show_durations: po.data.booking_show_durations !== false,
+        booking_staff_choice: (po.data.booking_staff_choice ?? 'optional') as PageOpts['booking_staff_choice'],
+        booking_policy: po.data.booking_policy ?? '', booking_notes_enabled: po.data.booking_notes_enabled !== false,
+      })
+      const cats = await supabase.from('service_categories').select('id, name').eq('owner_id', ownerId).order('sort').order('name')
+      setCategories(cats.error ? [] : (cats.data ?? []) as { id: string; name: string }[])
       setBranches(b.data ?? [])
       const w: Record<string, Hour[]> = { default: emptyWeek().map((d) => ({ ...d, open: false })) }
       const own: Record<string, boolean> = {}
@@ -82,7 +94,7 @@ export default function BookingSettingsPage() {
       }
       if (!(h.data ?? []).some((r) => r.branch_id === null)) w.default = emptyWeek()
       setWeeks(w); setOwnHours(own)
-      setServices((sv.data ?? []) as Row[]); setStaff(((st.data ?? []).filter((x: { provides_services?: boolean | null }) => x.provides_services !== false)) as Row[])
+      setServices(((sv.data ?? []) as Row[]).map((x) => ({ id: x.id, name: x.name, online_bookable: !!x.online_bookable, category_id: x.category_id ?? null }))); setStaff(((st.data ?? []).filter((x: { provides_services?: boolean | null }) => x.provides_services !== false)) as Row[])
       setLoading(false)
     })()
   }, [role, ownerId, router, supabase])
@@ -107,7 +119,10 @@ export default function BookingSettingsPage() {
     if (s.booking_enabled && !staff.some((x) => x.online_bookable)) { toast.error('Turn on at least one team member for online booking'); return }
 
     setSaving(true)
-    const { error } = await supabase.from('profiles').update({ ...s, ...(extra ?? {}), booking_note: s.booking_note.trim() || null }).eq('id', ownerId)
+    const { error } = await supabase.from('profiles').update({
+      ...s, ...(extra ?? {}), booking_note: s.booking_note.trim() || null,
+      ...(page ? { ...page, booking_policy: page.booking_policy.trim() || null } : {}),
+    }).eq('id', ownerId)
     if (error) {
       setSaving(false)
       toast.error(error.message.includes('booking_slug_key') ? 'That link is already taken — try another.' : error.message)
@@ -215,6 +230,36 @@ export default function BookingSettingsPage() {
             className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-primary focus:ring-3 focus:ring-primary/15" /></label>
       </section>
 
+      {/* What the booking page shows */}
+      {page && (
+        <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
+          <h2 className="font-semibold text-gray-900">Booking page</h2>
+          <p className="text-sm text-gray-500">What clients see and choose when they book.</p>
+          <div className="mt-4 space-y-3 text-sm">
+            <label className="flex items-start gap-2.5"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--primary)]" checked={page.booking_show_prices} onChange={(e) => setPage({ ...page, booking_show_prices: e.target.checked })} />
+              <span><span className="font-medium text-gray-800">Show prices</span><span className="block text-gray-500">Off: clients see services without prices (handy for consultation-based or variable pricing).</span></span></label>
+            <label className="flex items-start gap-2.5"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--primary)]" checked={page.booking_show_durations} onChange={(e) => setPage({ ...page, booking_show_durations: e.target.checked })} />
+              <span><span className="font-medium text-gray-800">Show how long services take</span><span className="block text-gray-500">Times offered always allow for the full length, whether it’s shown or not.</span></span></label>
+            <label className="flex items-start gap-2.5"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--primary)]" checked={page.booking_notes_enabled} onChange={(e) => setPage({ ...page, booking_notes_enabled: e.target.checked })} />
+              <span><span className="font-medium text-gray-800">Let clients add a note</span><span className="block text-gray-500">e.g. allergies, references or parking questions.</span></span></label>
+          </div>
+          <label className="mt-4 block text-sm"><span className="mb-1.5 block font-medium text-gray-700">Choosing a team member</span>
+            <select className={cn(inp, 'w-full sm:w-auto')} value={page.booking_staff_choice} onChange={(e) => setPage({ ...page, booking_staff_choice: e.target.value as PageOpts['booking_staff_choice'] })}>
+              <option value="optional">Clients can choose someone, or “anyone available”</option>
+              <option value="required">Clients must choose someone</option>
+              <option value="hidden">Don’t ask — we assign someone</option>
+            </select>
+            <span className="mt-1 block text-xs text-gray-500">Clients are only offered people who do the services they picked. When services need different people, each service is booked with its own person, one after another.</span>
+          </label>
+          <label className="mt-4 block text-sm"><span className="mb-1.5 block font-medium text-gray-700">Booking policy <span className="font-normal text-gray-400">(optional)</span></span>
+            <textarea rows={3} maxLength={2000} value={page.booking_policy} onChange={(e) => setPage({ ...page, booking_policy: e.target.value })}
+              placeholder="e.g. Please give 24 hours’ notice to cancel or move your appointment. Late cancellations may be charged 50%."
+              className="w-full rounded-lg border border-gray-200 px-3 py-2 text-sm outline-none focus:border-primary focus:ring-3 focus:ring-primary/15" />
+            <span className="mt-1 block text-xs text-gray-500">When set, clients must tick “I agree” before they can book.</span>
+          </label>
+        </section>
+      )}
+
       {/* Reminders */}
       <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
         <div className="flex items-center justify-between gap-4">
@@ -279,26 +324,66 @@ export default function BookingSettingsPage() {
 
       {/* Services + staff */}
       <div className="mt-6 grid gap-6 md:grid-cols-2">
-        {([['Services clients can book', services, setServices, '/services'], ['Team members clients can choose', staff, setStaff, '/staff']] as const).map(([title, list, setList, href]) => (
-          <section key={title} className="rounded-xl border border-gray-200 bg-white p-5">
-            <h2 className="font-semibold text-gray-900">{title}</h2>
-            {list.length === 0 ? (
-              <p className="mt-2 text-sm text-gray-500">None yet. <Link href={href} className="text-primary underline">Add some</Link>.</p>
-            ) : (
-              <ul className="mt-3 max-h-80 space-y-1 overflow-y-auto">
-                {list.map((x) => (
-                  <li key={x.id}>
-                    <label className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-50">
-                      <span className="text-gray-800">{x.name}</span>
-                      <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={x.online_bookable}
-                        onChange={(e) => (setList as (fn: (rows: Row[]) => Row[]) => void)((rows) => rows.map((r) => (r.id === x.id ? { ...r, online_bookable: e.target.checked } : r)))} />
-                    </label>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
-        ))}
+        <section className="rounded-xl border border-gray-200 bg-white p-5">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="font-semibold text-gray-900">Services clients can book</h2>
+            {services.length > 0 && <span className="text-xs text-gray-500">{services.filter((x) => x.online_bookable).length} of {services.length} online</span>}
+          </div>
+          {services.length === 0 ? (
+            <p className="mt-2 text-sm text-gray-500">None yet. <Link href="/services" className="text-primary underline">Add some</Link>.</p>
+          ) : (
+            <div className="mt-3 max-h-96 space-y-3 overflow-y-auto">
+              {[...categories.map((c) => ({ id: c.id, name: c.name })), { id: '', name: categories.length ? 'Other services' : '' }]
+                .map((g) => ({ g, list: services.filter((x) => (g.id ? x.category_id === g.id : !x.category_id || !categories.some((c) => c.id === x.category_id))) }))
+                .filter((x) => x.list.length)
+                .map(({ g, list }) => {
+                  const on = list.filter((x) => x.online_bookable).length
+                  const setAll = (v: boolean) => setServices((rows) => rows.map((r) => (list.some((x) => x.id === r.id) ? { ...r, online_bookable: v } : r)))
+                  return (
+                    <div key={g.id || 'other'}>
+                      {g.name && (
+                        <label className="flex items-center justify-between gap-3 rounded-lg bg-gray-50 px-2 py-1.5 text-xs font-semibold tracking-wide text-gray-600 uppercase">
+                          <span>{g.name} <span className="font-normal normal-case tracking-normal text-gray-400">· {on}/{list.length}</span></span>
+                          <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={on === list.length} aria-label={`Whole category: ${g.name}`}
+                            ref={(el) => { if (el) el.indeterminate = on > 0 && on < list.length }} onChange={(e) => setAll(e.target.checked)} />
+                        </label>
+                      )}
+                      <ul className="mt-1 space-y-0.5">
+                        {list.map((x) => (
+                          <li key={x.id}>
+                            <label className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-50">
+                              <span className="text-gray-800">{x.name}</span>
+                              <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={x.online_bookable}
+                                onChange={(e) => setServices((rows) => rows.map((r) => (r.id === x.id ? { ...r, online_bookable: e.target.checked } : r)))} />
+                            </label>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )
+                })}
+            </div>
+          )}
+        </section>
+        <section className="rounded-xl border border-gray-200 bg-white p-5">
+          <h2 className="font-semibold text-gray-900">Team members clients can choose</h2>
+          {staff.length === 0 ? (
+            <p className="mt-2 text-sm text-gray-500">None yet. <Link href="/staff" className="text-primary underline">Add some</Link>.</p>
+          ) : (
+            <ul className="mt-3 max-h-96 space-y-1 overflow-y-auto">
+              {staff.map((x) => (
+                <li key={x.id}>
+                  <label className="flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-sm hover:bg-gray-50">
+                    <span className="text-gray-800">{x.name}</span>
+                    <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={x.online_bookable}
+                      onChange={(e) => setStaff((rows) => rows.map((r) => (r.id === x.id ? { ...r, online_bookable: e.target.checked } : r)))} />
+                  </label>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-xs text-gray-500">Which services each person does is set on the <Link href="/staff" className="text-primary underline">Staff</Link> page.</p>
+        </section>
       </div>
 
       <div className="mt-6 flex justify-end">

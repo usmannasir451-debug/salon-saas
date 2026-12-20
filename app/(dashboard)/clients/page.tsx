@@ -14,6 +14,7 @@ import {
   type ClientRow, type SegmentKey,
 } from '@/lib/clients'
 import { Button } from '@/components/ui/button'
+import { Pagination, usePaged } from '@/components/ui/pagination'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -49,7 +50,6 @@ const TAG_STYLE: Partial<Record<SegmentKey, string>> = {
 const TAG_LABEL: Partial<Record<SegmentKey, string>> = { vip: 'VIP', new: 'New', at_risk: 'At risk', lapsed: 'Lapsed', members: 'Member' }
 
 type SortKey = 'spend' | 'visits' | 'last' | 'name'
-const PAGE = 50
 
 export default function ClientsPage() {
   const { role, ownerId, isOwner, permissions } = useUserContext()
@@ -71,7 +71,6 @@ export default function ClientsPage() {
   const [notSince, setNotSince] = useState('')        // '', '30', '60', '90'
   const [serviceId, setServiceId] = useState('')
   const [sort, setSort] = useState<SortKey>('spend')
-  const [limit, setLimit] = useState(PAGE)
   const [addOpen, setAddOpen] = useState(false)
 
   const load = useCallback(async () => {
@@ -137,7 +136,7 @@ export default function ClientsPage() {
     return list
   }, [tagged, q, segment, notSince, serviceId, sort, today])
 
-  useEffect(() => { setLimit(PAGE) }, [q, segment, notSince, serviceId, sort])
+  const paged = usePaged(filtered, 'clients', [q, segment, notSince, serviceId, sort])
 
   const anyFilter = !!(q || segment || notSince || serviceId)
   const fmtDate = (iso: string | null) => iso
@@ -275,7 +274,7 @@ export default function ClientsPage() {
                 </tr>
               </thead>
               <tbody>
-                {filtered.slice(0, limit).map((r) => {
+                {paged.rows.map((r) => {
                   const s = segmentsFor(r, today, vipMin)
                   const wa = whatsappUrl(r.phone, prefix)
                   const tags = (['vip', 'members', 'new', 'at_risk', 'lapsed'] as SegmentKey[]).filter((k) => s.has(k)).slice(0, 2)
@@ -318,9 +317,9 @@ export default function ClientsPage() {
             </table>
           </div>
         )}
-        {filtered.length > limit && (
-          <div className="border-t border-[#efeef5] p-3 text-center dark:border-white/8">
-            <Button variant="outline" size="sm" onClick={() => setLimit((l) => l + PAGE)}>Show more ({(filtered.length - limit).toLocaleString()} left)</Button>
+        {!loading && filtered.length > 0 && (
+          <div className="border-t border-[#efeef5] px-3 dark:border-white/8">
+            <Pagination page={paged.page} size={paged.size} total={paged.total} onPage={paged.setPage} onSize={paged.setSize} label="clients" />
           </div>
         )}
       </div>

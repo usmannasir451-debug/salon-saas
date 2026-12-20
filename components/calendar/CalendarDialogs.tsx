@@ -26,6 +26,8 @@ const selectCls = 'h-9 w-full rounded-[10px] border border-input bg-card px-2.5 
 export function ApptDetailDialog(props: {
   appt: CalAppt | null
   staffName?: string
+  /** the other appointments of the same booking (different people), already worded */
+  linked?: string
   branchName?: string
   timeFormat: '12h' | '24h'
   dateLabel: (iso: string) => string
@@ -146,6 +148,7 @@ export function ApptDetailDialog(props: {
           {(props.branchName || a.notes) && (
             <div className="space-y-3 px-5 py-4 text-sm">
               {props.branchName && <p className="flex items-center gap-2 text-muted-foreground"><MapPin className="size-4" /><span className="text-foreground">{props.branchName}</span></p>}
+              {props.linked && <p className="rounded-lg bg-[#f1f0f7] px-2.5 py-1.5 text-[12.5px] text-[#3c3591] dark:bg-white/5 dark:text-[#cfcbf2]">Booked together with {props.linked}. Each part is checked out separately.</p>}
               {a.notes && (
                 <div>
                   <p className="mb-1 text-[11.5px] font-medium text-muted-foreground">Notes</p>

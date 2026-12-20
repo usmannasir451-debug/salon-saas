@@ -25,9 +25,23 @@ export type BookingBusiness = {
   waitlist?: boolean
   /** clients may cancel/move online until this many hours before (null = call the salon) */
   change_hours?: number | null
+  /** booking page options (23 Dec update; missing = shown / optional) */
+  show_prices?: boolean
+  show_durations?: boolean
+  /** optional = clients may pick or say "anyone"; required = must pick; hidden = always assigned */
+  staff_choice?: 'optional' | 'required' | 'hidden'
+  /** terms clients must accept to book (null = none) */
+  policy?: string | null
+  notes_enabled?: boolean
 }
 export type BookingService = { id: string; name: string; duration: number; price: number; description?: string | null; category_id?: string | null }
-export type BookingStaff = { id: string; name: string; title: string | null; level_id?: string | null; level?: string | null }
+export type BookingStaff = {
+  id: string; name: string; title: string | null; level_id?: string | null; level?: string | null
+  /** services they do; null/missing = every service */
+  services?: string[] | null
+  /** locations they work at; null/missing = every location */
+  branch_ids?: string[] | null
+}
 export type BookingBranch = { id: string; name: string; address: string | null }
 export type BookingHours = { branch_id: string | null; weekday: number; opens: string; closes: string }
 export type BookingPageData = {
@@ -43,6 +57,21 @@ export type BookingPageData = {
 }
 export type BookingResult = { id: string; status: 'confirmed' | 'pending'; staff_name: string | null; services: string; date: string; time: string; total?: number | null; manage_url?: string | null }
 
+/** One person's part of a booking: their services, starting `offset` minutes after the booking starts. */
+export type PlanPart = { staff_id: string; service_ids: string[]; offset: number; duration: number }
+
+/** Does this person do this service, at this location? */
+export function staffDoesOnline(p: BookingStaff, serviceId: string, branchId: string | null): boolean {
+  return (!p.services || p.services.includes(serviceId)) && (!branchId || !p.branch_ids || p.branch_ids.length === 0 || p.branch_ids.includes(branchId))
+}
+
+/** "10:00" + 75 → "11:15" */
+export function addTime(hhmm: string, minutes: number): string {
+  const [h, m] = hhmm.split(':').map(Number)
+  const t = h * 60 + m + minutes
+  return `${String(Math.floor(t / 60) % 24).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`
+}
+
 export const BOOKING_ERRORS: Record<string, string> = {
   SLOT_TAKEN: 'Sorry — that time was just taken. Please pick another time.',
   TOO_MANY_BOOKINGS: 'You already have several upcoming bookings here. Please contact the business to book more.',
@@ -53,6 +82,8 @@ export const BOOKING_ERRORS: Record<string, string> = {
   EMAIL_REQUIRED: 'Please enter your email address.',
   BOOKING_UNAVAILABLE: 'Online booking is not available for this business right now.',
   OPTIONS_REQUIRED: 'Please answer the questions for your services.',
+  STAFF_REQUIRED: 'Please choose a team member for each service.',
+  POLICY_REQUIRED: 'Please accept the booking policy to continue.',
 }
 
 export function bookingErrorMessage(raw: string | undefined | null): string {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Printer, Download, FileSpreadsheet, Search, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -15,6 +15,8 @@ import { formatInvoiceNo, saleError } from '@/lib/checkout/sale'
 import { formatMoney } from '@/lib/region'
 import { nowInZone } from '@/lib/calendar'
 import { csvBlob, download, xlsxBlob } from '@/lib/xlsx'
+import { Pagination } from '@/components/ui/pagination'
+import { readPageSize, savePageSize, type PageSize } from '@/lib/pagination'
 
 type Row = {
   id: string; invoice_no: number; kind: 'sale' | 'gift_card_sale' | 'package_sale' | 'wallet_topup'; created_at: string; walk_in_id: string | null
@@ -25,7 +27,6 @@ type Row = {
 type Result = { total: number; sums: { sales: number; money: number; tips: number; refunded: number }; rows: Row[] }
 type Opt = { id: string; name: string }
 
-const PAGE = 50
 const STATUS: Record<Row['status'], { label: string; cls: string }> = {
   paid: { label: 'Paid', cls: 'bg-emerald-50 text-emerald-800' },
   refunded: { label: 'Refunded', cls: 'bg-red-50 text-red-700' },
@@ -56,7 +57,10 @@ export default function OrdersPage() {
   const [methods, setMethods] = useState<{ value: string; label: string }[]>([])
   const [data, setData] = useState<Result | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const [loadingMore, setLoadingMore] = useState(false)
+  // pages come from the database (orders_list limit/offset), so large histories stay fast
+  const [page, setPage] = useState(1)
+  const [size, setSize] = useState<PageSize>(20)
+  useEffect(() => { setSize(readPageSize('orders')) }, [])
   const [open, setOpen] = useState<Row | null>(null)
   const [exporting, setExporting] = useState(false)
   const canRefund = can({ isOwner, role, permissions }, 'orders_refund')
@@ -96,25 +100,23 @@ export default function OrdersPage() {
     p_method: f.method || null, p_status: f.status || null, p_q: f.q || null, p_limit: limit, p_offset: offset,
   }), [from, to, f])
 
+  const seq = useRef(0)
   const load = useCallback(async () => {
     if (!ownerId || from > to) return
     setError(null)
-    const { data: d, error: e } = await sb.rpc('orders_list', args(PAGE, 0))
+    const mine = ++seq.current
+    const { data: d, error: e } = await sb.rpc('orders_list', args(size, (page - 1) * size))
+    if (mine !== seq.current) return   // a newer page or filter was asked for meanwhile
     if (e) { setError(e.message.includes('orders_list') ? 'Orders need the 11 Dec database update (20261211_orders_receipts.sql).' : e.message.includes('NOT_ALLOWED') ? 'You don’t have access to orders.' : e.message); setData(null); return }
     setData(d as Result)
-  }, [ownerId, sb, args, from, to])
+  }, [ownerId, sb, args, from, to, page, size])
 
-  useEffect(() => { setData(null); void load() }, [load])
+  useEffect(() => { void load() }, [load])
+  // new filters start again from the first page
+  useEffect(() => { setPage(1); setData(null) }, [args])
   // search waits until typing stops
   useEffect(() => { const t = setTimeout(() => setF((x) => (x.q === q.trim() ? x : { ...x, q: q.trim() })), 350); return () => clearTimeout(t) }, [q])
 
-  async function more() {
-    if (!data) return
-    setLoadingMore(true)
-    const { data: d } = await sb.rpc('orders_list', args(PAGE, data.rows.length))
-    setLoadingMore(false)
-    if (d) setData({ ...data, rows: [...data.rows, ...(d as Result).rows] })
-  }
 
   async function refund(row: Row) {
     if (!row.walk_in_id) return
@@ -249,11 +251,10 @@ export default function OrdersPage() {
                   ))}
                 </tbody>
               </table>
-              {data.rows.length < data.total && (
-                <div className="border-t border-gray-100 p-3 text-center">
-                  <Button variant="ghost" size="sm" onClick={more} disabled={loadingMore}>{loadingMore ? 'Loading…' : `Show more (${data.total - data.rows.length} left)`}</Button>
-                </div>
-              )}
+              <div className="border-t border-gray-100 px-3">
+                <Pagination page={page} size={size} total={data.total} onPage={(p) => { setPage(p); window.scrollTo({ top: 0, behavior: 'smooth' }) }}
+                  onSize={(n) => { setSize(n); savePageSize('orders', n); setPage(1) }} label="orders" />
+              </div>
             </div>
           )}
         </>

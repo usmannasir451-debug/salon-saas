@@ -9,6 +9,8 @@ import { formatMoney } from '@/lib/region'
 import { statusPatch, STATUS_WORD } from '@/lib/appointment-status'
 import { EMPTY_PRICING, loadPricingSetup, unitPrice, type PricingSetup } from '@/lib/pricing'
 import { findConflicts, conflictMessage } from '@/lib/appointments'
+import { addMinutes, eligibilityError, firstMissing, planBlocks, staffDoes, staffDoesAll, type Assigned } from '@/lib/staff-services'
+import { Pagination, usePaged } from '@/components/ui/pagination'
 import { useUserContext } from '@/components/RoleContext'
 import { usePhonePrefix } from '@/hooks/usePhonePrefix'
 import { whatsappUrl as whatsappLinkFor } from '@/lib/clients'
@@ -95,6 +97,9 @@ const emptyForm = {
   appointment_time: '10:00',
   status: 'pending' as AppointmentStatus,
   notes: '',
+  /** a different person for some services (new bookings only) */
+  split: false,
+  staff_by_service: {} as Record<string, string>,
 }
 
 function reminderWhatsapp(phone: string, clientName: string, date: string, time: string, prefix: string) {
@@ -130,6 +135,7 @@ export default function AppointmentsPage() {
   const [staff, setStaff] = useState<StaffMember[]>([])
   const [branches, setBranches] = useState<Branch[]>([])
   const [deals, setDeals] = useState<DealItem[]>([])
+  const [assigned, setAssigned] = useState<Assigned>({})
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [deleting, setDeleting] = useState<string | null>(null)
@@ -223,6 +229,12 @@ export default function AppointmentsPage() {
     setCurrency(profileRes.data?.salon_currency ?? 'PKR')
     setTaxPercentage(profileRes.data?.tax_percentage ?? 0)
     setDeals((dealsRes.data as unknown as DealItem[]) ?? [])
+    // which services each person does (23 Dec update; without it everyone does everything)
+    supabase.from('staff_services').select('staff_id, service_id').eq('owner_id', ownerId).then(({ data, error }) => {
+      const m: Assigned = {}
+      if (!error) for (const r of (data ?? []) as { staff_id: string; service_id: string }[]) (m[r.staff_id] ??= []).push(r.service_id)
+      setAssigned(m)
+    })
     loadPricingSetup(supabase, ownerId).then(setPricing).catch(() => setPricing(EMPTY_PRICING))
 
     if (isStaffRole) {
@@ -237,6 +249,7 @@ export default function AppointmentsPage() {
     : filterAll
     ? appointments
     : appointments.filter((a) => a.appointment_date === filterDate)
+  const apptPages = usePaged(filtered, 'appointments', [filterAll, filterDate])
 
   // Computed totals for form
   const selectedServices = useMemo(
@@ -260,12 +273,21 @@ export default function AppointmentsPage() {
   )
 
   // price per service for the chosen stylist (level pricing, if the salon uses it)
-  const priceOf = (s: ServiceRef) => unitPrice(pricing, s, form.staff_id || null)
+  const priceOf = (s: ServiceRef, who: string | null = form.staff_id || null) => unitPrice(pricing, s, who)
   const formTotal = selectedDeal
     ? selectedDeal.price + additionalServices.reduce((sum, s) => sum + priceOf(s), 0)
     : selectedServices.reduce((sum, s) => sum + priceOf(s), 0)
 
   const formDuration = selectedServices.reduce((sum, s) => sum + s.duration, 0)
+
+  // who can do what's chosen
+  const formServiceIds = useMemo(() => (form.deal_id && selectedDeal
+    ? [...dealServiceIds, ...form.service_ids.filter((id) => !dealServiceIds.includes(id))]
+    : form.service_ids), [form.deal_id, form.service_ids, selectedDeal, dealServiceIds])
+  const svcName = (id: string | null) => (id ? services.find((x) => x.id === id)?.name ?? 'this service' : '')
+  const canSplit = !editingId && !form.deal_id && formServiceIds.length > 1
+  const staffFor = (sid: string) => form.staff_by_service[sid] || form.staff_id
+  const splitTotal = form.split ? formServiceIds.reduce((t, sid) => { const sv = services.find((x) => x.id === sid); return t + (sv ? unitPrice(pricing, sv, staffFor(sid) || null) : 0) }, 0) : 0
 
   function toggleService(id: string) {
     setForm(f => ({
@@ -320,7 +342,7 @@ export default function AppointmentsPage() {
     setEditingId(null)
     const autoBranch = branches.length === 1 ? branches[0].id : ''
     const clean = Object.fromEntries(Object.entries(prefill).filter(([, v]) => v !== undefined))
-    setForm({ ...emptyForm, appointment_date: filterDate, branch_id: autoBranch, ...clean })
+    setForm({ ...emptyForm, staff_by_service: {}, appointment_date: filterDate, branch_id: autoBranch, ...clean })
     setPhoneClientInfo(null)
     setDialogOpen(true)
   }
@@ -342,6 +364,8 @@ export default function AppointmentsPage() {
       appointment_time: appt.appointment_time.slice(0, 5),
       status: appt.status,
       notes: appt.notes ?? '',
+      split: false,
+      staff_by_service: {},
     })
     setDialogOpen(true)
   }
@@ -350,7 +374,21 @@ export default function AppointmentsPage() {
     e.preventDefault()
     if (!form.client_name.trim()) { toast.error('Client name is required'); return }
     if (!form.client_phone.trim()) { toast.error('Client phone is required'); return }
-    if (!form.staff_id) { toast.error('Please select a staff member'); return }
+    const splitting = form.split && canSplit
+    if (splitting) {
+      const missing = form.service_ids.find((sid) => !staffFor(sid))
+      if (missing) { toast.error(`Choose who does ${svcName(missing)}`); return }
+      const wrong = form.service_ids.find((sid) => { const p = staff.find((x) => x.id === staffFor(sid)); return p && !staffDoes(p, sid, assigned) })
+      if (wrong) { toast.error(`${staff.find((x) => x.id === staffFor(wrong))?.name} doesn’t do ${svcName(wrong)}`); return }
+    } else {
+      if (!form.staff_id) { toast.error('Please select a staff member'); return }
+      const who = staff.find((x) => x.id === form.staff_id)
+      const miss = who ? firstMissing(who, formServiceIds, assigned) : null
+      if (who && miss && (!editingId || form.staff_id !== appointments.find((a) => a.id === editingId)?.staff_id)) {
+        toast.error(`${who.name} doesn’t do ${svcName(miss)}. Choose someone who does, or add it to their services on the Staff page.`)
+        return
+      }
+    }
     if (!form.appointment_date || !form.appointment_time) {
       toast.error('Please fill in date and time')
       return
@@ -383,8 +421,8 @@ export default function AppointmentsPage() {
       ? (editingRow as unknown as { duration_override?: number | null }).duration_override ?? null
       : null
 
-    // Double-booking guard: warn if this staff member already has an overlapping booking
-    if (!['cancelled', 'no_show'].includes(form.status)) {
+    // Double-booking guard: warn if this staff member already has an overlapping booking (split bookings check each person below)
+    if (!splitting && !['cancelled', 'no_show'].includes(form.status)) {
       const durationMin = keptOverride || allServiceIds.reduce((sum, sid) => sum + (services.find((s) => s.id === sid)?.duration ?? 0), 0) || 30
       const conflicts = await findConflicts(supabase, {
         staffId: form.staff_id, date: form.appointment_date, time: form.appointment_time, durationMin, excludeId: editingId,
@@ -410,35 +448,81 @@ export default function AppointmentsPage() {
       user_id: ownerId,
     }
 
-    async function insertLines(apptId: string, ids: string[]) {
+    async function insertLines(apptId: string, ids: string[], who: string | null = form.staff_id || null): Promise<string | null> {
       const dealIds = new Set(dealServiceIds)
       const rows = ids.map((sid) => {
         const svc = services.find((x) => x.id === sid)
-        return { appointment_id: apptId, service_id: sid, user_id: ownerId, ...(svc && !dealIds.has(sid) && pricing.levelPricing ? { price: priceOf(svc) } : {}) }
+        return { appointment_id: apptId, service_id: sid, user_id: ownerId, ...(svc && !dealIds.has(sid) && pricing.levelPricing ? { price: priceOf(svc, who) } : {}) }
       })
-      const { error: e } = await supabase.from('appointment_services').insert(rows)
-      if (e && /price/.test(e.message)) await supabase.from('appointment_services').insert(ids.map((sid) => ({ appointment_id: apptId, service_id: sid, user_id: ownerId })))
+      let { error: e } = await supabase.from('appointment_services').insert(rows)
+      if (e && /price/.test(e.message)) ({ error: e } = await supabase.from('appointment_services').insert(ids.map((sid) => ({ appointment_id: apptId, service_id: sid, user_id: ownerId }))))
+      return e ? (eligibilityError(e.message, e.details) ?? e.message) : null
+    }
+
+    // A person per service: one appointment per person, back to back, linked as one booking
+    if (splitting) {
+      const blocks = planBlocks(form.service_ids, staffFor, (sid) => services.find((x) => x.id === sid)?.duration ?? 30)
+      if (!['cancelled', 'no_show'].includes(form.status)) {
+        for (const b of blocks) {
+          const conflicts = await findConflicts(supabase, { staffId: b.staffId, date: form.appointment_date, time: addMinutes(form.appointment_time, b.offset), durationMin: b.duration || 30, excludeId: null, serviceIds: b.serviceIds })
+          if (conflicts.length && !window.confirm(conflictMessage(staff.find((x) => x.id === b.staffId)?.name, conflicts))) { setSaving(false); return }
+        }
+      }
+      const group = blocks.length > 1 ? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : null) : null
+      const made: string[] = []
+      for (const b of blocks) {
+        const total = b.serviceIds.reduce((t, sid) => { const sv = services.find((x) => x.id === sid); return t + (sv ? priceOf(sv, b.staffId) : 0) }, 0)
+        const { data: row, error } = await supabase.from('appointments').insert({
+          ...basePayload, staff_id: b.staffId, service_id: b.serviceIds[0], appointment_time: addMinutes(form.appointment_time, b.offset),
+          total_amount: total, ...(group ? { group_id: group } : {}),
+        }).select('id').single()
+        const lineErr = row ? await insertLines(row.id, b.serviceIds, b.staffId) : null
+        if (error || !row || lineErr) {
+          // keep it all-or-nothing: remove what was made so far
+          if (made.length || row) await supabase.from('appointments').delete().in('id', [...made, ...(row ? [row.id] : [])])
+          toast.error(lineErr ?? (error ? (eligibilityError(error.message, error.details) ?? error.message) : 'Could not book'))
+          setSaving(false); return
+        }
+        made.push(row.id)
+      }
+      toast.success(blocks.length > 1 ? `Booked with ${blocks.map((b) => staff.find((x) => x.id === b.staffId)?.name.split(' ')[0]).join(' then ')}` : 'Appointment booked')
+      if (fromWaitlist.current && made[0]) {
+        supabase.from('waitlist_entries').update({ status: 'booked', appointment_id: made[0] }).eq('id', fromWaitlist.current).then(() => {})
+        fromWaitlist.current = null
+      }
+      void Promise.all([
+        supabase.from('notifications').insert({ user_id: ownerId, type: 'new_appointment', title: 'New Appointment Booked',
+          message: `${form.client_name.trim()} — ${form.appointment_date} at ${form.appointment_time.slice(0, 5)}`, link: '/appointments' }),
+        supabase.from('audit_log').insert({ user_id: ownerId, actor_role: role, action: 'create_appointment', entity_type: 'appointment', entity_id: made[0] ?? null,
+          details: { client: form.client_name.trim(), date: form.appointment_date, time: form.appointment_time, appointments: made.length } }),
+      ])
+      setDialogOpen(false)
+      await loadData()
+      setSaving(false)
+      return
     }
 
     if (editingId) {
       const { error } = await supabase.from('appointments')
         .update(servicesChanged ? { ...basePayload, duration_override: null } : basePayload)
         .eq('id', editingId)
-      if (error) { toast.error(error.message); setSaving(false); return }
+      if (error) { toast.error(eligibilityError(error.message, error.details) ?? error.message); setSaving(false); return }
 
       // Refresh the service lines only when the services changed (keeps prices/options agreed at booking)
       if (servicesChanged) {
         await supabase.from('appointment_services').delete().eq('appointment_id', editingId)
-        if (allServiceIds.length > 0) await insertLines(editingId, allServiceIds)
+        const lineErr = allServiceIds.length > 0 ? await insertLines(editingId, allServiceIds) : null
+        if (lineErr) { toast.error(lineErr); setSaving(false); await loadData(); return }
       }
       toast.success('Appointment updated')
     } else {
       const payload = { ...basePayload, total_amount: formTotal }
       const { data: newAppt, error } = await supabase.from('appointments').insert(payload).select('id').single()
-      if (error) { toast.error(error.message); setSaving(false); return }
+      if (error) { toast.error(eligibilityError(error.message, error.details) ?? error.message); setSaving(false); return }
 
-      // Insert junction rows
-      if (allServiceIds.length > 0 && newAppt) await insertLines(newAppt.id, allServiceIds)
+      // Insert junction rows (refused if the person doesn't do one of them: then the booking is removed again)
+      const lineErr = allServiceIds.length > 0 && newAppt ? await insertLines(newAppt.id, allServiceIds) : null
+      if (lineErr && newAppt) { await supabase.from('appointments').delete().eq('id', newAppt.id); toast.error(lineErr); setSaving(false); return }
 
       toast.success('Appointment booked')
       if (fromWaitlist.current && newAppt) {
@@ -641,7 +725,7 @@ export default function AppointmentsPage() {
         </div>
       ) : (
         <div className="space-y-3">
-          {filtered.map((appt) => {
+          {apptPages.rows.map((appt) => {
             const sc = statusConfig[appt.status] ?? statusConfig.pending
             const isPaid = appt.payment_status === 'paid'
             const apptServices = getAppointmentServices(appt, services)
@@ -810,6 +894,7 @@ export default function AppointmentsPage() {
               </div>
             )
           })}
+          <Pagination page={apptPages.page} size={apptPages.size} total={apptPages.total} onPage={apptPages.setPage} onSize={apptPages.setSize} label="appointments" />
         </div>
       )}
 
@@ -961,6 +1046,40 @@ export default function AppointmentsPage() {
                 )}
               </div>
 
+              {canSplit && (
+                <label className="flex items-start gap-2.5 rounded-lg border border-gray-100 px-3 py-2 text-sm">
+                  <input type="checkbox" className="mt-0.5 size-4 accent-[var(--primary)]" checked={form.split}
+                    onChange={(e) => setForm({ ...form, split: e.target.checked, staff_by_service: e.target.checked ? Object.fromEntries(form.service_ids.map((sid) => [sid, form.staff_id && staff.some((x) => x.id === form.staff_id && staffDoes(x, sid, assigned)) ? form.staff_id : ''])) : {} })} />
+                  <span><span className="font-medium text-gray-900">Different team member for some services</span>
+                    <span className="block text-xs text-gray-500">Each service is booked with its own person, one after another, in the order shown.</span></span>
+                </label>
+              )}
+
+              {form.split && canSplit ? (
+                <div className="space-y-2 rounded-xl border border-gray-200 p-3">
+                  {form.service_ids.map((sid, i) => {
+                    const sv = services.find((x) => x.id === sid)
+                    const offset = form.service_ids.slice(0, i).reduce((t, x) => t + (services.find((y) => y.id === x)?.duration ?? 0), 0)
+                    const able = staff.filter((p) => staffDoes(p, sid, assigned))
+                    return (
+                      <div key={sid} className="grid grid-cols-[1fr_auto] items-center gap-2 sm:grid-cols-[1fr_190px]">
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-gray-900">{sv?.name}</p>
+                          <p className="text-xs text-gray-500">{addMinutes(form.appointment_time || '10:00', offset)} · {sv?.duration} min</p>
+                        </div>
+                        <select aria-label={`Who does ${sv?.name}`} value={form.staff_by_service[sid] ?? ''}
+                          onChange={(e) => setForm({ ...form, staff_by_service: { ...form.staff_by_service, [sid]: e.target.value } })}
+                          className="h-9 w-full rounded-lg border border-input bg-card px-2 text-sm outline-none focus:border-ring">
+                          <option value="">Choose…</option>
+                          {able.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                        </select>
+                        {able.length === 0 && <p className="col-span-2 text-xs text-amber-700">Nobody on the team does this service yet — add it to someone on the Staff page.</p>}
+                      </div>
+                    )
+                  })}
+                  <div className="flex justify-between border-t border-gray-100 pt-2 text-xs"><span className="text-gray-500">{formDuration} min in total</span><span className="font-bold text-primary">{money(splitTotal)}</span></div>
+                </div>
+              ) : (
               <div className="space-y-1.5">
                 <Label>Staff Member</Label>
                 <Select
@@ -976,13 +1095,26 @@ export default function AppointmentsPage() {
                     {staff.length === 0 ? (
                       <SelectItem value="none" disabled>No active staff</SelectItem>
                     ) : (
-                      staff.map((s) => (
-                        <SelectItem key={s.id} value={s.id}>{s.name}</SelectItem>
-                      ))
+                      // people who do every chosen service first; the rest shown but not selectable
+                      [...staff].sort((a, b) => Number(staffDoesAll(b, formServiceIds, assigned)) - Number(staffDoesAll(a, formServiceIds, assigned))).map((s) => {
+                        const miss = firstMissing(s, formServiceIds, assigned)
+                        return (
+                          <SelectItem key={s.id} value={s.id} disabled={!!miss && s.id !== form.staff_id} label={s.name}>
+                            {s.name}{miss && <span className="ml-1 text-xs text-gray-400">· doesn’t do {svcName(miss)}</span>}
+                          </SelectItem>
+                        )
+                      })
                     )}
                   </SelectContent>
                 </Select>
+                {(() => {
+                  const who = staff.find((x) => x.id === form.staff_id)
+                  const miss = who ? firstMissing(who, formServiceIds, assigned) : null
+                  if (!who || !miss) return null
+                  return <p className="text-xs text-amber-700">{who.name} doesn’t do {svcName(miss)}.{canSplit ? ' Choose someone else, or book it with a different team member above.' : ' Choose someone who does.'}</p>
+                })()}
               </div>
+              )}
 
               {branches.length > 0 && (
                 <div className="space-y-1.5">

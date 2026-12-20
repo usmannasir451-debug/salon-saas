@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { findConflicts, conflictMessage } from '@/lib/appointments'
+import { eligibilityError } from '@/lib/staff-services'
 import { useUserContext } from '@/components/RoleContext'
 import { canCreate, canDelete, canEdit } from '@/lib/roles'
 import { formatTime } from '@/lib/booking'
@@ -46,7 +47,8 @@ type Column = {
 type DragState = { id: string; mode: 'move' | 'resize'; col: string; start: number; dur: number }
 
 const APPT_SELECT =
-  'id, client_name, client_phone, client_email, appointment_date, appointment_time, status, payment_status, notes, source, staff_id, branch_id, service_id, duration_override, services(id, name, price, duration, processing_minutes, finishing_minutes, buffer_before, buffer_after), appointment_services(services(id, name, price, duration, processing_minutes, finishing_minutes, buffer_before, buffer_after))'
+  // * = every column, so newer ones (group_id) come along when the database has them
+  '*, services(id, name, price, duration, processing_minutes, finishing_minutes, buffer_before, buffer_after), appointment_services(services(id, name, price, duration, processing_minutes, finishing_minutes, buffer_before, buffer_after))'
 
 const selectCls = 'h-9 rounded-[10px] border border-input bg-card px-2.5 text-sm shadow-[0_1px_2px_rgb(23_22_58/0.04)] outline-none hover:border-[#c9c7da] focus-visible:ring-4 focus-visible:ring-[#6a5fc9]/15'
 
@@ -395,7 +397,7 @@ export default function CalendarPage() {
     const { error } = await supabase.from('appointments').update(patch).eq('id', a.id)
     if (error) {
       setAppts((list) => list.map((x) => (x.id === a.id ? before : x)))
-      toast.error(`Couldn't save: ${error.message}`)
+      toast.error(eligibilityError(error.message, error.details) ?? `Couldn't save: ${error.message}`)
       return
     }
     const undoPatch: Partial<CalAppt> = d.mode === 'resize'
@@ -848,6 +850,8 @@ export default function CalendarPage() {
       <ApptDetailDialog
         appt={selected}
         staffName={selected ? staffName(selected.staff_id) : undefined}
+        linked={selected?.group_id ? appts.filter((x) => x.group_id === selected.group_id && x.id !== selected.id)
+          .map((x) => `${staffName(x.staff_id) ?? 'Staff'} at ${formatTime(x.appointment_time.slice(0, 5), timeFormat)} (${serviceNames(x).join(", ")})`).join(' · ') || undefined : undefined}
         branchName={selected ? branchName(selected.branch_id) : undefined}
         timeFormat={timeFormat}
         dateLabel={dateLabel}

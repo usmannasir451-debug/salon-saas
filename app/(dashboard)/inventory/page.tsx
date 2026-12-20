@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { LayoutDashboard,
   AlertTriangle, ArrowDownToLine, BarChart3, Boxes, CalendarClock, History, Link2, Minus, Package, PackageX, Pencil,
-  Plus, Search, ShoppingCart, Trash2, Truck, Wallet,
+  Plus, Search, ShoppingCart, Trash2, Truck, Wallet, ClipboardList,
 } from 'lucide-react'
 import {
   EXPIRY_SOON_DAYS, expiryLabel, nextExpiry, qtyAt, qtyText, stockStatus, stockedAt, stockValue, daysUntil,
@@ -24,6 +24,13 @@ import PurchasesTab from '@/components/inventory/PurchasesTab'
 import SuppliersTab, { type PurchaseRow } from '@/components/inventory/SuppliersTab'
 import StockReportTab from '@/components/inventory/StockReportTab'
 import InsightsTab from '@/components/inventory/InsightsTab'
+import OrdersTab, { type GRNLite } from '@/components/inventory/OrdersTab'
+import PODialog from '@/components/inventory/PODialog'
+import ReceiveDialog from '@/components/inventory/ReceiveDialog'
+import DocViewDialog, { loadDoc, sendAndLoad } from '@/components/inventory/DocViewDialog'
+import { ShareDocDialog } from '@/components/inventory/ShareDocDialog'
+import { Pagination, usePaged } from '@/components/ui/pagination'
+import type { PORow, PurchaseDoc } from '@/lib/purchase-orders'
 import { can } from '@/lib/permissions'
 
 type Movement = {
@@ -31,7 +38,7 @@ type Movement = {
   kind: string | null; quantity_after: number | null; created_at: string; branch_id: string | null
 }
 type Usage = { service_id: string; item_id: string; quantity: number }
-type Tab = 'dashboard' | 'products' | 'purchases' | 'suppliers' | 'history' | 'reports'
+type Tab = 'dashboard' | 'products' | 'orders' | 'purchases' | 'suppliers' | 'history' | 'reports'
 
 const LOC_KEY = 'sf.inventoryLocation'
 
@@ -64,12 +71,21 @@ export default function InventoryPage() {
   const [editing, setEditing] = useState<InvItem | 'new' | null>(null)
   const [moving, setMoving] = useState<{ item: InvItem; kind: MoveKind } | null>(null)
   const [buying, setBuying] = useState<{ kind: 'purchase' | 'return'; itemId?: string } | null>(null)
+  // purchase orders
+  const [orders, setOrders] = useState<PORow[]>([])
+  const [ordersReady, setOrdersReady] = useState(true)
+  const [timezone, setTimezone] = useState<string | null>(null)
+  const [poEditing, setPoEditing] = useState<PORow | 'new' | null>(null)
+  const [poPreset, setPoPreset] = useState<string | undefined>(undefined)
+  const [receiving, setReceiving] = useState<PORow | null>(null)
+  const [viewing, setViewing] = useState<{ kind: 'po' | 'grn'; id: string } | null>(null)
+  const [sharing, setSharing] = useState<PurchaseDoc | null>(null)
 
   const load = useCallback(async () => {
     const supabase = createClient()
-    const [i, m, u, s, c, b, lv, bt, sp, pu] = await Promise.all([
+    const [i, m, u, s, c, b, lv, bt, sp, pu, po, pr] = await Promise.all([
       supabase.from('inventory_items').select('*').eq('user_id', ownerId).order('name'),
-      supabase.from('stock_adjustments').select('id, item_id, adjustment, reason, adjusted_by, kind, quantity_after, created_at, branch_id').eq('user_id', ownerId).order('created_at', { ascending: false }).limit(400),
+      supabase.from('stock_adjustments').select('id, item_id, adjustment, reason, adjusted_by, kind, quantity_after, created_at, branch_id').eq('user_id', ownerId).order('created_at', { ascending: false }).limit(1000),
       supabase.from('service_products').select('service_id, item_id, quantity').eq('owner_id', ownerId),
       supabase.from('services').select('id, name').eq('user_id', ownerId).order('name'),
       supabase.from('custom_inventory_categories').select('name').eq('user_id', ownerId).order('name'),
@@ -77,8 +93,14 @@ export default function InventoryPage() {
       supabase.from('stock_levels').select('item_id, branch_id, quantity').eq('owner_id', ownerId),
       supabase.from('stock_batches').select('id, item_id, branch_id, expiry_date, quantity_left').eq('owner_id', ownerId).gt('quantity_left', 0),
       supabase.from('suppliers').select('id, name, contact_name, phone, email, address, notes, is_active').eq('owner_id', ownerId).order('name'),
-      supabase.from('purchases').select('id, kind, supplier_id, branch_id, reference, purchased_on, total, notes, purchase_lines(name, quantity, unit_cost, expiry_date)').eq('owner_id', ownerId).order('purchased_on', { ascending: false }).order('created_at', { ascending: false }).limit(150),
+      supabase.from('purchases').select('*, purchase_lines(name, quantity, unit_cost, expiry_date)').eq('owner_id', ownerId).order('purchased_on', { ascending: false }).order('created_at', { ascending: false }).limit(1000),
+      supabase.from('purchase_orders').select('id, number, status, supplier_id, branch_id, order_date, expected_on, total, sent_at, notes, purchase_order_lines(id, item_id, name, unit_label, quantity, unit_cost, received, sort)').eq('owner_id', ownerId).order('number', { ascending: false }).limit(1000),
+      supabase.from('profiles').select('salon_timezone').eq('id', ownerId).single(),
     ])
+    // purchase orders need the 23 Dec update; until then the tab explains it
+    setOrdersReady(!po.error)
+    setOrders(((po.data ?? []) as PORow[]).map((o) => ({ ...o, total: Number(o.total), purchase_order_lines: (o.purchase_order_lines ?? []).map((l) => ({ ...l, quantity: Number(l.quantity), unit_cost: Number(l.unit_cost), received: Number(l.received) })) })))
+    setTimezone((pr.data as { salon_timezone?: string | null } | null)?.salon_timezone ?? null)
     setNeedsUpdate(!!lv.error)
     const its = ((i.data ?? []) as InvItem[]).map((x) => ({ ...x, quantity: Number(x.quantity ?? 0), reorder_level: Number(x.reorder_level ?? 0), cost_price: Number(x.cost_price ?? 0) }))
     setItems(its)
@@ -155,6 +177,16 @@ export default function InventoryPage() {
   }, [items, q, cat, lowOnly, levels, carried, suppliers])
 
   const shownMoves = useMemo(() => moves.filter((m) => (!historyItem || m.item_id === historyItem) && (loc === 'all' || (m.branch_id ?? '') === loc)), [moves, historyItem, loc])
+  const productPages = usePaged(visible, 'inventory-products', [q, cat, lowOnly, loc])
+  const movePages = usePaged(shownMoves, 'inventory-history', [historyItem, loc])
+  const grns: GRNLite[] = useMemo(() => purchases.filter((p) => p.kind === 'purchase').map((p) => ({ id: p.id, po_id: p.po_id ?? null, grn_number: p.grn_number ?? null, purchased_on: p.purchased_on, total: Number(p.total), reference: p.reference })), [purchases])
+  const shownOrders = useMemo(() => orders.filter((o) => loc === 'all' || (o.branch_id ?? '') === loc), [orders, loc])
+
+  // send an order or delivery note: load the document, then show the Email / WhatsApp choice
+  async function shareDoc(kind: 'po' | 'grn', id: string) {
+    const d = await loadDoc(kind, id)
+    if (d) setSharing(d)
+  }
 
   async function remove(it: InvItem) {
     if (!window.confirm(`Delete ${it.name}? Its stock history is kept, but it will no longer be deducted by services.`)) return
@@ -180,6 +212,7 @@ export default function InventoryPage() {
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           )}
+          {canManage && ordersReady && <Button variant="outline" onClick={() => { setPoPreset(undefined); setPoEditing('new') }} className="gap-1.5"><ClipboardList className="size-4" /> New order</Button>}
           {canManage && <Button variant="outline" onClick={() => setBuying({ kind: 'purchase' })} className="gap-1.5"><ArrowDownToLine className="size-4" /> Record purchase</Button>}
           {canManage && <Button onClick={() => setEditing('new')} className="gap-1.5"><Plus className="size-4" /> Add product</Button>}
         </div>
@@ -219,7 +252,7 @@ export default function InventoryPage() {
                   <span key={it.id + l} className="inline-flex items-center gap-2 rounded-full bg-white py-1 pr-1 pl-3 text-[13px] ring-1 ring-[#f6d7c2] dark:bg-white/5 dark:ring-white/10">
                     <span className="font-medium text-gray-900">{it.name}{multi && l ? <span className="font-normal text-gray-500"> · {branchName[l]}</span> : null}</span>
                     <span className={qty <= 0 ? 'text-[#b42318]' : 'text-[#9a4a12]'}>{stockText(qty, it)}</span>
-                    {canManage && <button onClick={() => setBuying({ kind: 'purchase', itemId: it.id })} className="rounded-full bg-[#1f1d4f] px-2.5 py-0.5 text-[12px] font-medium text-white hover:bg-[#2b2867]">Reorder</button>}
+                    {canManage && <button onClick={() => { if (ordersReady) { setPoPreset(it.id); setPoEditing('new') } else setBuying({ kind: 'purchase', itemId: it.id }) }} className="rounded-full bg-[#1f1d4f] px-2.5 py-0.5 text-[12px] font-medium text-white hover:bg-[#2b2867]">Reorder</button>}
                   </span>
                 ))}
               </div>
@@ -248,7 +281,7 @@ export default function InventoryPage() {
 
       {/* Tabs */}
       <div role="tablist" aria-label="Inventory sections" className="flex items-center gap-1 overflow-x-auto rounded-[11px] bg-[#ecebf3] p-[3px] text-sm sm:w-fit dark:bg-muted">
-        {([['dashboard', 'Dashboard', LayoutDashboard], ['products', 'Products', Boxes], ['purchases', 'Purchases', ShoppingCart], ['suppliers', 'Suppliers', Truck], ['history', 'Stock history', History], ['reports', 'Reports', BarChart3]] as const).map(([k, l, I]) => (
+        {([['dashboard', 'Dashboard', LayoutDashboard], ['products', 'Products', Boxes], ['orders', 'Orders', ClipboardList], ['purchases', 'Deliveries', ShoppingCart], ['suppliers', 'Suppliers', Truck], ['history', 'Stock history', History], ['reports', 'Reports', BarChart3]] as const).map(([k, l, I]) => (
           <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)} className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[8px] px-3.5 py-1.5 font-medium transition ${tab === k ? 'bg-card text-gray-900 shadow-sm' : 'text-gray-500 hover:text-gray-900'}`}><I className="size-4" /> {l}</button>
         ))}
       </div>
@@ -295,7 +328,7 @@ export default function InventoryPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((it) => {
+                  {productPages.rows.map((it) => {
                     const qty = qtyAt(levels, it.id, loc)
                     const here = carried(it.id)
                     const st = here.length === 0 ? 'none'
@@ -349,14 +382,26 @@ export default function InventoryPage() {
                   })}
                 </tbody>
               </table>
+              <div className="border-t border-[#efeef5] px-3 dark:border-white/8">
+                <Pagination page={productPages.page} size={productPages.size} total={productPages.total} onPage={productPages.setPage} onSize={productPages.setSize} label="products" />
+              </div>
             </div>
           )}
         </div>
       )}
 
+      {tab === 'orders' && (ordersReady ? (
+        <OrdersTab orders={shownOrders} grns={grns} suppliers={suppliers} branches={branches} canManage={canManage} formatAmount={formatAmount}
+          onNew={() => { setPoPreset(undefined); setPoEditing('new') }} onEdit={(o) => setPoEditing(o)} onReceive={(o) => setReceiving(o)}
+          onView={(kind, id) => setViewing({ kind, id })} onSend={(o) => void shareDoc('po', o.id)} onChanged={() => void load()} />
+      ) : (
+        <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-sm text-amber-800">Purchase orders need the 23 Dec database update (20261223_po_staff_booking.sql).</p>
+      ))}
+
       {tab === 'purchases' && (
         <PurchasesTab purchases={purchases.filter((p) => loc === 'all' || (p.branch_id ?? '') === loc)} suppliers={suppliers} branches={branches}
-          canManage={canManage} formatAmount={formatAmount} onNew={(kind) => setBuying({ kind })} />
+          canManage={canManage} formatAmount={formatAmount} onNew={(kind) => setBuying({ kind })}
+          onView={(id) => setViewing({ kind: 'grn', id })} onShare={(id) => void shareDoc('grn', id)} />
       )}
 
       {tab === 'suppliers' && (
@@ -384,7 +429,7 @@ export default function InventoryPage() {
             <p className="px-6 py-14 text-center text-sm text-gray-500">No stock movements yet.</p>
           ) : (
             <ul className="divide-y divide-[#f2f1f7] dark:divide-white/5">
-              {shownMoves.map((m) => {
+              {movePages.rows.map((m) => {
                 const k = KIND_META[m.kind ?? (m.adjustment >= 0 ? 'received' : 'used')] ?? KIND_META.used
                 const unit = itemById[m.item_id]?.unit ?? ''
                 return (
@@ -403,6 +448,9 @@ export default function InventoryPage() {
               })}
             </ul>
           )}
+          <div className="border-t border-[#efeef5] px-3 dark:border-white/8">
+            <Pagination page={movePages.page} size={movePages.size} total={movePages.total} onPage={movePages.setPage} onSize={movePages.setSize} label="movements" />
+          </div>
         </div>
       )}
 
@@ -425,6 +473,25 @@ export default function InventoryPage() {
         <PurchaseDialog kind={buying.kind} ownerId={ownerId} items={items} levels={levels} suppliers={suppliers} branches={branches}
           branchId={multi ? dialogBranch : (branches[0]?.id ?? '')} itemId={buying.itemId} formatAmount={formatAmount}
           onClose={() => setBuying(null)} onSaved={() => { setBuying(null); void load() }} />
+      )}
+      {poEditing && (
+        <PODialog ownerId={ownerId} order={poEditing === 'new' ? null : poEditing} presetItemId={poEditing === 'new' ? poPreset : undefined} items={items} levels={levels} suppliers={suppliers} branches={branches}
+          branchId={multi ? dialogBranch : (branches[0]?.id ?? '')} formatAmount={formatAmount}
+          onClose={() => { setPoEditing(null); setPoPreset(undefined) }}
+          onSaved={(id, send) => { setPoEditing(null); setPoPreset(undefined); setTab('orders'); void load(); if (send) void (async () => { const d = await loadDoc('po', id); if (d) setSharing(d) })() }} />
+      )}
+      {receiving && (
+        <ReceiveDialog order={receiving} supplierName={suppliers.find((x) => x.id === receiving.supplier_id)?.name ?? 'the supplier'} formatAmount={formatAmount}
+          onClose={() => setReceiving(null)} onSaved={() => { setReceiving(null); void load() }} />
+      )}
+      {viewing && (
+        <DocViewDialog kind={viewing.kind} id={viewing.id} timezone={timezone} canManage={canManage}
+          onClose={() => setViewing(null)} onChanged={() => void load()} />
+      )}
+      {sharing && (
+        <ShareDocDialog open onOpenChange={(o) => { if (!o) setSharing(null) }} doc={sharing} timezone={timezone}
+          prepare={sharing.kind === 'po' && sharing.id ? () => sendAndLoad(sharing.id!) : undefined}
+          onShared={() => void load()} />
       )}
     </div>
   )

@@ -13,6 +13,7 @@ import {
   ImageIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Pagination, usePaged } from '@/components/ui/pagination'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
@@ -150,6 +151,7 @@ export default function ExpensesPage() {
     if (selectedBranch === 'all') return expenses
     return expenses.filter(e => e.branch_id === selectedBranch)
   }, [expenses, selectedBranch])
+  const expensePages = usePaged(filteredExpenses, 'expenses', [selectedBranch])
 
   // ─── Stats ───────────────────────────────────────────────────────────────────
 
@@ -527,7 +529,7 @@ export default function ExpensesPage() {
             </div>
           ) : (
             <div className="space-y-2">
-              {filteredExpenses.map(exp => {
+              {expensePages.rows.map(exp => {
                 const meta = getCategoryMeta(exp.category, customCategories)
                 const branchName = branches.find(b => b.id === exp.branch_id)?.name
                 return (
@@ -601,6 +603,7 @@ export default function ExpensesPage() {
                   </div>
                 )
               })}
+              <Pagination page={expensePages.page} size={expensePages.size} total={expensePages.total} onPage={expensePages.setPage} onSize={expensePages.setSize} label="expenses" />
             </div>
           )}
         </CardContent>

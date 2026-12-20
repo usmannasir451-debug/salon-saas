@@ -26,6 +26,8 @@ export type CalAppt = {
   duration_override: number | null
   services: SvcRef | null
   appointment_services: { services: SvcRef | null }[] | null
+  /** appointments booked together (a person per service) share a group */
+  group_id?: string | null
 }
 
 export type CalStaff = { id: string; name: string; is_active: boolean | null }

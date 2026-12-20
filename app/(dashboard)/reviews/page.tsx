@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { BrandLoader } from '@/components/brand/BrandLoader'
+import { Pagination, usePaged } from '@/components/ui/pagination'
 
 type Review = {
   id: string
@@ -85,6 +86,8 @@ export default function ReviewsPage() {
     const matchRating = !filterRating || r.rating === filterRating
     return matchSearch && matchRating
   })
+  const paged = usePaged(filtered, 'reviews', [search, filterRating])
+
 
   const avgRating = reviews.length
     ? reviews.reduce((s, r) => s + r.rating, 0) / reviews.length
@@ -201,7 +204,8 @@ export default function ReviewsPage() {
             </p>
           </div>
         ) : (
-          filtered.map((r) => (
+          <>
+          {paged.rows.map((r) => (
             <Card key={r.id} className="hover:shadow-sm transition-shadow">
               <CardContent className="p-4">
                 <div className="flex items-start justify-between gap-3">
@@ -238,7 +242,9 @@ export default function ReviewsPage() {
                 </div>
               </CardContent>
             </Card>
-          ))
+          ))}
+          <Pagination page={paged.page} size={paged.size} total={paged.total} onPage={paged.setPage} onSize={paged.setSize} label="reviews" />
+          </>
         )}
       </div>
     </div>

@@ -36,6 +36,13 @@ export async function POST(request: Request) {
     if (!Object.keys(answers).length) answers = null
   }
 
+  // a person per service (lined up with serviceIds; null = anyone)
+  let staffIds: (string | null)[] | null = null
+  if (Array.isArray(b.staffIds) && (b.staffIds as unknown[]).length === serviceIds.length) {
+    staffIds = (b.staffIds as unknown[]).map((x) => (typeof x === 'string' && uuid.test(x) ? x : null))
+    if (staffIds.every((x) => x === null)) staffIds = null
+  }
+
   const anon = createSbClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
   const { data, error } = await anon.rpc('booking_create', {
     p_slug: str('slug', 60),
@@ -49,12 +56,17 @@ export async function POST(request: Request) {
     p_email: str('email', 254),
     p_notes: str('notes', 1000),
     ...(answers ? { p_answers: answers } : {}),
+    ...(staffIds ? { p_staff_ids: staffIds } : {}),
+    ...(b.policyOk === true ? { p_policy_ok: true } : {}),
   })
 
   if (error) {
     const code = Object.keys(BOOKING_ERRORS).find((k) => error.message.includes(k)) ?? 'UNKNOWN'
     if (code === 'UNKNOWN') console.error('[api/book]', error.message)
     return NextResponse.json({ error: bookingErrorMessage(error.message), code }, { status: code === 'SLOT_TAKEN' ? 409 : 400 })
+  }
+  if (!data) {
+    return NextResponse.json({ error: bookingErrorMessage(null) }, { status: 400 })
   }
 
   const booking = data as { id: string; status: string; staff_name: string | null; services: string; date: string; time: string; owner_id: string

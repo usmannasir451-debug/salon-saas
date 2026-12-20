@@ -5,13 +5,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { ArrowLeft, Check, CalendarPlus, Clock, Loader2, MapPin, Phone, User, Users } from 'lucide-react'
 import {
-  addDays, bookingErrorMessage, buildIcs, formatDateLong, formatDuration, formatPrice, formatTime, hoursFor, weekdayOf,
-  type BookingPageData, type BookingResult,
+  addDays, addTime, bookingErrorMessage, buildIcs, formatDateLong, formatDuration, formatPrice, formatTime, hoursFor, staffDoesOnline, weekdayOf,
+  type BookingPageData, type BookingResult, type BookingStaff, type PlanPart,
 } from '@/lib/booking'
 import { choiceExtra, priceRange, questionsFor, quoteOptions, unitPrice, type BookingAnswers, type PricingSetup } from '@/lib/pricing'
 
 type Step = 'services' | 'staff' | 'time' | 'details' | 'done'
-type Slot = { slot: string; staff_id: string }
+type Slot = { slot: string; staff_id: string; plan?: PlanPart[] }
 
 const isoAddDaysLocal = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
 const sb = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
@@ -38,7 +38,11 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
   const [step, setStep] = useState<Step>('services')
   const [branchId, setBranchId] = useState<string | null>(branches[0]?.id ?? null)
   const [serviceIds, setServiceIds] = useState<string[]>([])
-  const [staffId, setStaffId] = useState<string | null>(null) // null = anyone
+  const [staffId, setStaffId] = useState<string | null>(null) // null = anyone (one person for everything)
+  // a person per service (when nobody does them all, or the client wants to choose each)
+  const [perService, setPerService] = useState(false)
+  const [staffBySvc, setStaffBySvc] = useState<Record<string, string | null>>({})
+  const [policyOk, setPolicyOk] = useState(false)
   const [date, setDate] = useState<string | null>(null)
   const [slots, setSlots] = useState<Slot[] | null>(null)
   const [slotsError, setSlotsError] = useState(false)
@@ -51,23 +55,42 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
   const topRef = useRef<HTMLDivElement>(null)
   const autoAdvanced = useRef(false)
 
-  const chosen = services.filter((s) => serviceIds.includes(s.id))
+  // in the order the client picked them: that is the order of the visit
+  const chosen = serviceIds.map((id) => services.find((s) => s.id === id)).filter((s): s is (typeof services)[number] => !!s)
   const quotes = Object.fromEntries(chosen.map((s) => [s.id, quoteOptions(questionsFor(setup, s.id), answers[s.id])]))
   const extraMinutes = chosen.reduce((a, s) => a + quotes[s.id].durationDelta, 0)
   const optionsPrice = chosen.reduce((a, s) => a + quotes[s.id].priceDelta, 0)
   const missingAnswers = chosen.some((s) => quotes[s.id].missing.length > 0)
   const totalDuration = Math.max(5, chosen.reduce((a, s) => a + s.duration, 0) + extraMinutes)
-  // who does it: picked person, else the person the chosen time slot was assigned to; "anyone" before that → a range
-  const pricedBy = staffId ?? time?.staff_id ?? null
-  const staffIds = staff.map((s) => s.id)
-  const servicePrice = (s: { id: string; price: number }) => pricedBy ? unitPrice(setup, s, pricedBy) : priceRange(setup, s, staffIds).min
+  // booking page options (older databases: everything shown, choice optional)
+  const showPrices = business.show_prices !== false
+  const showDurations = business.show_durations !== false
+  const staffChoice = business.staff_choice ?? 'optional'
+  const askStaff = staffChoice !== 'hidden'
+  const mustPick = staffChoice === 'required'
+
+  // who can do what (at the chosen location)
+  const here = useMemo(() => staff.filter((p) => !branchId || !p.branch_ids || p.branch_ids.length === 0 || p.branch_ids.includes(branchId)), [staff, branchId])
+  const ableFor = (sid: string) => here.filter((p) => staffDoesOnline(p, sid, branchId))
+  const allRounders = here.filter((p) => serviceIds.every((sid) => staffDoesOnline(p, sid, branchId)))
+  const needEach = serviceIds.length > 1 && allRounders.length === 0
+  const eachMode = askStaff && serviceIds.length > 1 && (perService || needEach)
+  // the person per service the client asked for (null = anyone)
+  const wanted = (sid: string): string | null => (!askStaff ? null : eachMode ? staffBySvc[sid] ?? null : staffId)
+  // who does each service at the chosen time (from the plan), else who was asked for
+  const doerOf = (sid: string): string | null => time?.plan?.find((part) => part.service_ids.includes(sid))?.staff_id ?? wanted(sid) ?? (eachMode ? null : time?.staff_id ?? null)
+  const servicePrice = (s: { id: string; price: number }) => { const who = doerOf(s.id); return who ? unitPrice(setup, s, who) : priceRange(setup, s, ableFor(s.id).map((p) => p.id)).min }
+  const serviceMax = (s: { id: string; price: number }) => { const who = doerOf(s.id); return who ? unitPrice(setup, s, who) : priceRange(setup, s, ableFor(s.id).map((p) => p.id)).max }
   const totalPrice = chosen.reduce((a, s) => a + servicePrice(s), 0) + optionsPrice
-  const totalMax = pricedBy ? totalPrice : chosen.reduce((a, s) => a + priceRange(setup, s, staffIds).max, 0) + optionsPrice
+  const totalMax = chosen.reduce((a, s) => a + serviceMax(s), 0) + optionsPrice
   const totalLabel = totalMax > totalPrice ? `${money(totalPrice)} – ${money(totalMax)}` : money(totalPrice)
   const staffTotal = (id: string) => chosen.reduce((a, s) => a + unitPrice(setup, s, id), 0) + optionsPrice
   const branch = branches.find((b) => b.id === branchId) ?? null
-  const staffName = staffId ? staff.find((s) => s.id === staffId)?.name : null
-  const assignedName = time ? staff.find((s) => s.id === time.staff_id)?.name : null
+  const nameOf = (id: string | null | undefined) => (id ? staff.find((s) => s.id === id)?.name ?? null : null)
+  const staffName = !eachMode ? nameOf(staffId) : null
+  const assignedName = time && !eachMode ? nameOf(time.staff_id) : null
+  const staffReady = !askStaff || (eachMode ? serviceIds.every((sid) => !mustPick || !!staffBySvc[sid]) : !mustPick || !!staffId)
+  const steps = askStaff ? ['services', 'staff', 'time', 'details'] as Step[] : ['services', 'time', 'details'] as Step[]
 
   // Dates the business is open, from today up to max_days ahead
   const openDays = useMemo(() => {
@@ -87,7 +110,15 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
     if (step !== 'time' || !date) return
     let alive = true
     setSlots(null); setSlotsError(false); setTime(null)
-    sb().rpc('booking_slots', { p_slug: slug, p_branch_id: branchId, p_service_ids: serviceIds, p_staff_id: staffId, p_date: date, ...(extraMinutes ? { p_extra_minutes: extraMinutes } : {}) })
+    const wantIds = serviceIds.map((sid) => wanted(sid))
+    const extras = serviceIds.map((sid) => quotes[sid]?.durationDelta ?? 0)
+    const planned = sb().rpc('booking_plan', { p_slug: slug, p_branch_id: branchId, p_service_ids: serviceIds,
+      p_staff_ids: wantIds.some(Boolean) ? wantIds : null, p_date: date, p_extras: extras.some((x) => x) ? extras : null })
+    // databases without the 23 Dec update: the one-person slot list
+    const loadSlots = planned.then((r) => (r.error && /booking_plan/.test(r.error.message)
+      ? sb().rpc('booking_slots', { p_slug: slug, p_branch_id: branchId, p_service_ids: serviceIds, p_staff_id: staffId, p_date: date, ...(extraMinutes ? { p_extra_minutes: extraMinutes } : {}) })
+      : r))
+    loadSlots
       .then(({ data, error }) => {
         if (!alive) return
         if (error) { setSlotsError(true); setSlots([]); return }
@@ -101,11 +132,17 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
         setSlots(list)
       })
     return () => { alive = false }
-  }, [step, date, slug, branchId, serviceIds, staffId, openDays, extraMinutes])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, date, slug, branchId, serviceIds, staffId, staffBySvc, eachMode, openDays, extraMinutes])
 
   // pick the first open day when entering the time step
   useEffect(() => { if (step === 'time' && !date && openDays.length) setDate(openDays[0]) }, [step, date, openDays])
-  useEffect(() => { autoAdvanced.current = false }, [serviceIds, staffId, branchId])
+  useEffect(() => { autoAdvanced.current = false }, [serviceIds, staffId, staffBySvc, branchId])
+  // a chosen person who no longer fits (services or location changed) is dropped
+  useEffect(() => {
+    if (staffId && !serviceIds.every((sid) => here.some((p) => p.id === staffId && staffDoesOnline(p, sid, branchId)))) setStaffId(null)
+    setStaffBySvc((m) => Object.fromEntries(Object.entries(m).filter(([sid, who]) => serviceIds.includes(sid) && (!who || here.some((p) => p.id === who && staffDoesOnline(p, sid, branchId))))))
+  }, [serviceIds, branchId, here, staffId])
 
   function toggleService(id: string) {
     setServiceIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))
@@ -119,7 +156,9 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
       const res = await fetch('/api/book', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, branchId, serviceIds, staffId: staffId ?? time.staff_id, date, time: time.slot, ...form,
+        body: JSON.stringify({ slug, branchId, serviceIds, date, time: time.slot, ...form, policyOk,
+          // the people the chosen time was planned with (so the booking matches what was shown)
+          ...(time.plan ? { staffIds: serviceIds.map((sid) => time.plan!.find((part) => part.service_ids.includes(sid))?.staff_id ?? null) } : { staffId: staffId ?? time.staff_id }),
           answers: Object.fromEntries(serviceIds.filter((id) => answers[id]).map((id) => [id, answers[id]])) }),
       })
       const json = await res.json()
@@ -127,6 +166,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
         setError(json.error ?? bookingErrorMessage(null))
         if (json.code === 'SLOT_TAKEN') { setStep('time'); setTime(null) }
         if (json.code === 'OPTIONS_REQUIRED') setStep('services')
+        if (json.code === 'STAFF_REQUIRED') setStep(askStaff ? 'staff' : 'time')
         return
       }
       setResult(json.booking as BookingResult)
@@ -160,10 +200,11 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
     })
   }
 
-  const canContinue = step === 'services' ? serviceIds.length > 0 && !missingAnswers : step === 'staff' ? true : step === 'time' ? !!time : false
-  const next = () => setStep(step === 'services' ? 'staff' : step === 'staff' ? 'time' : 'details')
-  const back = () => setStep(step === 'details' ? 'time' : step === 'time' ? 'staff' : 'services')
-  const stepIndex = ['services', 'staff', 'time', 'details'].indexOf(step)
+  const canContinue = step === 'services' ? serviceIds.length > 0 && !missingAnswers : step === 'staff' ? staffReady : step === 'time' ? !!time : false
+  const next = () => setStep(steps[Math.min(steps.indexOf(step) + 1, steps.length - 1)])
+  const back = () => setStep(steps[Math.max(steps.indexOf(step) - 1, 0)])
+  const stepIndex = steps.indexOf(step)
+  const stepLabels: Record<string, string> = { services: 'Services', staff: 'Team member', time: 'Date & time', details: 'Your details' }
 
   // services under their categories (uncategorised last; no headings when the salon has no categories)
   const cats = data.categories ?? []
@@ -195,8 +236,8 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
 
       {step !== 'done' && (
         <div className="mx-auto max-w-5xl px-4 pt-5">
-          <ol className="grid grid-cols-4 gap-2" aria-label="Booking progress">
-            {['Services', 'Team member', 'Date & time', 'Your details'].map((l, i) => (
+          <ol className={`grid gap-2 ${steps.length === 4 ? 'grid-cols-4' : 'grid-cols-3'}`} aria-label="Booking progress">
+            {steps.map((k) => stepLabels[k]).map((l, i) => (
               <li key={l} className="flex flex-col gap-1.5">
                 <span className="h-1 rounded-full" style={{ background: i <= stepIndex ? brand : '#e6e5ef' }} />
                 <span className={`hidden text-xs sm:block ${i === stepIndex ? 'font-semibold text-gray-900' : 'text-gray-400'}`}>{l}</span>
@@ -245,14 +286,14 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block font-medium text-gray-900">{s.name}</span>
-                          <span className="text-sm text-gray-500">{formatDuration(s.duration)}</span>
+                          {showDurations && <span className="text-sm text-gray-500">{formatDuration(s.duration)}</span>}
                           {s.description && <span className="mt-0.5 block text-[13px] leading-snug text-gray-500 line-clamp-2">{s.description}</span>}
                         </span>
-                        <span className="text-sm font-semibold text-gray-900">{(() => {
-                          const r = priceRange(setup, s, staffIds)
+                        {showPrices && <span className="text-sm font-semibold text-gray-900">{(() => {
+                          const r = priceRange(setup, s, ableFor(s.id).map((p) => p.id))
                           if (r.max <= 0) return 'Free'
                           return r.max > r.min ? `from ${money(r.min)}` : money(r.min)
-                        })()}</span>
+                        })()}</span>}
                       </button>
                       {on && questionsFor(setup, s.id).length > 0 && (
                         <div className="space-y-3 border-t border-gray-100 bg-[#faf9fd] px-4 py-3">
@@ -264,7 +305,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                                 <div className="flex flex-wrap gap-2">
                                   {q.choices.map((c) => {
                                     const sel = picked.includes(c.id)
-                                    const extra = choiceExtra(c, money)
+                                    const extra = showPrices ? choiceExtra(c, money) : (c.duration_delta && showDurations ? `${c.duration_delta > 0 ? '+' : '−'}${Math.abs(c.duration_delta)} min` : null)
                                     return (
                                       <button key={c.id} type="button" onClick={() => answer(s.id, q, c.id)} aria-pressed={sel}
                                         className="rounded-lg border bg-white px-3 py-1.5 text-left text-sm"
@@ -292,26 +333,67 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
           {step === 'staff' && (
             <section>
               <h1 className="text-xl font-bold text-gray-900">Who would you like?</h1>
-              <div className="mt-4 grid gap-2 sm:grid-cols-2">
-                <button onClick={() => { setStaffId(null); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-left"
-                  style={{ borderColor: staffId === null ? brand : '#e6e5ef' }}>
-                  <span className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100"><Users className="h-5 w-5 text-gray-500" /></span>
-                  <span className="min-w-0 flex-1"><span className="block font-semibold text-gray-900">Anyone available</span><span className="text-sm text-gray-500">Most availability</span></span>
-                  {setup.levelPricing && chosen.length > 0 && (() => {
-                    const lo = chosen.reduce((a, s) => a + priceRange(setup, s, staffIds).min, 0) + optionsPrice
-                    const hi = chosen.reduce((a, s) => a + priceRange(setup, s, staffIds).max, 0) + optionsPrice
-                    return <span className="text-sm font-semibold text-gray-900">{hi > lo ? `${money(lo)} – ${money(hi)}` : money(lo)}</span>
-                  })()}
-                </button>
-                {staff.map((p) => (
-                  <button key={p.id} onClick={() => { setStaffId(p.id); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-left"
-                    style={{ borderColor: staffId === p.id ? brand : '#e6e5ef' }}>
-                    <span className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold text-white" style={{ background: brand }}>{p.name.slice(0, 1).toUpperCase()}</span>
-                    <span className="min-w-0 flex-1"><span className="block font-semibold text-gray-900">{p.name}</span>{(p.level || p.title) && <span className="text-sm text-gray-500">{[p.level, p.title].filter(Boolean).join(' · ')}</span>}</span>
-                    {setup.levelPricing && chosen.length > 0 && <span className="text-sm font-semibold text-gray-900">{money(staffTotal(p.id))}</span>}
-                  </button>
-                ))}
-              </div>
+              {eachMode ? (
+                <>
+                  <p className="mt-1 text-sm text-gray-500">{needEach ? 'These services are done by different team members — choose for each, or leave it to us.' : 'Choose a team member for each service.'}</p>
+                  <div className="mt-4 space-y-4">
+                    {chosen.map((s) => {
+                      const able = ableFor(s.id)
+                      const pick = staffBySvc[s.id] ?? null
+                      return (
+                        <div key={s.id} className="rounded-xl border border-gray-200 bg-white p-4">
+                          <p className="font-semibold text-gray-900">{s.name}{showDurations && <span className="ml-2 text-sm font-normal text-gray-500">{formatDuration(s.duration)}</span>}</p>
+                          <div className="mt-2.5 flex flex-wrap gap-2">
+                            {!mustPick && (
+                              <button type="button" onClick={() => setStaffBySvc((m) => ({ ...m, [s.id]: null }))} aria-pressed={pick === null}
+                                className="rounded-full border bg-white px-3.5 py-1.5 text-sm font-medium"
+                                style={{ borderColor: pick === null ? brand : '#e6e5ef', boxShadow: pick === null ? `0 0 0 1px ${brand}` : undefined }}>Anyone available</button>
+                            )}
+                            {able.map((p) => (
+                              <button key={p.id} type="button" onClick={() => setStaffBySvc((m) => ({ ...m, [s.id]: p.id }))} aria-pressed={pick === p.id}
+                                className="inline-flex items-center gap-2 rounded-full border bg-white py-1 pr-3.5 pl-1 text-sm font-medium"
+                                style={{ borderColor: pick === p.id ? brand : '#e6e5ef', boxShadow: pick === p.id ? `0 0 0 1px ${brand}` : undefined }}>
+                                <span className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold text-white" style={{ background: brand }}>{p.name.slice(0, 1).toUpperCase()}</span>
+                                {p.name}{showPrices && setup.levelPricing && <span className="text-xs text-gray-500">{money(unitPrice(setup, s, p.id))}</span>}
+                              </button>
+                            ))}
+                            {able.length === 0 && <p className="text-sm text-amber-700">Nobody is available for this service online. Please call {business.name}.</p>}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                  {!needEach && <button type="button" onClick={() => { setPerService(false); setStaffBySvc({}) }} className="mt-3 text-sm font-medium" style={{ color: brand }}>Use one person for everything</button>}
+                </>
+              ) : (
+                <>
+                  <div className="mt-4 grid gap-2 sm:grid-cols-2">
+                    {!mustPick && (
+                      <button onClick={() => { setStaffId(null); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-left"
+                        style={{ borderColor: staffId === null ? brand : '#e6e5ef' }}>
+                        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100"><Users className="h-5 w-5 text-gray-500" /></span>
+                        <span className="min-w-0 flex-1"><span className="block font-semibold text-gray-900">Anyone available</span><span className="text-sm text-gray-500">Most availability</span></span>
+                        {showPrices && setup.levelPricing && chosen.length > 0 && (() => {
+                          const lo = chosen.reduce((a, s) => a + priceRange(setup, s, allRounders.map((p) => p.id)).min, 0) + optionsPrice
+                          const hi = chosen.reduce((a, s) => a + priceRange(setup, s, allRounders.map((p) => p.id)).max, 0) + optionsPrice
+                          return <span className="text-sm font-semibold text-gray-900">{hi > lo ? `${money(lo)} – ${money(hi)}` : money(lo)}</span>
+                        })()}
+                      </button>
+                    )}
+                    {allRounders.map((p: BookingStaff) => (
+                      <button key={p.id} onClick={() => { setStaffId(p.id); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-left"
+                        style={{ borderColor: staffId === p.id ? brand : '#e6e5ef' }}>
+                        <span className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold text-white" style={{ background: brand }}>{p.name.slice(0, 1).toUpperCase()}</span>
+                        <span className="min-w-0 flex-1"><span className="block font-semibold text-gray-900">{p.name}</span>{(p.level || p.title) && <span className="text-sm text-gray-500">{[p.level, p.title].filter(Boolean).join(' · ')}</span>}</span>
+                        {showPrices && setup.levelPricing && chosen.length > 0 && <span className="text-sm font-semibold text-gray-900">{money(staffTotal(p.id))}</span>}
+                      </button>
+                    ))}
+                  </div>
+                  {serviceIds.length > 1 && (
+                    <button type="button" onClick={() => { setPerService(true); setStaffId(null) }} className="mt-3 text-sm font-medium" style={{ color: brand }}>Choose a different person for each service</button>
+                  )}
+                </>
+              )}
             </section>
           )}
 
@@ -350,10 +432,10 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                   ) : slots.length === 0 ? (
                     <>
                     <p className="mt-3 rounded-xl border border-dashed border-gray-300 bg-white p-5 text-center text-sm text-gray-500">
-                      {slotsError ? 'Couldn’t load times. Please try again.' : `No times left on this day${staffName ? ` with ${staffName}` : ''}. Try another day${staffName ? ' or “Anyone available”' : ''}.`}
+                      {slotsError ? 'Couldn’t load times. Please try again.' : `No times left on this day${staffName ? ` with ${staffName}` : eachMode && Object.values(staffBySvc).some(Boolean) ? ' with the people you chose' : ''}. Try another day${staffName || (eachMode && Object.values(staffBySvc).some(Boolean)) ? ' or “Anyone available”' : ''}.`}
                     </p>
                     {!slotsError && business.waitlist && (
-                      <WaitlistJoin slug={slug} branchId={branchId} serviceIds={serviceIds} staffId={staffId} date={date}
+                      <WaitlistJoin slug={slug} branchId={branchId} serviceIds={serviceIds} staffId={eachMode ? null : staffId} date={date}
                         maxDate={isoAddDaysLocal(business.today, business.max_days)} brand={brand} requireEmail={business.require_email} />
                     )}
                     </>
@@ -375,6 +457,20 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                         </div>
                       </div>
                     ))
+                  )}
+                  {time?.plan && time.plan.length > 1 && (
+                    <div className="mt-4 rounded-xl border border-gray-200 bg-white p-4 text-sm">
+                      <p className="font-medium text-gray-900">Your visit</p>
+                      <ol className="mt-2 space-y-1.5">
+                        {time.plan.map((part) => (
+                          <li key={part.offset} className="flex flex-wrap gap-x-2 text-gray-700">
+                            <span className="font-semibold tabular-nums text-gray-900">{formatTime(addTime(time.slot, part.offset), business.time_format)}</span>
+                            <span>{part.service_ids.map((sid) => services.find((x) => x.id === sid)?.name).filter(Boolean).join(' + ')}</span>
+                            <span className="text-gray-500">with {nameOf(part.staff_id) ?? 'our team'}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
                   )}
                 </div>
               )}
@@ -399,14 +495,26 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                       style={{ ['--tw-ring-color' as string]: `${brand}33` }} />
                   </div>
                 ))}
-                <div>
-                  <label htmlFor="notes" className="mb-1.5 block text-sm font-medium text-gray-700">Notes <span className="text-gray-400">(optional)</span></label>
-                  <textarea id="notes" rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Anything we should know?"
-                    className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-[15px] outline-none focus:ring-2" />
-                </div>
-                <div className="flex justify-between rounded-lg bg-gray-50 px-3 py-2.5 text-sm lg:hidden"><span className="text-gray-600">{chosen.length} service{chosen.length > 1 ? 's' : ''} · {formatDuration(totalDuration)}</span><span className="font-semibold text-gray-900">{totalLabel}</span></div>
+                {business.notes_enabled !== false && (
+                  <div>
+                    <label htmlFor="notes" className="mb-1.5 block text-sm font-medium text-gray-700">Notes <span className="text-gray-400">(optional)</span></label>
+                    <textarea id="notes" rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Anything we should know?"
+                      className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-[15px] outline-none focus:ring-2" />
+                  </div>
+                )}
+                {business.policy && (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
+                    <p className="text-sm font-medium text-gray-800">Booking policy</p>
+                    <p className="mt-1 max-h-32 overflow-y-auto text-[13px] leading-snug whitespace-pre-line text-gray-600">{business.policy}</p>
+                    <label className="mt-2.5 flex items-start gap-2 text-sm text-gray-800">
+                      <input type="checkbox" className="mt-0.5 h-4 w-4" checked={policyOk} onChange={(e) => setPolicyOk(e.target.checked)} style={{ accentColor: brand }} />
+                      I’ve read and agree to the booking policy
+                    </label>
+                  </div>
+                )}
+                <div className="flex justify-between rounded-lg bg-gray-50 px-3 py-2.5 text-sm lg:hidden"><span className="text-gray-600">{chosen.length} service{chosen.length > 1 ? 's' : ''}{showDurations ? ` · ${formatDuration(totalDuration)}` : ''}</span>{showPrices && <span className="font-semibold text-gray-900">{totalLabel}</span>}</div>
                 <input tabIndex={-1} aria-hidden="true" autoComplete="off" className="hidden" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
-                <button disabled={submitting} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg text-base font-semibold text-white disabled:opacity-60" style={{ background: brand }}>
+                <button disabled={submitting || (!!business.policy && !policyOk)} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg text-base font-semibold text-white disabled:opacity-60" style={{ background: brand }}>
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                   {business.auto_confirm ? 'Confirm booking' : 'Request booking'}
                 </button>
@@ -426,13 +534,13 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                 <div className="flex justify-between gap-4"><dt className="text-gray-500">When</dt><dd className="text-right font-medium text-gray-900">{formatDateLong(result.date, business.locale)} · {formatTime(result.time, business.time_format)}</dd></div>
                 <div className="flex justify-between gap-4"><dt className="text-gray-500">Services</dt><dd className="text-right font-medium text-gray-900">{result.services}</dd></div>
                 {result.staff_name && <div className="flex justify-between gap-4"><dt className="text-gray-500">With</dt><dd className="font-medium text-gray-900">{result.staff_name}</dd></div>}
-                {result.total != null && Number(result.total) > 0 && <div className="flex justify-between gap-4"><dt className="text-gray-500">Price</dt><dd className="font-medium text-gray-900">{money(Number(result.total))}</dd></div>}
+                {showPrices && result.total != null && Number(result.total) > 0 && <div className="flex justify-between gap-4"><dt className="text-gray-500">Price</dt><dd className="font-medium text-gray-900">{money(Number(result.total))}</dd></div>}
                 {(branch?.address || business.address) && <div className="flex justify-between gap-4"><dt className="text-gray-500">Where</dt><dd className="text-right font-medium text-gray-900">{branch?.name ? `${branch.name} · ` : ''}{branch?.address ?? business.address}</dd></div>}
               </dl>
               <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
                 <button onClick={downloadIcs} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800"><CalendarPlus className="h-4 w-4" /> Add to calendar</button>
                 {result.manage_url && <a href={result.manage_url} className="inline-flex h-11 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800">Change or cancel</a>}
-                <button onClick={() => { setStep('services'); setServiceIds([]); setAnswers({}); setTime(null); setDate(null); setResult(null) }} className="h-11 rounded-lg px-4 text-sm font-semibold" style={{ color: brand }}>Book another appointment</button>
+                <button onClick={() => { setStep('services'); setServiceIds([]); setAnswers({}); setTime(null); setDate(null); setResult(null); setStaffBySvc({}); setPerService(false); setPolicyOk(false) }} className="h-11 rounded-lg px-4 text-sm font-semibold" style={{ color: brand }}>Book another appointment</button>
               </div>
               {business.phone && <p className="mt-6 text-sm text-gray-500">Need to change something? Call <a href={`tel:${business.phone}`} className="font-medium text-gray-800 underline">{business.phone}</a></p>}
             </section>
@@ -448,21 +556,22 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
                 <ul className="mt-3 space-y-2 text-sm">
                   {chosen.map((s) => (
                     <li key={s.id}>
-                      <div className="flex justify-between gap-2"><span className="text-gray-700">{s.name}</span><span className="text-gray-900">{pricedBy || priceRange(setup, s, staffIds).max === priceRange(setup, s, staffIds).min ? money(servicePrice(s)) : `from ${money(servicePrice(s))}`}</span></div>
+                      <div className="flex justify-between gap-2"><span className="text-gray-700">{s.name}</span>{showPrices && <span className="text-gray-900">{serviceMax(s) === servicePrice(s) ? money(servicePrice(s)) : `from ${money(servicePrice(s))}`}</span>}</div>
+                      {(eachMode || (time?.plan && time.plan.length > 1)) && doerOf(s.id) && <div className="pl-3 text-xs text-gray-500">with {nameOf(doerOf(s.id))}</div>}
                       {quotes[s.id].summary.map((o) => (
-                        <div key={o.question + o.answer} className="flex justify-between gap-2 pl-3 text-xs text-gray-500"><span>{o.answer}</span>{o.price_delta !== 0 && <span>{o.price_delta > 0 ? '+' : '−'}{money(Math.abs(o.price_delta))}</span>}</div>
+                        <div key={o.question + o.answer} className="flex justify-between gap-2 pl-3 text-xs text-gray-500"><span>{o.answer}</span>{showPrices && o.price_delta !== 0 && <span>{o.price_delta > 0 ? '+' : '−'}{money(Math.abs(o.price_delta))}</span>}</div>
                       ))}
                     </li>
                   ))}
                 </ul>
               )}
               <dl className="mt-4 space-y-2 border-t border-gray-100 pt-4 text-sm text-gray-600">
-                {chosen.length > 0 && <div className="flex items-center gap-2"><Clock className="h-4 w-4 text-gray-400" /> {formatDuration(totalDuration)}</div>}
-                {step !== 'services' && <div className="flex items-center gap-2"><User className="h-4 w-4 text-gray-400" /> {staffName ?? (assignedName ? `${assignedName} (anyone available)` : 'Anyone available')}</div>}
+                {chosen.length > 0 && showDurations && <div className="flex items-center gap-2"><Clock className="h-4 w-4 text-gray-400" /> {formatDuration(totalDuration)}</div>}
+                {step !== 'services' && askStaff && !eachMode && !(time?.plan && time.plan.length > 1) && <div className="flex items-center gap-2"><User className="h-4 w-4 text-gray-400" /> {staffName ?? (assignedName ? `${assignedName} (anyone available)` : mustPick ? 'Choose a team member' : 'Anyone available')}</div>}
                 {date && time && <div className="flex items-center gap-2"><CalendarPlus className="h-4 w-4 text-gray-400" /> {formatDateLong(date, business.locale)}, {formatTime(time.slot, business.time_format)}</div>}
                 {branch && branches.length > 1 && <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-gray-400" /> {branch.name}</div>}
               </dl>
-              {chosen.length > 0 && <div className="mt-4 flex justify-between border-t border-gray-100 pt-4 font-semibold text-gray-900"><span>Total</span><span>{totalLabel}</span></div>}
+              {chosen.length > 0 && showPrices && <div className="mt-4 flex justify-between border-t border-gray-100 pt-4 font-semibold text-gray-900"><span>Total</span><span>{totalLabel}</span></div>}
               {step !== 'details' && (
                 <button disabled={!canContinue} onClick={next} className="mt-5 h-11 w-full rounded-lg text-sm font-semibold text-white disabled:opacity-40" style={{ background: brand }}>Continue</button>
               )}
@@ -477,9 +586,9 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
         <div className="fixed inset-x-0 bottom-0 border-t border-gray-200 bg-white px-4 py-3 lg:hidden">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div className="min-w-0 text-sm">
-              {chosen.length ? <><p className="font-semibold text-gray-900">{totalLabel}</p><p className="truncate text-gray-500">{chosen.length} service{chosen.length > 1 ? 's' : ''} · {formatDuration(totalDuration)}</p></> : <p className="text-gray-500">Select a service</p>}
+              {chosen.length ? <>{showPrices && <p className="font-semibold text-gray-900">{totalLabel}</p>}<p className="truncate text-gray-500">{chosen.length} service{chosen.length > 1 ? 's' : ''}{showDurations ? ` · ${formatDuration(totalDuration)}` : ''}</p></> : <p className="text-gray-500">Select a service</p>}
             </div>
-            {step !== 'staff' && <button disabled={!canContinue} onClick={next} className="h-11 shrink-0 rounded-lg px-6 text-sm font-semibold text-white disabled:opacity-40" style={{ background: brand }}>Continue</button>}
+            {(step !== 'staff' || eachMode || mustPick) && <button disabled={!canContinue} onClick={next} className="h-11 shrink-0 rounded-lg px-6 text-sm font-semibold text-white disabled:opacity-40" style={{ background: brand }}>Continue</button>}
           </div>
         </div>
       )}
