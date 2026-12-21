@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { ArrowDown, ArrowUp, Check, Copy, Loader2, Phone } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Copy, Loader2, Phone, Plus, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,7 +11,7 @@ import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { QrCode } from '@/components/QrCode'
-import { checkinUrl, formatWait, minutesSince, minutesToTime, queueErrorMessage, type BoardStaff, type BoardTicket, type QueueSettings } from '@/lib/queue'
+import { checkinUrl, displayUrl, formatWait, minutesSince, minutesToTime, queueErrorMessage, type BoardStaff, type BoardTicket, type QueueSettings } from '@/lib/queue'
 
 export type QService = { id: string; name: string; duration: number; price: number }
 export type QStaff = { id: string; name: string; services: string[] | null }
@@ -184,6 +184,76 @@ export function TicketDialog({ ticket, onClose, staff, boardStaff, serviceName, 
 }
 
 // ─── Check-in settings and links (owner) ───────────────────────────────────
+// Chairs at this location and who usually works at each. Changes save straight away.
+function StationsEditor({ branchId }: { branchId: string | null }) {
+  type Row = { id: string; name: string }
+  const [rows, setRows] = useState<Row[] | null>(null)
+  const [staff, setStaff] = useState<{ id: string; name: string; default_station_id: string | null }[]>([])
+  const [adding, setAdding] = useState('')
+  const sb = createClient()
+  const load = async () => {
+    const { data: auth } = await sb.auth.getUser()
+    const q = sb.from('queue_stations').select('id, name').eq('is_active', true).order('sort').order('name')
+    const [st, sf] = await Promise.all([
+      branchId ? q.eq('branch_id', branchId) : q.is('branch_id', null),
+      sb.from('staff').select('id, name, default_station_id').eq('user_id', auth.user?.id ?? '').eq('is_active', true).order('name'),
+    ])
+    setRows((st.data ?? []) as Row[]); setStaff((sf.data ?? []) as typeof staff)
+  }
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- reload when the location changes
+  useEffect(() => { void load() }, [branchId])
+  const fail = (e: { message: string } | null) => { if (e) { toast.error(e.message.includes('row-level security') ? 'Only the owner can change chairs.' : 'Couldn’t save. Please try again.'); return true } return false }
+
+  async function add() {
+    const name = adding.trim()
+    if (!name || !rows) return
+    const { data: auth } = await sb.auth.getUser()
+    const { error } = await sb.from('queue_stations').insert({ owner_id: auth.user?.id, branch_id: branchId, name: name.slice(0, 40), sort: rows.length + 1 })
+    if (fail(error)) return
+    setAdding(''); void load()
+  }
+  async function rename(id: string, name: string) {
+    if (!name.trim()) return
+    if (fail((await sb.from('queue_stations').update({ name: name.trim().slice(0, 40) }).eq('id', id)).error)) return
+    void load()
+  }
+  async function remove(id: string) {
+    if (fail((await sb.from('queue_stations').update({ is_active: false }).eq('id', id)).error)) return
+    await sb.from('staff').update({ default_station_id: null }).eq('default_station_id', id)
+    void load()
+  }
+  async function assign(stationId: string, staffId: string) {
+    // one usual person per chair: clear whoever had it, then set the new one
+    const prev = staff.find((x) => x.default_station_id === stationId)
+    if (prev && prev.id !== staffId && fail((await sb.from('staff').update({ default_station_id: null }).eq('id', prev.id)).error)) return
+    if (staffId && fail((await sb.from('staff').update({ default_station_id: stationId }).eq('id', staffId)).error)) return
+    void load()
+  }
+
+  if (!rows) return <Loader2 className="h-4 w-4 animate-spin text-gray-400" />
+  return (
+    <div className="space-y-2">
+      {rows.length === 0 && <p className="text-xs text-gray-500">No chairs yet. Without chairs, customers are sent to the team member by name.</p>}
+      {rows.map((r) => (
+        <div key={r.id} className="flex items-center gap-2">
+          <Input aria-label="Chair name" defaultValue={r.name} maxLength={40} onBlur={(e) => { if (e.target.value.trim() !== r.name) void rename(r.id, e.target.value) }} className="h-9 flex-1" />
+          <select aria-label={`Usually at ${r.name}`} value={staff.find((x) => x.default_station_id === r.id)?.id ?? ''} onChange={(e) => void assign(r.id, e.target.value)}
+            className="h-9 w-48 rounded-md border border-input bg-white px-2 text-sm">
+            <option value="">Usually: anyone</option>
+            {staff.map((x) => <option key={x.id} value={x.id}>Usually: {x.name}</option>)}
+          </select>
+          <Button size="icon" variant="ghost" aria-label={`Remove ${r.name}`} onClick={() => void remove(r.id)}><Trash2 className="h-4 w-4" /></Button>
+        </div>
+      ))}
+      <div className="flex items-center gap-2">
+        <Input aria-label="New chair name" placeholder="e.g. Chair 1" value={adding} maxLength={40} onChange={(e) => setAdding(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void add() } }} className="h-9 flex-1" />
+        <Button size="sm" variant="outline" onClick={() => void add()} disabled={!adding.trim()}><Plus className="h-4 w-4" /> Add chair</Button>
+      </div>
+      <p className="text-xs text-gray-500">Team members can change their chair for the day on their phone (My queue).</p>
+    </div>
+  )
+}
+
 function LinkRow({ label, url, hint }: { label: string; url: string; hint: string }) {
   const [copied, setCopied] = useState(false)
   return (
@@ -212,7 +282,20 @@ export function QueueSettingsDialog({ open, onOpenChange, branchId, branchName, 
   const [link, setLink] = useState<{ slug: string | null; enabled: boolean; branchSlug: string | null } | null>(null)
   const [saving, setSaving] = useState(false)
   const [origin, setOrigin] = useState('')
+  const [screen, setScreen] = useState<string | null>(null)
+  const [confirmReset, setConfirmReset] = useState(false)
   useEffect(() => { if (open) setS(settings) }, [open, settings])
+  useEffect(() => {
+    if (!open) return
+    setConfirmReset(false)
+    void createClient().rpc('queue_display_link', { p_branch: branchId, p_reset: false }).then(({ data }) => setScreen((data as string | null) ?? null))
+  }, [open, branchId])
+  async function resetScreen() {
+    const { data, error } = await createClient().rpc('queue_display_link', { p_branch: branchId, p_reset: true })
+    if (error) { toast.error(queueErrorMessage(error.message)); return }
+    setScreen(data as string); setConfirmReset(false)
+    toast.success('New TV screen link made — the old one has stopped working')
+  }
   useEffect(() => {
     if (!open) return
     setOrigin(window.location.origin)
@@ -267,6 +350,29 @@ export function QueueSettingsDialog({ open, onOpenChange, branchId, branchName, 
             {num('max_missed', 'Missed turns before removed', 1, 10)}
             {num('overrun_minutes', 'Allowed overrun into a booking', 0, 60, 'A walk-in may start if it ends this close to the next appointment')}
             {num('max_waiting', 'Most people waiting at once', 1, 500, 'Self check-in stops when reached')}
+          </div>
+
+          <div className="space-y-2 border-t pt-4">
+            <p className="text-sm font-semibold text-gray-900">Chairs</p>
+            <StationsEditor branchId={branchId} />
+          </div>
+
+          <div className="space-y-2 border-t pt-4">
+            <p className="text-sm font-semibold text-gray-900">TV screen</p>
+            {!screen || !origin ? <Loader2 className="h-4 w-4 animate-spin text-gray-400" /> : (
+              <>
+                <LinkRow label="TV screen link" url={displayUrl(origin, screen)} hint="Open it on a TV or screen in the waiting area. It shows numbers and first names only." />
+                {!confirmReset
+                  ? <button type="button" className="text-xs text-gray-500 underline" onClick={() => setConfirmReset(true)}>Make a new link (stops the old one)</button>
+                  : (
+                    <div className="flex items-center gap-2 rounded-md bg-amber-50 p-2 text-xs text-amber-900">
+                      <span className="flex-1">Screens using the old link will stop updating.</span>
+                      <Button size="sm" variant="outline" onClick={() => setConfirmReset(false)}>Keep</Button>
+                      <Button size="sm" onClick={() => void resetScreen()}>Make new link</Button>
+                    </div>
+                  )}
+              </>
+            )}
           </div>
 
           <div className="space-y-2 border-t pt-4">

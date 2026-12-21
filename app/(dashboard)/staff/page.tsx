@@ -19,6 +19,7 @@ import { Pagination, usePaged } from '@/components/ui/pagination'
 import { ServicePicker, type PickCategory, type PickService } from '@/components/services/ServicePicker'
 import { BrandLoader } from '@/components/brand/BrandLoader'
 import { BulkImportDialog } from '@/components/import/BulkImportDialog'
+import { StaffPhoto } from '@/components/staff/StaffPhoto'
 
 const SALARY_TYPES: { value: SalaryType; label: string; color: string }[] = [
   { value: 'fixed',      label: 'Fixed',      color: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -458,6 +459,11 @@ export default function StaffPage() {
             <DialogTitle>{editingId ? 'Edit Staff Member' : 'Add Staff Member'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-4">
+            {editingId && ownerId && canManageStaff && (
+              <StaffPhoto ownerId={ownerId} staffId={editingId} name={form.name}
+                url={staff.find((x) => x.id === editingId)?.photo_url ?? null}
+                onChange={(u) => setStaff((list) => list.map((x) => (x.id === editingId ? { ...x, photo_url: u } : x)))} />
+            )}
             {/* Basic info */}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">

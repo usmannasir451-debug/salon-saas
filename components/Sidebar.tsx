@@ -13,7 +13,7 @@ import { ROLE_LABELS, ROLE_NAV } from '@/lib/roles'
 import {
   LayoutDashboard, CalendarDays, CalendarRange, Scissors, Users, LogOut, Menu, X, UserSearch, Building2,
   UserCog, Settings, Zap, Receipt, Package, Wallet, BarChart2, TrendingUp, Star, Download, Sun, Moon,
-  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, HandCoins, Banknote, ListOrdered } from 'lucide-react'
+  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, HandCoins, Banknote, ListOrdered, Smartphone } from 'lucide-react'
 import NotificationBell from '@/components/NotificationBell'
 import Topbar from '@/components/Topbar'
 
@@ -74,6 +74,7 @@ export const allNavItems: NavItem[] = [
   { href: '/calendar', label: 'Calendar', icon: CalendarRange, group: 'Front desk' },
   { href: '/appointments', label: 'Appointments', icon: CalendarDays, group: 'Front desk' },
   { href: '/queue', label: 'Queue', icon: ListOrdered, group: 'Front desk' },
+  { href: '/my-queue', label: 'My queue', icon: Smartphone, group: 'Front desk' },
   { href: '/walkin', label: 'Checkout', icon: Zap, group: 'Front desk' },
   { href: '/orders', label: 'Orders', icon: ReceiptText, group: 'Front desk' },
   { href: '/shifts', label: 'Shifts', icon: Banknote, group: 'Front desk' },
@@ -109,6 +110,7 @@ function getEnabledHrefs(enabledModules: string[] | null | undefined): Set<strin
   hrefs.add('/reports')
   // the queue is part of the core front desk (salons with a module list from before it existed keep it)
   hrefs.add('/queue')
+  hrefs.add('/my-queue')
   return hrefs
 }
 
@@ -122,6 +124,8 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
     allowedPaths = Object.entries(PERM_TO_HREF).filter(([key]) => permSet.has(key)).map(([, href]) => href)
     if (allowedPaths.includes('/reports/pnl')) allowedPaths.push('/reports/sales', '/reports/insights', '/reports/tips')
     if (allowedPaths.includes('/walkin')) allowedPaths.push('/shifts')
+    // a team member's own walk-ins on their phone (the database checks who they may serve)
+    if (allowedPaths.some((p) => p === '/appointments' || p === '/calendar' || p === '/queue')) allowedPaths.push('/my-queue')
     // orders and gift cards are their own permissions; older lists without them keep what checkout gave
     const detailed = permSet.has('v2') || permSet.has('orders') || permSet.has('gift_cards')
     if (permSet.has('orders') || (!detailed && allowedPaths.includes('/walkin'))) allowedPaths.push('/orders')

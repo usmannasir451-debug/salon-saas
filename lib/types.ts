@@ -33,6 +33,8 @@ export type StaffMember = {
   provides_services?: boolean | null
   level_id?: string | null
   created_at: string
+  photo_url?: string | null
+  default_station_id?: string | null
 }
 
 export type AppointmentStatus = 'pending' | 'confirmed' | 'arrived' | 'in_service' | 'completed' | 'cancelled' | 'no_show'

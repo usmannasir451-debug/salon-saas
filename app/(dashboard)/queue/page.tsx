@@ -21,8 +21,8 @@ const sb = createClient()
 
 const sourceLabel: Record<BoardTicket['source'], string> = { online: 'Link', kiosk: 'Kiosk', staff: 'Desk' }
 
-function StaffCard({ p, serving, called, waitingFor, now, timeFormat, serviceName, onFinish, onStart, onMissed, onCallNext, busy }: {
-  p: BoardStaff; serving: BoardTicket | undefined; called: BoardTicket | undefined; waitingFor: number; now: number | null
+function StaffCard({ p, station, serving, called, waitingFor, now, timeFormat, serviceName, onFinish, onStart, onMissed, onCallNext, busy }: {
+  p: BoardStaff; station: string | null; serving: BoardTicket | undefined; called: BoardTicket | undefined; waitingFor: number; now: number | null
   timeFormat: '12h' | '24h'; serviceName: (id: string) => string; busy: boolean
   onFinish: (t: BoardTicket) => void; onStart: (t: BoardTicket) => void; onMissed: (t: BoardTicket) => void; onCallNext: (p: BoardStaff) => void
 }) {
@@ -32,9 +32,11 @@ function StaffCard({ p, serving, called, waitingFor, now, timeFormat, serviceNam
   return (
     <div className="flex flex-col rounded-lg border border-gray-200 bg-white p-3.5">
       <div className="flex items-center gap-2">
-        <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#3c3591] text-xs font-semibold text-white">{p.name.slice(0, 1).toUpperCase()}</span>
+        {p.photo
+          ? <img src={p.photo} alt="" className="h-8 w-8 rounded-full object-cover" />
+          : <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#3c3591] text-xs font-semibold text-white">{p.name.slice(0, 1).toUpperCase()}</span>}
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-semibold text-gray-900">{p.name}</p>
+          <p className="truncate text-sm font-semibold text-gray-900">{p.name}{station && <span className="ml-1.5 font-normal text-gray-500">· {station}</span>}</p>
           <p className="flex items-center gap-1.5 text-xs text-gray-500"><span className={`h-2 w-2 rounded-full ${dot}`} />{label}
             {state === 'booked' && p.serving_until != null && ` until ${minutesToTime(p.serving_until, timeFormat)}`}
             {state === 'off' && p.works_from != null && now != null && p.works_from > now && ` · starts ${minutesToTime(p.works_from, timeFormat)}`}
@@ -226,7 +228,7 @@ export default function QueuePage() {
               : (
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   {board.staff.map((p) => (
-                    <StaffCard key={p.id} p={p} now={now} timeFormat={timeFormat} serviceName={serviceName} busy={busy}
+                    <StaffCard key={p.id} p={p} station={board.stations?.find((s) => s.id === p.station_id)?.name ?? null} now={now} timeFormat={timeFormat} serviceName={serviceName} busy={busy}
                       serving={g.serving.find((t) => t.staff_id === p.id)} called={g.called.find((t) => t.staff_id === p.id)} waitingFor={waitingFor(p.id)}
                       onFinish={(t) => act(t, 'complete')} onStart={(t) => act(t, 'start', t.staff_id)} onMissed={(t) => act(t, 'missed')} onCallNext={callNext} />
                   ))}

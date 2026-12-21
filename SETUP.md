@@ -346,3 +346,10 @@ select cron.schedule(
 2. **Install:** in the project folder run `npm install` once (adds the small QR code library), then commit `package.json` and `package-lock.json` with the rest.
 3. **Turn it on:** Queue (left menu) → Check-in settings → "Customers can check themselves in" → Save. Your booking link must be on (Settings → Online booking).
 4. **Use:** share the check-in link or print its QR code; open the kiosk link on a tablet at reception.
+
+## 31. Queue: chairs, TV screen, staff phones, photos (25 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261225_queue_c.sql`, copy everything, paste into the SQL Editor and Run (after the 20261224 file). It also creates the `staff-photos` storage folder.
+2. **Chairs and TV:** Queue → Check-in settings → add your chairs and who usually sits at each; copy the TV screen link and open it on the waiting-area TV (tap it once to turn on the call sound).
+3. **Staff phones:** each stylist signs in with their own login (Team → Users & roles → edit the user → **Staff profile** = their name) and opens **My queue**.
+4. **Photos:** Staff → edit a team member → Add photo.

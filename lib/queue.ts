@@ -6,7 +6,7 @@ export type QueueTicketStatus = 'waiting' | 'called' | 'in_service' | 'done' | '
 /** what the customer sees: waiting → almost (≤15 min) → next → called → in service → done */
 export type QueuePhase = 'waiting' | 'almost' | 'next' | QueueTicketStatus
 
-export type CheckinStaff = { id: string; name: string; title: string | null; services: string[] | null }
+export type CheckinStaff = { id: string; name: string; title: string | null; photo?: string | null; services: string[] | null }
 export type CheckinPageData = BookingPageData & {
   branch: { id: string; name: string; address: string | null; phone: string | null; slug: string } | null
   queue: {
@@ -25,20 +25,22 @@ export type JoinResult = { id: string; token: string; number: number; wait: numb
 export type TrackData = {
   number: number; status: QueueTicketStatus; phase: QueuePhase; day: string; joined_at: string; called_at: string | null
   first_name: string; services: string; duration: number; wait: number | null; ahead: number | null
-  staff: string | null; preferred: boolean; missed: number; can_cancel: boolean; branch: string | null
+  staff: string | null; staff_photo?: string | null; station?: string | null
+  preferred: boolean; missed: number; can_cancel: boolean; branch: string | null
   business: { name: string; logo: string | null; color: string | null; phone: string | null; locale: string; time_format: '12h' | '24h'; grace_minutes: number }
 }
 
 export type BoardStaff = {
   id: string; name: string; works_from: number | null; works_until: number | null
   working_now: boolean; serving: boolean; serving_until: number | null; waiting: number
+  photo?: string | null; station_id?: string | null
 }
 export type BoardTicket = {
   id: string; number: number; status: QueueTicketStatus; client_name: string; client_phone: string
   service_ids: string[]; duration: number; preferred_staff_id: string | null; staff_id: string | null
   source: 'online' | 'kiosk' | 'staff'; notes: string | null; missed: number
   joined_at: string; called_at: string | null; started_at: string | null; finished_at: string | null
-  appointment_id: string | null; token: string; paid: boolean
+  appointment_id: string | null; token: string; paid: boolean; station_id?: string | null
   plan_staff_id: string | null; plan_start: number | null; ahead: number | null
 }
 export type QueueSettings = {
@@ -48,7 +50,7 @@ export type QueueSettings = {
 export type Board = {
   now: number | null; today: string; opens: number | null; closes: number | null
   settings: QueueSettings; can_manage: boolean
-  staff: BoardStaff[]; tickets: BoardTicket[]
+  staff: BoardStaff[]; tickets: BoardTicket[]; stations?: Station[]
   arrived: { id: string; client_name: string; staff_id: string | null; status: string; time: string; arrived_at: string | null }[]
 }
 
@@ -163,4 +165,43 @@ export function groupTickets(tickets: BoardTicket[]) {
     toPay: tickets.filter((t) => t.status === 'done' && t.appointment_id && !t.paid),
     finished: tickets.filter((t) => (t.status === 'done' && (t.paid || !t.appointment_id)) || t.status === 'cancelled' || t.status === 'no_show'),
   }
+}
+
+export type Station = { id: string; name: string }
+
+/** A team member's own phone view (my_queue). */
+export type MyQueue =
+  | { linked: false; can_pick: boolean; staff: { id: string; name: string }[] | null }
+  | {
+      linked: true; now: number; today: string; time_format: '12h' | '24h'; branch_id: string | null; branches: { id: string; name: string }[]
+      me: { id: string; name: string; photo: string | null; station_id: string | null; state: BoardStaff | null }
+      stations: Station[]
+      mine: { id: string; number: number; status: 'called' | 'in_service'; client_name: string; notes: string | null; services: string
+              duration: number; called_at: string | null; started_at: string | null; missed: number }[]
+      next: { id: string; number: number; client_name: string; services: string; for_me: boolean; duration: number
+              joined_at: string; planned_me: boolean; start: number | null }[]
+      waiting_total: number
+      appointments: { id: string; time: string; client_name: string; status: string; services: string | null }[]
+      done_today: number
+    }
+
+/** What the TV screen shows (queue_display). Short names only. */
+export type DisplayData = {
+  business: { name: string; logo: string | null; color: string | null; time_format: '12h' | '24h'; locale: string }
+  branch: string | null
+  join: { slug: string; branch: string } | null
+  now: number
+  serving: { number: number; name: string; status: 'called' | 'in_service'; staff: string | null; station: string | null; since: string | null }[]
+  next: { number: number; name: string; wait: number | null }[]
+  waiting: number
+}
+
+/** Who to point a called customer to: "Chair 3 · Maya", or just the name. */
+export function whereLabel(station: string | null | undefined, staff: string | null | undefined): string {
+  return [station, staff].filter(Boolean).join(' · ')
+}
+
+/** The TV screen link for a location. */
+export function displayUrl(origin: string, token: string): string {
+  return `${origin.replace(/\/$/, '')}/display/${token}`
 }

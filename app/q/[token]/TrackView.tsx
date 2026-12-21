@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { BellRing, CheckCircle2, Clock, Loader2, Phone, Scissors, Users, XCircle } from 'lucide-react'
-import { formatWait, PHASE_LABEL, queueErrorMessage, type TrackData } from '@/lib/queue'
+import { formatWait, PHASE_LABEL, queueErrorMessage, whereLabel, type TrackData } from '@/lib/queue'
 import { TicketShare } from '@/components/queue/TicketShare'
 
 const BRAND = '#3c3591'
@@ -105,7 +105,7 @@ export default function TrackView({ token, initial }: { token: string; initial: 
 
           {t.phase === 'called' && (
             <div className="bg-green-600 px-5 py-4 text-white">
-              <p className="text-lg font-bold">Please come to {t.staff ? t.staff : 'reception'} now</p>
+              <p className="text-lg font-bold">Please come to {whereLabel(t.station, t.staff) || 'reception'} now</p>
               <p className="mt-0.5 text-sm text-white/90">We’ll hold your place for {t.business.grace_minutes} minutes.</p>
             </div>
           )}
@@ -125,7 +125,7 @@ export default function TrackView({ token, initial }: { token: string; initial: 
 
           <dl className="space-y-2 border-t border-gray-100 p-4 text-left text-sm">
             <div className="flex justify-between gap-4"><dt className="flex items-center gap-1.5 text-gray-500"><Scissors className="h-3.5 w-3.5" /> Services</dt><dd className="text-right font-medium text-gray-900">{t.services}</dd></div>
-            <div className="flex justify-between gap-4"><dt className="text-gray-500">With</dt><dd className="text-right font-medium text-gray-900">{t.staff ? (t.status === 'waiting' && !t.preferred ? `${t.staff} (likely)` : t.staff) : 'First available'}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-gray-500">With</dt><dd className="flex items-center justify-end gap-2 text-right font-medium text-gray-900">{t.staff_photo && t.staff && <img src={t.staff_photo} alt="" className="h-6 w-6 rounded-full object-cover" />}{t.staff ? (t.status === 'waiting' && !t.preferred ? `${t.staff} (likely)` : t.staff) : 'First available'}{t.station && t.status !== 'waiting' ? ` · ${t.station}` : ''}</dd></div>
             {t.missed > 0 && t.status === 'waiting' && <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-800">You missed your turn, so you’ve been moved back a little. Please stay close.</p>}
           </dl>
           {t.status === 'waiting' && t.wait == null && (

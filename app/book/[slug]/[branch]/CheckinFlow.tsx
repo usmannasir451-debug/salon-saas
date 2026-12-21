@@ -54,6 +54,7 @@ export default function CheckinFlow({ slug, branchSlug, data, kiosk }: { slug: s
   const total = chosen.reduce((a, s) => a + Number(s.price || 0), 0)
   const duration = chosen.reduce((a, s) => a + s.duration, 0)
   const staffName = (id: string | null) => data.queue_staff.find((p) => p.id === id)?.name ?? null
+  const photoOf = (id: string | null) => data.queue_staff.find((p) => p.id === id)?.photo ?? null
 
   // a ticket from earlier today on this phone (not on the shared kiosk)
   useEffect(() => {
@@ -256,7 +257,9 @@ export default function CheckinFlow({ slug, branchSlug, data, kiosk }: { slug: s
                 {avail.staff.map((p) => (
                   <button key={p.staff_id} onClick={() => { setStaffId(p.staff_id); setStep('details') }} disabled={p.status === 'off'}
                     className={`flex items-center gap-3 rounded-xl border border-[#e6e5ef] bg-white text-left disabled:cursor-not-allowed disabled:opacity-50 ${k ? 'p-5' : 'p-4'}`}>
-                    <span className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold text-white" style={{ background: brand }}>{p.name.slice(0, 1).toUpperCase()}</span>
+                    {photoOf(p.staff_id)
+                      ? <img src={photoOf(p.staff_id)!} alt="" className={`${k ? 'h-14 w-14' : 'h-10 w-10'} rounded-full object-cover`} />
+                      : <span className={`flex ${k ? 'h-14 w-14' : 'h-10 w-10'} items-center justify-center rounded-full text-sm font-semibold text-white`} style={{ background: brand }}>{p.name.slice(0, 1).toUpperCase()}</span>}
                     <span className="min-w-0 flex-1">
                       <span className={`block font-semibold text-gray-900 ${k ? 'text-xl' : ''}`}>{p.name}</span>
                       <span className={`inline-flex items-center gap-1.5 text-gray-500 ${k ? 'text-base' : 'text-sm'}`}>
