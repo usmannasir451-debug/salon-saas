@@ -205,3 +205,45 @@ export function whereLabel(station: string | null | undefined, staff: string | n
 export function displayUrl(origin: string, token: string): string {
   return `${origin.replace(/\/$/, '')}/display/${token}`
 }
+
+/** Poster sizes: a full A4 sheet, an A5 window card, or an A6 counter card. */
+export type PosterSize = 'a4' | 'a5' | 'a6'
+export const POSTER_SIZES: { key: PosterSize; label: string; hint: string }[] = [
+  { key: 'a4', label: 'A4 poster', hint: 'Door or wall' },
+  { key: 'a5', label: 'A5 card', hint: 'Window or mirror' },
+  { key: 'a6', label: 'A6 counter card', hint: 'Reception desk' },
+]
+export type PosterData = {
+  name: string; logo: string | null; color: string | null; slug: string | null
+  checkin_enabled: boolean; remote_join: boolean
+  branch: { name: string; slug: string; address: string | null } | null; branch_slug: string
+}
+
+/** queue_report */
+export type QueueReport = {
+  from: string; to: string; money: boolean; today: string
+  format: { currency: string; locale: string; time_format: '12h' | '24h' }
+  totals: {
+    joined: number; served: number; in_progress: number; no_show: number; left: number; removed: number; day_ended: number
+    missed_once: number; asked_for_someone: number; avg_wait: number | null; median_wait: number | null
+    within_15: number; with_wait: number; avg_service: number | null; paid: number; sales: number | null
+  }
+  sources: Partial<Record<'online' | 'kiosk' | 'staff', number>>
+  days: { day: string; joined: number; served: number; avg_wait: number | null }[]
+  hours: { hour: number; joined: number; avg_wait: number | null }[]
+  staff: { id: string; name: string; served: number; asked_for: number; avg_service: number | null; avg_wait: number | null; sales: number | null }[]
+  services: { id: string; name: string; count: number }[]
+}
+
+/** 7 of 20 → "35%" (blank when there's nothing to compare) */
+export function pct(part: number, whole: number): string {
+  return whole > 0 ? `${Math.round((part / whole) * 100)}%` : '—'
+}
+
+/** 12.4 → "12 min", 75 → "1 h 15 min", null → "—" */
+export function formatMinutes(min: number | null | undefined): string {
+  if (min == null) return '—'
+  const m = Math.round(min)
+  if (m < 60) return `${m} min`
+  return `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ''}`
+}

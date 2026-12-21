@@ -383,6 +383,7 @@ export function QueueSettingsDialog({ open, onOpenChange, branchId, branchName, 
               ) : (
                 <>
                   <LinkRow label="Check-in link" url={checkinUrl(origin, link.slug, link.branchSlug)} hint="Share it or print the QR code for the door or window." />
+                  <a href={`/print/queue-poster${branchId ? `?branch=${branchId}` : ''}`} target="_blank" rel="noreferrer" className="inline-block text-xs font-medium text-[#3c3591] underline">Print a QR poster (A4, A5 or counter card)</a>
                   <LinkRow label="Salon tablet (kiosk)" url={checkinUrl(origin, link.slug, link.branchSlug, true)} hint="Open this on a tablet at reception. It resets itself after each customer." />
                 </>
               )}

@@ -353,3 +353,9 @@ select cron.schedule(
 2. **Chairs and TV:** Queue → Check-in settings → add your chairs and who usually sits at each; copy the TV screen link and open it on the waiting-area TV (tap it once to turn on the call sound).
 3. **Staff phones:** each stylist signs in with their own login (Team → Users & roles → edit the user → **Staff profile** = their name) and opens **My queue**.
 4. **Photos:** Staff → edit a team member → Add photo.
+
+## 32. Queue: QR posters and reports (26 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261226_queue_d.sql`, copy everything, paste into the SQL Editor and Run (after the 20261225 file). Tickets left waiting from earlier days are closed as "Day ended".
+2. **Posters:** Queue → **QR poster** → choose A4, A5 or counter card → Print (or save as PDF).
+3. **Reports:** Queue → **Reports**. Owners and anyone allowed to see sales reports see the money too; supervisors (Reorder the queue) see everything except money.

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
-import { BellRing, CheckCircle2, Clock, CreditCard, ListOrdered, Loader2, Play, Plus, Settings2, UserCheck, Users } from 'lucide-react'
+import { BarChart3, BellRing, CheckCircle2, Clock, CreditCard, ListOrdered, Loader2, Play, Plus, Printer, Settings2, UserCheck, Users } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
 import { can } from '@/lib/permissions'
@@ -190,6 +190,8 @@ export default function QueuePage() {
               {branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
           )}
+          {(can(ctx, 'queue_manage') || can(ctx, 'reports_pnl')) && <Link href="/queue/reports" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-white px-3 text-sm font-medium hover:bg-gray-50"><BarChart3 className="h-4 w-4" /> Reports</Link>}
+          {board && <a href={`/print/queue-poster${branch ? `?branch=${branch}` : ''}`} target="_blank" rel="noreferrer" className="inline-flex h-9 items-center gap-1.5 rounded-md border border-input bg-white px-3 text-sm font-medium hover:bg-gray-50"><Printer className="h-4 w-4" /> QR poster</a>}
           {isOwner && board && <Button variant="outline" onClick={() => setSettingsOpen(true)}><Settings2 className="h-4 w-4" /> Check-in settings</Button>}
           <Button onClick={() => setAdding(true)} disabled={!board}><Plus className="h-4 w-4" /> Add walk-in</Button>
         </div>

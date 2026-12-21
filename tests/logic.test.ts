@@ -18,7 +18,7 @@ import { slugify, isValidSlug, addDays, weekdayOf, hoursFor, formatTime, buildIc
 import { receiveProgress, remaining, validateReceipt, validatePOLines, poError, docText, poNumber, grnNumber, type PODoc, type GRNDoc } from '../lib/purchase-orders'
 import { clampPage, pageSlice, rangeLabel, pageNumbers } from '../lib/pagination'
 import { staffDoes, staffDoesAll, firstMissing, planBlocks, addMinutes, eligibilityError } from '../lib/staff-services'
-import { formatWait, minutesToTime, shortName, maskPhone, queueErrorMessage, doesAll, trackUrl, checkinUrl, groupTickets, whereLabel, displayUrl, type BoardTicket } from '../lib/queue'
+import { formatWait, minutesToTime, shortName, maskPhone, queueErrorMessage, doesAll, trackUrl, checkinUrl, groupTickets, whereLabel, displayUrl, pct, formatMinutes, type BoardTicket } from '../lib/queue'
 
 let passed = 0
 async function t(name: string, fn: () => void | Promise<void>) {
@@ -777,6 +777,12 @@ async function main() {
       assert.equal(whereLabel('Chair 3', 'Maya'), 'Chair 3 · Maya')
       assert.equal(whereLabel(null, 'Maya'), 'Maya')
       assert.equal(displayUrl('https://x.com/', 'tok'), 'https://x.com/display/tok')
+      assert.equal(pct(7, 20), '35%')
+      assert.equal(pct(1, 0), '—')
+      assert.equal(formatMinutes(12.4), '12 min')
+      assert.equal(formatMinutes(75), '1 h 15 min')
+      assert.equal(formatMinutes(120), '2 h')
+      assert.equal(formatMinutes(null), '—')
       const tk = (id: string, status: BoardTicket['status'], extra: Partial<BoardTicket> = {}) => ({ id, status, appointment_id: null, paid: false, ...extra }) as BoardTicket
       const g = groupTickets([tk('1', 'waiting'), tk('2', 'called'), tk('3', 'in_service'), tk('4', 'done', { appointment_id: 'a' }), tk('5', 'done', { appointment_id: 'b', paid: true }), tk('6', 'no_show')])
       assert.deepEqual([g.waiting, g.called, g.serving, g.toPay, g.finished].map((x) => x.map((t) => t.id).join()), ['1', '2', '3', '4', '5,6'])
