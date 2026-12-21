@@ -24,7 +24,7 @@ function initials(name: string): string {
 // One SnipForce identity on every booking page (salons no longer pick a brand colour)
 const BRAND = '#3c3591'
 
-export default function BookingFlow({ slug, data }: { slug: string; data: BookingPageData }) {
+export default function BookingFlow({ slug, data, initialBranchId }: { slug: string; data: BookingPageData; initialBranchId?: string | null }) {
   const { business, branches, services, staff, hours } = data
   // Optional pricing layers: price by stylist level, and questions that add price/time
   const setup: PricingSetup = useMemo(() => ({
@@ -36,7 +36,7 @@ export default function BookingFlow({ slug, data }: { slug: string; data: Bookin
   const money = (n: number) => formatPrice(n, business.currency, business.locale)
   const brand = BRAND
   const [step, setStep] = useState<Step>('services')
-  const [branchId, setBranchId] = useState<string | null>(branches[0]?.id ?? null)
+  const [branchId, setBranchId] = useState<string | null>((initialBranchId && branches.some((b) => b.id === initialBranchId) ? initialBranchId : null) ?? branches[0]?.id ?? null)
   const [serviceIds, setServiceIds] = useState<string[]>([])
   const [staffId, setStaffId] = useState<string | null>(null) // null = anyone (one person for everything)
   // a person per service (when nobody does them all, or the client wants to choose each)

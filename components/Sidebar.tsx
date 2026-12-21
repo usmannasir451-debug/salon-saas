@@ -13,8 +13,7 @@ import { ROLE_LABELS, ROLE_NAV } from '@/lib/roles'
 import {
   LayoutDashboard, CalendarDays, CalendarRange, Scissors, Users, LogOut, Menu, X, UserSearch, Building2,
   UserCog, Settings, Zap, Receipt, Package, Wallet, BarChart2, TrendingUp, Star, Download, Sun, Moon,
-  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, HandCoins, Banknote,
-} from 'lucide-react'
+  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, HandCoins, Banknote, ListOrdered } from 'lucide-react'
 import NotificationBell from '@/components/NotificationBell'
 import Topbar from '@/components/Topbar'
 
@@ -26,6 +25,7 @@ const PERM_TO_HREF: Record<string, string> = {
   appointments: '/appointments',
   calendar: '/calendar',
   walkin: '/walkin',
+  queue: '/queue',
   services: '/services',
   staff: '/staff',
   performance: '/staff/performance',
@@ -50,6 +50,7 @@ const MODULE_HREFS: Record<string, string[]> = {
   appointments: ['/appointments'],
   calendar: ['/calendar'],
   walkin: ['/walkin', '/gift-cards', '/orders', '/shifts'],
+  queue: ['/queue'],
   services: ['/services'],
   staff: ['/staff'],
   performance: ['/staff/performance'],
@@ -72,6 +73,7 @@ export const allNavItems: NavItem[] = [
   { href: '/dashboard', label: 'Home', icon: LayoutDashboard, group: 'Front desk' },
   { href: '/calendar', label: 'Calendar', icon: CalendarRange, group: 'Front desk' },
   { href: '/appointments', label: 'Appointments', icon: CalendarDays, group: 'Front desk' },
+  { href: '/queue', label: 'Queue', icon: ListOrdered, group: 'Front desk' },
   { href: '/walkin', label: 'Checkout', icon: Zap, group: 'Front desk' },
   { href: '/orders', label: 'Orders', icon: ReceiptText, group: 'Front desk' },
   { href: '/shifts', label: 'Shifts', icon: Banknote, group: 'Front desk' },
@@ -105,6 +107,8 @@ function getEnabledHrefs(enabledModules: string[] | null | undefined): Set<strin
   }
   // Export is always available if any module is enabled
   hrefs.add('/reports')
+  // the queue is part of the core front desk (salons with a module list from before it existed keep it)
+  hrefs.add('/queue')
   return hrefs
 }
 

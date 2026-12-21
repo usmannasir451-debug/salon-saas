@@ -11,6 +11,7 @@ const PERM_TO_HREF: Record<string, string> = {
   appointments: '/appointments',
   calendar: '/calendar',
   walkin: '/walkin',
+  queue: '/queue',
   services: '/services',
   staff: '/staff',
   performance: '/staff/performance',

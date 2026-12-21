@@ -16,6 +16,9 @@ export const PERMISSION_GROUPS: Group[] = [
     { key: 'calendar', label: 'Calendar', page: { key: 'calendar', label: 'Use the calendar', hint: 'See and move bookings' }, actions: [] },
     { key: 'appointments', label: 'Appointments', page: { key: 'appointments', label: 'Use appointments', hint: 'Book, confirm and check in' }, actions: [] },
     { key: 'walkin', label: 'Checkout', page: { key: 'walkin', label: 'Take payments', hint: 'Services, products, packages and gift cards' }, actions: [] },
+    { key: 'queue', label: 'Queue', page: { key: 'queue', label: 'Run the walk-in queue', hint: 'Add, call, start and finish walk-ins' }, actions: [
+      { key: 'queue_manage', label: 'Reorder the queue', hint: 'Move a customer ahead of others' },
+    ] },
     { key: 'orders', label: 'Orders', page: { key: 'orders', label: 'See the list of orders' }, actions: [
       { key: 'orders_details', label: 'Open orders and reprint receipts' },
       { key: 'orders_refund', label: 'Refund orders', hint: 'Money goes back to the client — give this only to people you trust with cash', sensitive: true },
@@ -81,9 +84,9 @@ export function togglePerm(current: string[], key: string, on: boolean): string[
 /** Starting points for a new role — optional; the owner edits them freely. */
 export const ROLE_TEMPLATES: { name: string; description: string; permissions: string[]; scope: 'all' | 'own' }[] = [
   { name: 'Receptionist', description: 'Front desk: calendar, bookings, checkout and clients.', scope: 'all',
-    permissions: ['calendar', 'appointments', 'walkin', 'orders', 'orders_details', 'clients', 'clients_edit', 'memberships', 'gift_cards', 'reviews'] },
+    permissions: ['calendar', 'appointments', 'walkin', 'queue', 'orders', 'orders_details', 'clients', 'clients_edit', 'memberships', 'gift_cards', 'reviews'] },
   { name: 'Cashier', description: 'Takes payments. Sees today’s orders, can’t refund.', scope: 'all',
-    permissions: ['calendar', 'appointments', 'walkin', 'orders', 'clients', 'memberships', 'gift_cards'] },
+    permissions: ['calendar', 'appointments', 'walkin', 'queue', 'orders', 'clients', 'memberships', 'gift_cards'] },
   { name: 'Branch manager', description: 'Runs a location: everything except users, settings, billing and payroll.', scope: 'all',
     permissions: ALL_PERMS.map((p) => p.key).filter((k) => !['clients_delete', 'services_delete'].includes(k)) },
   { name: 'Stylist', description: 'Sees only the appointments assigned to them.', scope: 'own', permissions: ['calendar', 'appointments'] },
@@ -93,8 +96,8 @@ export const ROLE_TEMPLATES: { name: string; description: string; permissions: s
 const LEGACY: Partial<Record<UserRole, string[]>> = {
   manager: ALL_PERMS.map((p) => p.key).filter((k) => k !== 'clients_delete'),
   regional_manager: ['dashboard', 'branches', 'reports_pnl', 'orders', 'orders_details'],
-  receptionist: ['appointments', 'calendar', 'walkin', 'orders', 'orders_details', 'gift_cards', 'clients', 'clients_edit', 'memberships'],
-  cashier: ['appointments', 'calendar', 'walkin', 'orders', 'orders_details', 'gift_cards', 'memberships'],
+  receptionist: ['appointments', 'calendar', 'walkin', 'queue', 'orders', 'orders_details', 'gift_cards', 'clients', 'clients_edit', 'memberships'],
+  cashier: ['appointments', 'calendar', 'walkin', 'queue', 'orders', 'orders_details', 'gift_cards', 'memberships'],
   staff: ['appointments'],
 }
 

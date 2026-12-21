@@ -339,3 +339,10 @@ select cron.schedule(
 1. **Database:** open `supabase/migrations/20261223_po_staff_booking.sql`, copy everything, paste into the SQL Editor and Run (after the 20261222 file). Nothing changes for existing data: every staff member still does every service until you choose otherwise, and past deliveries get goods received note numbers.
 2. **Check:** Inventory has an **Orders** tab; editing a staff member shows **Services they do**; Settings → Online booking has a **Booking page** section.
 3. Emailing orders to suppliers uses the same email setup as reminders (RESEND_API_KEY). Without it, WhatsApp and Print still work.
+
+## 30. Self check-in and the live walk-in queue (24 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261224_queue.sql`, copy everything, paste into the SQL Editor and Run (after the 20261223 file). Existing data isn't changed; every location gets a link name, and front-desk roles get the new Queue permission.
+2. **Install:** in the project folder run `npm install` once (adds the small QR code library), then commit `package.json` and `package-lock.json` with the rest.
+3. **Turn it on:** Queue (left menu) → Check-in settings → "Customers can check themselves in" → Save. Your booking link must be on (Settings → Online booking).
+4. **Use:** share the check-in link or print its QR code; open the kiosk link on a tablet at reception.

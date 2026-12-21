@@ -18,6 +18,7 @@ import { slugify, isValidSlug, addDays, weekdayOf, hoursFor, formatTime, buildIc
 import { receiveProgress, remaining, validateReceipt, validatePOLines, poError, docText, poNumber, grnNumber, type PODoc, type GRNDoc } from '../lib/purchase-orders'
 import { clampPage, pageSlice, rangeLabel, pageNumbers } from '../lib/pagination'
 import { staffDoes, staffDoesAll, firstMissing, planBlocks, addMinutes, eligibilityError } from '../lib/staff-services'
+import { formatWait, minutesToTime, shortName, maskPhone, queueErrorMessage, doesAll, trackUrl, checkinUrl, groupTickets, type BoardTicket } from '../lib/queue'
 
 let passed = 0
 async function t(name: string, fn: () => void | Promise<void>) {
@@ -750,6 +751,32 @@ async function main() {
       assert.equal(addMinutes('23:30', 90), '23:59')
       assert.match(eligibilityError('STAFF_NOT_ELIGIBLE', 'Maya doesn’t do Facial') ?? '', /^Maya doesn’t do Facial\. Choose someone/)
       assert.equal(eligibilityError('other'), null)
+    })
+    await t('walk-in queue: waits, names on show, links and board groups', () => {
+      assert.equal(formatWait(0), 'Now')
+      assert.equal(formatWait(2), 'Now')
+      assert.equal(formatWait(7), 'about 10 min')
+      assert.equal(formatWait(3), 'about 5 min')
+      assert.equal(formatWait(60), 'about 1 h')
+      assert.equal(formatWait(72), 'about 1 h 15 min')
+      assert.equal(formatWait(null), 'Not today')
+      assert.equal(minutesToTime(875), '2:35 pm')
+      assert.equal(minutesToTime(30), '12:30 am')
+      assert.equal(minutesToTime(875, '24h'), '14:35')
+      assert.equal(shortName('  Ali  Raza Khan '), 'Ali K.')
+      assert.equal(shortName('Hina'), 'Hina')
+      assert.equal(maskPhone('+92 300 123-4567'), '•••• 4567')
+      assert.match(queueErrorMessage('ERROR: ALREADY_IN_QUEUE'), /already in today/)
+      assert.match(queueErrorMessage('permission denied for function queue_board'), /permission/)
+      assert.equal(queueErrorMessage('weird'), 'Something went wrong. Please try again.')
+      assert.equal(doesAll(null, ['a']), true)
+      assert.equal(doesAll(['a'], ['a', 'b']), false)
+      assert.equal(trackUrl('https://x.com/', 'tok'), 'https://x.com/q/tok')
+      assert.equal(checkinUrl('https://x.com', 'glow', 'gulberg', true), 'https://x.com/book/glow/gulberg?kiosk=1')
+      assert.equal(checkinUrl('https://x.com', 'glow', null), 'https://x.com/book/glow/main')
+      const tk = (id: string, status: BoardTicket['status'], extra: Partial<BoardTicket> = {}) => ({ id, status, appointment_id: null, paid: false, ...extra }) as BoardTicket
+      const g = groupTickets([tk('1', 'waiting'), tk('2', 'called'), tk('3', 'in_service'), tk('4', 'done', { appointment_id: 'a' }), tk('5', 'done', { appointment_id: 'b', paid: true }), tk('6', 'no_show')])
+      assert.deepEqual([g.waiting, g.called, g.serving, g.toPay, g.finished].map((x) => x.map((t) => t.id).join()), ['1', '2', '3', '4', '5,6'])
     })
     await t('online booking: who is offered for a service at a location, and plan times', () => {
       const p = { id: 'a', name: 'A', title: null, services: ['cut'], branch_ids: ['b1'] }
