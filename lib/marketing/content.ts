@@ -50,6 +50,23 @@ export const FEATURES: FeaturePage[] = [
     related: ['calendar', 'pos', 'clients'],
   },
   {
+    slug: 'walk-in-queue',
+    nav: 'Walk-in queue & check-in',
+    navBlurb: 'Self check-in, live waits, TV calling',
+    group: 'Front desk',
+    eyebrow: 'Walk-in queue & self check-in',
+    title: 'A calm waiting area, even on your busiest night',
+    intro: 'Customers check themselves in, see a live waiting time on their own phone and get called by number on your TV. Your team runs the queue from the front desk — or from their own phone at the chair.',
+    preview: 'queue',
+    sections: [
+      { title: 'Check in from a tablet or a link', body: 'Put a tablet at reception or a QR poster on the door. Customers choose their services and who they’d like — with live waiting times for each person — and join in seconds. You can also allow joining before they arrive.', points: ['Kiosk mode that resets itself', 'Printable A4, A5 and counter QR posters', 'One place per phone number'] },
+      { title: 'Their place, live, on their phone', body: 'Every customer gets a private tracking link with their number, how many are ahead, the estimated wait and who will serve them. No app, no paid messages — they share it to WhatsApp or anywhere themselves.', points: ['Updates every few seconds', '“Almost your turn” and “It’s your turn”', 'Leave the queue from the link'] },
+      { title: 'Called by number on your TV', body: 'Open a secret link on any TV: it shows who’s being called and where to go (“Chair 2 · Jordan”), who’s next and a QR code to join. First name and initial only — never phone numbers.', points: ['Chime when someone is called', 'Chair and team member on screen', 'Works on any TV with a browser'] },
+      { title: 'Fair, and it never double-books', body: 'Walk-ins and online bookings share the same planner, so nobody is promised the same chair time. Booked appointments keep their time, someone who misses their turn moves back a few places, and payment always happens at checkout.', points: ['Waits based on real appointments and hours', 'Missed-turn rules you set', 'Revenue only from checkout'] },
+    ],
+    related: ['walk-ins', 'online-booking', 'staff'],
+  },
+  {
     slug: 'walk-ins',
     nav: 'Walk-ins',
     navBlurb: 'Serve clients who don’t book ahead',
@@ -110,8 +127,7 @@ export const FEATURES: FeaturePage[] = [
     sections: [
       { title: 'Only real availability', body: 'Times come from your opening hours and your team’s actual calendar, so clients can never book a slot that is already taken — even if two people try at the same moment.', points: ['Opening hours per location', 'Minimum notice and how far ahead clients can book', 'Slot length you choose'] },
       { title: 'Your brand, your rules', body: 'The page shows your logo and colour. Confirm bookings automatically or approve each one, choose which services and team members appear, and add a message such as your cancellation policy.', points: ['Auto-confirm or approve', 'Choose bookable services and staff', '“Anyone available” spreads bookings fairly'] },
-      { title: 'Several services, the right people', body: 'Clients can book a colour with one stylist and a blow-dry with another in a single visit. SnipForce only offers the team members who actually do each service, and plans the times back to back.', points: ['Different team member per service', 'Only people who do the service are offered', 'Staff photos (you can switch them off)'] },
-      { title: 'Open late? Closed for a break?', body: 'Set two sessions a day or opening hours that run past midnight — 11 AM to 3 AM, for example. Late times are shown under “After midnight” and saved on the right date, so a 1 AM booking never lands on the wrong day.', points: ['Hours that cross midnight', 'Two sessions a day', 'Days you can switch off'] },
+      { title: 'Several services, the right people', body: 'Clients can book a colour with one stylist and a blow-dry with another in a single visit. SnipForce only offers the team members who actually do each service, and plans the times back to back.', points: ['Different team member per service', 'Only people who do the service are offered', 'Times planned back to back'] },
       { title: 'Nothing to re-type', body: 'Online bookings appear in Appointments and the calendar with an “Booked online” tag, new clients are added to your client list, and both you and the client get an email confirmation.', points: ['Instant notification', 'Email confirmations and reminders', 'Add-to-calendar for clients'] },
     ],
     related: ['calendar', 'appointments', 'clients'],
@@ -160,7 +176,7 @@ export const FEATURES: FeaturePage[] = [
     sections: [
       { title: 'Roles and permissions that make sense', body: 'Owner, regional manager, manager, receptionist, cashier and staff roles, with per-person permission overrides and optional restriction to a single location.', points: ['Six built-in roles', 'Custom permissions per person', 'Location-restricted access'] },
       { title: 'Pay that calculates itself', body: 'Fixed salary, commission or both. Payroll pulls each person’s revenue, applies pro-rata and attendance adjustments, and records when you paid.', points: ['Fixed, commission or both', 'Attendance-based deductions', 'Payment records per month'] },
-      { title: 'The right person for every service', body: 'Choose which services each team member does. Booking, checkout and the walk-in queue only offer people who can do the job — and each person’s photo shows wherever they appear.', points: ['Services per team member', 'Staff photos across the product', 'Night-shift working hours'] },
+      { title: 'The right person for every service', body: 'Choose which services each team member does. Booking, checkout and the walk-in queue only offer people who can do the job.', points: ['Services per team member', 'Used by booking, checkout and the queue', 'Working hours and time off'] },
       { title: 'Their queue on their phone', body: 'Stylists open My queue on their own phone: who they’re serving, who’s next, and one big button to call, start and finish. They only see their own customers and their own location.', points: ['Call, start and finish from the chair', 'Choose their chair for the day', 'Their bookings for today'] },
       { title: 'Performance you can see', body: 'Revenue, appointments and walk-ins per team member, so you can recognise your top performers and spot who needs support.', points: ['Revenue per staff member', 'Attendance summary', 'Leave allowance tracking'] },
     ],
@@ -199,23 +215,6 @@ export const FEATURES: FeaturePage[] = [
       { title: 'Stock and spend under control', body: 'Track inventory with reorder alerts, purchase orders and deliveries, and log expenses with receipt photos.', points: ['Low-stock alerts', 'Purchase orders and deliveries', 'Receipt uploads and recurring expenses'] },
     ],
     related: ['walk-in-queue', 'inventory', 'multi-location'],
-  },
-  {
-    slug: 'walk-in-queue',
-    nav: 'Walk-in queue & check-in',
-    navBlurb: 'Self check-in, live waits, TV calling',
-    group: 'Front desk',
-    eyebrow: 'Walk-in queue & self check-in',
-    title: 'A calm waiting area, even on your busiest night',
-    intro: 'Customers check themselves in, see a live waiting time on their own phone and get called by number on your TV. Your team runs the queue from the front desk — or from their own phone at the chair.',
-    preview: 'queue',
-    sections: [
-      { title: 'Check in from a tablet or a link', body: 'Put a tablet at reception or a QR poster on the door. Customers choose their services and who they’d like — with live waiting times for each person — and join in seconds. You can also allow joining before they arrive.', points: ['Kiosk mode that resets itself', 'Printable A4, A5 and counter QR posters', 'One place per phone number'] },
-      { title: 'Their place, live, on their phone', body: 'Every customer gets a private tracking link with their number, how many are ahead, the estimated wait and who will serve them. No app, no paid messages — they share it to WhatsApp or anywhere themselves.', points: ['Updates every few seconds', '“Almost your turn” and “It’s your turn”', 'Leave the queue from the link'] },
-      { title: 'Called by number on your TV', body: 'Open a secret link on any TV: it shows who’s being called and where to go (“Chair 2 · Jordan”), who’s next and a QR code to join. First name and initial only — never phone numbers.', points: ['Chime when someone is called', 'Chairs and staff photos', 'A new link whenever you want'] },
-      { title: 'Fair, and it never double-books', body: 'Walk-ins and online bookings share the same planner, so nobody is promised the same chair time. Booked appointments keep their time, someone who misses their turn moves back a few places, and payment always happens at checkout.', points: ['Waits based on real appointments and hours', 'Missed-turn rules you set', 'Revenue only from checkout'] },
-    ],
-    related: ['walk-ins', 'online-booking', 'staff'],
   },
   {
     slug: 'inventory',
@@ -285,6 +284,5 @@ export const FAQ: { q: string; a: string }[] = [
   { q: 'Does SnipForce send appointment reminders?', a: 'Yes — automatic email reminders before each appointment, sent from your salon’s name, whenever the client’s email is known. You choose how far ahead (2 hours to 2 days). Text and WhatsApp reminders are not available yet.' },
   { q: 'Can my staff have their own logins?', a: 'Yes — as many logins as you need, at no extra cost. Create your own roles (cashier, receptionist, manager…), choose exactly which pages each role can open, and limit each login to one or more locations.' },
   { q: 'Can walk-ins join a queue without an app?', a: 'Yes. Customers check in on a tablet at your salon or from a link or QR code, and get a private tracking link that updates live. There’s no app to install and no paid messaging — they can share the link to WhatsApp themselves.' },
-  { q: 'We open late and close after midnight. Does that work?', a: 'Yes. Opening hours can run past midnight (for example 11 AM to 3 AM) and you can have two sessions a day. After-midnight time counts as part of the day you opened, so bookings, the queue and waiting times all stay on the right day.' },
   { q: 'Is there a contract?', a: 'No. Pay monthly, every six months or annually. Longer terms are discounted, and you can cancel any time from your billing page.' },
 ]

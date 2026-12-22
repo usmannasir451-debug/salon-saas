@@ -273,9 +273,9 @@ export default function Sidebar({
 
   const linkCls = (active: boolean, wide: boolean, nested = false) => cn(
     'group relative flex h-9 items-center gap-3 rounded-lg text-[14px] font-medium transition-colors outline-none focus-visible:ring-2 focus-visible:ring-[#6a5fc9]/50',
-    wide ? (nested ? 'pl-9 pr-3' : 'px-3') : 'justify-center px-0',
+    wide ? (nested ? 'w-full pl-9 pr-3' : 'w-full px-3') : 'mx-auto size-9 justify-center px-0',
     active
-      ? 'bg-gradient-to-r from-[#3c3591] to-[#6a5fc9] text-white shadow-[0_4px_12px_-4px_rgb(60_53_145/0.55)]'
+      ? 'bg-gradient-to-r from-[#3c3591] to-[#6a5fc9] text-white shadow-[0_2px_8px_-3px_rgb(60_53_145/0.45)]'
       : 'text-[#3d3c52] hover:bg-[#f3f2f8] hover:text-[#17163a] dark:text-white/70 dark:hover:bg-white/[0.06] dark:hover:text-white',
   )
   const iconCls = (active: boolean) => cn('size-[18px] shrink-0', active ? 'text-white' : 'text-[#6d6c80] group-hover:text-[#3c3591] dark:text-white/55 dark:group-hover:text-white')
@@ -338,7 +338,7 @@ export default function Sidebar({
       )}
 
       {/* Navigation */}
-      <nav className={cn('sf-no-scrollbar flex-1 overflow-y-auto overflow-x-hidden pb-3', wide ? 'px-3' : 'px-2')}>
+      <nav className={cn('sf-no-scrollbar flex-1 overflow-y-auto overflow-x-hidden pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-28px),transparent)]', wide ? 'px-3' : 'px-2')}>
         {setupMode && wide && (
           <div className="mb-3 rounded-lg bg-[#f3f2f8] p-3 text-[13px] leading-relaxed text-[#3d3c52] dark:bg-white/[0.06] dark:text-white/75">
             <p className="font-semibold text-[#17163a] dark:text-white">Finish setup to unlock your workspace</p>
@@ -348,7 +348,7 @@ export default function Sidebar({
         {!setupMode && (
           <>
             <div className="space-y-0.5">{main.map((i) => navLink(i, wide))}</div>
-            {main.length > 0 && <div aria-hidden className={cn('my-3 border-t border-[#ececf2] dark:border-white/[0.08]', wide ? 'mx-1' : 'mx-2')} />}
+            {main.length > 0 && <div aria-hidden className={cn('my-2.5 border-t border-[#ececf2] dark:border-white/[0.08]', wide ? 'mx-1' : 'mx-2')} />}
             <div className="space-y-0.5">
               {NAV_SECTIONS.map((sec) => {
                 const items = navItems.filter((i) => i.group === sec.key && matches(i))

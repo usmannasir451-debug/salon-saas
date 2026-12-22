@@ -355,3 +355,27 @@
   @keyframes sf-pulse { 50% { opacity: .35 } }
 }
 .dark .border-gray-50, .dark .divide-gray-50 > * + *, .dark .divide-gray-100 > * + * { border-color: rgb(255 255 255 / 0.07) !important; }
+
+/* Marketing motion — one-off, purposeful, off for reduced motion */
+@keyframes sf-progress { from { width: 0 } to { width: 100% } }
+@keyframes sf-swap { from { opacity: 0; transform: translateY(10px) scale(.985) } to { opacity: 1; transform: none } }
+@keyframes sf-hero-in { from { opacity: 0; transform: translateY(28px) } to { opacity: 1; transform: none } }
+.sf-hero-in { animation: sf-hero-in .9s cubic-bezier(.2,.7,.2,1) both; }
+@media (prefers-reduced-motion: reduce) { .sf-hero-in { animation: none; } }
+/* Calendar demo: a booking dragged from Amira 12:00 to Sofia 1:00 (row = 46px) */
+.sf-drag { left: calc(0% + 3px); top: 141px; animation: sf-drag 7s cubic-bezier(.45,0,.2,1) infinite; }
+@keyframes sf-drag {
+  0%, 18% { left: calc(0% + 3px); top: 141px; transform: none; }
+  24% { transform: scale(1.04) rotate(-1.5deg); }
+  52% { left: calc(50% + 3px); top: 187px; transform: scale(1.04) rotate(-1.5deg); }
+  58%, 100% { left: calc(50% + 3px); top: 187px; transform: none; }
+}
+.sf-drag-cursor { animation: sf-drag-cursor 7s linear infinite; }
+@keyframes sf-drag-cursor { 0%, 12% { opacity: 0 } 16%, 58% { opacity: 1 } 64%, 100% { opacity: 0 } }
+.sf-drag-toast { opacity: 0; animation: sf-drag-toast 7s ease infinite; }
+@keyframes sf-drag-toast { 0%, 58% { opacity: 0; transform: translateY(6px) } 63%, 90% { opacity: 1; transform: none } 96%, 100% { opacity: 0 } }
+@media (prefers-reduced-motion: reduce) {
+  .sf-drag { animation: none; left: calc(50% + 3px); top: 187px; }
+  .sf-drag-cursor { display: none; }
+  .sf-drag-toast { animation: none; opacity: 1; }
+}
