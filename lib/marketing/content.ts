@@ -11,7 +11,7 @@ export type FeaturePage = {
   eyebrow: string
   title: string
   intro: string
-  preview: 'calendar' | 'pos' | 'appointments' | 'clients' | 'staff' | 'reports' | 'locations' | 'memberships' | 'payments' | 'booking'
+  preview: 'calendar' | 'pos' | 'appointments' | 'clients' | 'staff' | 'reports' | 'locations' | 'memberships' | 'payments' | 'booking' | 'queue' | 'tv' | 'inventory'
   sections: FeatureSection[]
   related: string[]
 }
@@ -62,6 +62,7 @@ export const FEATURES: FeaturePage[] = [
       { title: 'Always one tap away', body: 'A quick-access walk-in button is available from every screen, so the front desk never has to hunt for it during a rush.', points: ['Floating walk-in shortcut', 'Works on desktop, tablet and phone'] },
       { title: 'Every walk-in is a client record', body: 'Enter a phone number and the walk-in is linked to the client’s profile, earning loyalty points and counting towards their visit history.', points: ['Automatic client history', 'Loyalty earned on every visit', 'Staff member required, so commissions are right'] },
       { title: 'A daily orders log', body: 'Step back through previous days to review or reprint any sale.', points: ['Day-by-day order history', 'Receipts on demand'] },
+      { title: 'Busy evenings? Run a live queue', body: 'When walk-ins stack up, let them check in on a tablet or from a link, follow their place on their own phone, and get called by number on your TV.', points: ['Self check-in and live waiting times', 'Tracking link customers share themselves', 'Numbers called on a TV screen'] },
     ],
     related: ['pos', 'appointments', 'clients'],
   },
@@ -109,6 +110,8 @@ export const FEATURES: FeaturePage[] = [
     sections: [
       { title: 'Only real availability', body: 'Times come from your opening hours and your team’s actual calendar, so clients can never book a slot that is already taken — even if two people try at the same moment.', points: ['Opening hours per location', 'Minimum notice and how far ahead clients can book', 'Slot length you choose'] },
       { title: 'Your brand, your rules', body: 'The page shows your logo and colour. Confirm bookings automatically or approve each one, choose which services and team members appear, and add a message such as your cancellation policy.', points: ['Auto-confirm or approve', 'Choose bookable services and staff', '“Anyone available” spreads bookings fairly'] },
+      { title: 'Several services, the right people', body: 'Clients can book a colour with one stylist and a blow-dry with another in a single visit. SnipForce only offers the team members who actually do each service, and plans the times back to back.', points: ['Different team member per service', 'Only people who do the service are offered', 'Staff photos (you can switch them off)'] },
+      { title: 'Open late? Closed for a break?', body: 'Set two sessions a day or opening hours that run past midnight — 11 AM to 3 AM, for example. Late times are shown under “After midnight” and saved on the right date, so a 1 AM booking never lands on the wrong day.', points: ['Hours that cross midnight', 'Two sessions a day', 'Days you can switch off'] },
       { title: 'Nothing to re-type', body: 'Online bookings appear in Appointments and the calendar with an “Booked online” tag, new clients are added to your client list, and both you and the client get an email confirmation.', points: ['Instant notification', 'Email confirmations and reminders', 'Add-to-calendar for clients'] },
     ],
     related: ['calendar', 'appointments', 'clients'],
@@ -157,6 +160,8 @@ export const FEATURES: FeaturePage[] = [
     sections: [
       { title: 'Roles and permissions that make sense', body: 'Owner, regional manager, manager, receptionist, cashier and staff roles, with per-person permission overrides and optional restriction to a single location.', points: ['Six built-in roles', 'Custom permissions per person', 'Location-restricted access'] },
       { title: 'Pay that calculates itself', body: 'Fixed salary, commission or both. Payroll pulls each person’s revenue, applies pro-rata and attendance adjustments, and records when you paid.', points: ['Fixed, commission or both', 'Attendance-based deductions', 'Payment records per month'] },
+      { title: 'The right person for every service', body: 'Choose which services each team member does. Booking, checkout and the walk-in queue only offer people who can do the job — and each person’s photo shows wherever they appear.', points: ['Services per team member', 'Staff photos across the product', 'Night-shift working hours'] },
+      { title: 'Their queue on their phone', body: 'Stylists open My queue on their own phone: who they’re serving, who’s next, and one big button to call, start and finish. They only see their own customers and their own location.', points: ['Call, start and finish from the chair', 'Choose their chair for the day', 'Their bookings for today'] },
       { title: 'Performance you can see', body: 'Revenue, appointments and walk-ins per team member, so you can recognise your top performers and spot who needs support.', points: ['Revenue per staff member', 'Attendance summary', 'Leave allowance tracking'] },
     ],
     related: ['multi-location', 'reporting', 'calendar'],
@@ -172,10 +177,11 @@ export const FEATURES: FeaturePage[] = [
     preview: 'locations',
     sections: [
       { title: 'Central control, local focus', body: 'Owners and regional managers see every location; branch managers and front-desk staff can be restricted to their own.', points: ['Location filters across the product', 'Branch-restricted team logins', 'Regional manager role'] },
+      { title: 'Access that follows the location', body: 'Give a user one location or several. They only see those locations — in every list, report and screen — and the system refuses anything outside them, even if someone edits a request by hand.', points: ['One or many locations per user', 'Enforced on the server, not just hidden', 'Each location with its own hours, queue and TV'] },
       { title: 'Branded as your business', body: 'Upload your logo and choose your brand colour — your team sees your business, not ours.', points: ['Your logo and colour', 'Light and dark mode'] },
       { title: 'Configured for your region', body: 'Currency, time zone, tax rate and date formats are settings, not code. SnipForce works the same in Dubai, London or Lahore.', points: ['Any currency and time zone', 'Local tax label and rate'] },
     ],
-    related: ['staff', 'reporting', 'payments'],
+    related: ['staff', 'reporting', 'walk-in-queue'],
   },
   {
     slug: 'reporting',
@@ -187,11 +193,45 @@ export const FEATURES: FeaturePage[] = [
     intro: 'A dashboard that compares every number with the previous period, plus a profit & loss report that brings revenue, discounts, loyalty and expenses together.',
     preview: 'reports',
     sections: [
+      { title: 'Walk-in queue reports', body: 'See how many walk-ins you served, how long people waited, how many left or didn’t come when called, your busiest hours and who served whom. Money comes only from completed checkouts.', points: ['Average wait and service time', 'Busiest hours and days', 'Sales from walk-ins (owners only)'] },
       { title: 'A dashboard that explains itself', body: 'Revenue, appointments, walk-ins and discounts for today, this week, this month or any range — each with the change versus the previous period.', points: ['Period comparisons', 'Sales by source and payment method', 'Busy-hours heatmap'] },
       { title: 'Profit & loss, built in', body: 'Gross revenue from appointments, walk-ins and memberships, less discounts and loyalty, less expenses — by month and location, exportable to PDF.', points: ['P&L by month and location', 'Expense categories and budgets', 'PDF export'] },
-      { title: 'Stock and spend under control', body: 'Track inventory with reorder alerts and log expenses with receipt photos.', points: ['Low-stock alerts', 'Receipt uploads', 'Recurring expenses'] },
+      { title: 'Stock and spend under control', body: 'Track inventory with reorder alerts, purchase orders and deliveries, and log expenses with receipt photos.', points: ['Low-stock alerts', 'Purchase orders and deliveries', 'Receipt uploads and recurring expenses'] },
     ],
-    related: ['staff', 'payments', 'multi-location'],
+    related: ['walk-in-queue', 'inventory', 'multi-location'],
+  },
+  {
+    slug: 'walk-in-queue',
+    nav: 'Walk-in queue & check-in',
+    navBlurb: 'Self check-in, live waits, TV calling',
+    group: 'Front desk',
+    eyebrow: 'Walk-in queue & self check-in',
+    title: 'A calm waiting area, even on your busiest night',
+    intro: 'Customers check themselves in, see a live waiting time on their own phone and get called by number on your TV. Your team runs the queue from the front desk — or from their own phone at the chair.',
+    preview: 'queue',
+    sections: [
+      { title: 'Check in from a tablet or a link', body: 'Put a tablet at reception or a QR poster on the door. Customers choose their services and who they’d like — with live waiting times for each person — and join in seconds. You can also allow joining before they arrive.', points: ['Kiosk mode that resets itself', 'Printable A4, A5 and counter QR posters', 'One place per phone number'] },
+      { title: 'Their place, live, on their phone', body: 'Every customer gets a private tracking link with their number, how many are ahead, the estimated wait and who will serve them. No app, no paid messages — they share it to WhatsApp or anywhere themselves.', points: ['Updates every few seconds', '“Almost your turn” and “It’s your turn”', 'Leave the queue from the link'] },
+      { title: 'Called by number on your TV', body: 'Open a secret link on any TV: it shows who’s being called and where to go (“Chair 2 · Jordan”), who’s next and a QR code to join. First name and initial only — never phone numbers.', points: ['Chime when someone is called', 'Chairs and staff photos', 'A new link whenever you want'] },
+      { title: 'Fair, and it never double-books', body: 'Walk-ins and online bookings share the same planner, so nobody is promised the same chair time. Booked appointments keep their time, someone who misses their turn moves back a few places, and payment always happens at checkout.', points: ['Waits based on real appointments and hours', 'Missed-turn rules you set', 'Revenue only from checkout'] },
+    ],
+    related: ['walk-ins', 'online-booking', 'staff'],
+  },
+  {
+    slug: 'inventory',
+    nav: 'Inventory & purchasing',
+    navBlurb: 'Stock, purchase orders, deliveries',
+    group: 'Team & business',
+    eyebrow: 'Inventory & purchasing',
+    title: 'Know what’s on the shelf — and what’s on the way',
+    intro: 'Track retail and salon-use stock per location, reorder before you run out, and record deliveries against purchase orders so costs and quantities are always right.',
+    preview: 'inventory',
+    sections: [
+      { title: 'Stock that updates itself', body: 'Products sold at checkout and products your services use up are taken out of stock automatically, at the right location. Low-stock alerts tell you what to reorder.', points: ['Stock per location', 'Retail and salon-use products', 'Low-stock alerts'] },
+      { title: 'Purchase orders in a few clicks', body: 'Add low-stock items to a purchase order in one click, send it to your supplier by email or as a WhatsApp link, and print or share it as a clean document.', points: ['“Add low stock” to an order', 'Email and WhatsApp sharing', 'Printable documents'] },
+      { title: 'Deliveries that match the order', body: 'Record what actually arrived — the full order, part of it, or more — with today’s prices. Each delivery gets its own goods received note and updates stock and costs.', points: ['Partial and over-deliveries', 'Changed prices recorded', 'Goods received notes (GRN)'] },
+    ],
+    related: ['reporting', 'pos', 'multi-location'],
   },
 ]
 
@@ -244,5 +284,7 @@ export const FAQ: { q: string; a: string }[] = [
   { q: 'Can clients book online?', a: 'Yes. Every plan includes an online booking page with your logo and colours. Clients only see times that are genuinely free, and bookings go straight into your calendar.' },
   { q: 'Does SnipForce send appointment reminders?', a: 'Yes — automatic email reminders before each appointment, sent from your salon’s name, whenever the client’s email is known. You choose how far ahead (2 hours to 2 days). Text and WhatsApp reminders are not available yet.' },
   { q: 'Can my staff have their own logins?', a: 'Yes — as many logins as you need, at no extra cost. Create your own roles (cashier, receptionist, manager…), choose exactly which pages each role can open, and limit each login to one or more locations.' },
+  { q: 'Can walk-ins join a queue without an app?', a: 'Yes. Customers check in on a tablet at your salon or from a link or QR code, and get a private tracking link that updates live. There’s no app to install and no paid messaging — they can share the link to WhatsApp themselves.' },
+  { q: 'We open late and close after midnight. Does that work?', a: 'Yes. Opening hours can run past midnight (for example 11 AM to 3 AM) and you can have two sessions a day. After-midnight time counts as part of the day you opened, so bookings, the queue and waiting times all stay on the right day.' },
   { q: 'Is there a contract?', a: 'No. Pay monthly, every six months or annually. Longer terms are discounted, and you can cancel any time from your billing page.' },
 ]

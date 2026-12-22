@@ -42,7 +42,8 @@ export default function Topbar({ navItems, ownerId, role, isDark, onToggleDark }
   const extra = Object.entries(EXTRA_TITLES).find(([p]) => pathname.startsWith(p))
   const crumbGroupRaw = current?.group ?? (extra ? 'Account' : '')
   const crumbTitle = current?.label ?? extra?.[1] ?? ''
-  const crumbGroup = crumbGroupRaw === crumbTitle ? '' : crumbGroupRaw
+  // the four everyday pages sit at the top of the menu, outside any section: no section crumb
+  const crumbGroup = crumbGroupRaw === crumbTitle || crumbGroupRaw === 'Main' ? '' : crumbGroupRaw
 
   const mayCreate = canCreate(role)
   const canCheckout = navItems.some((i) => i.href === '/walkin')
@@ -169,7 +170,7 @@ function CommandPalette({ onClose, navItems, actions, ownerId, canSeeClients, go
 
   const items: Cmd[] = useMemo(() => {
     const term = q.trim().toLowerCase()
-    const pages: Cmd[] = navItems.map((n) => ({ id: n.href, label: n.label, hint: n.group, icon: n.icon, href: n.href, group: 'Go to' }))
+    const pages: Cmd[] = navItems.map((n) => ({ id: n.href, label: n.label, hint: n.group === 'Main' ? undefined : n.group, icon: n.icon, href: n.href, group: 'Go to' }))
     const match = (c: Cmd) => !term || c.label.toLowerCase().includes(term) || (c.hint ?? '').toLowerCase().includes(term)
     return [...actions.filter(match), ...clients, ...pages.filter(match)]
   }, [q, navItems, actions, clients])
