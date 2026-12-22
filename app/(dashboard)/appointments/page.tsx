@@ -58,6 +58,7 @@ import {
   Zap,
 } from 'lucide-react'
 import { BrandLoader } from '@/components/brand/BrandLoader'
+import { StaffAvatar } from '@/components/StaffAvatar'
 
 type ServiceRef = { id: string; name: string; price: number; duration: number }
 
@@ -202,7 +203,7 @@ export default function AppointmentsPage() {
 
     let apptQuery = supabase
       .from('appointments')
-      .select('*, services(id, name, price, duration), staff(id, name), appointment_services(services(id, name, price, duration))')
+      .select('*, services(id, name, price, duration), staff(id, name, photo_url), appointment_services(services(id, name, price, duration))')
       .eq('user_id', ownerId)
       .order('appointment_date', { ascending: false })
       .order('appointment_time', { ascending: true })
@@ -776,7 +777,7 @@ export default function AppointmentsPage() {
                           )}
                           {appt.staff && (
                             <div className="flex items-center gap-1 text-xs text-gray-500">
-                              <Users className="w-3 h-3 text-gray-400" />
+                              <StaffAvatar name={appt.staff.name} photo={(appt.staff as { photo_url?: string | null }).photo_url} size={18} />
                               <span>{appt.staff.name}</span>
                             </div>
                           )}

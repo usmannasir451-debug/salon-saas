@@ -10,14 +10,14 @@ import { useUserContext } from '@/components/RoleContext'
 import { isValidSlug, slugify, RESERVED_SLUGS } from '@/lib/booking'
 import { cn } from '@/lib/utils'
 import { Switch } from '@/components/ui/switch'
+import { OperatingHoursEditor } from '@/components/settings/OperatingHoursEditor'
+import { dayProblem, fromRow, toRow, type DayHours } from '@/lib/hours'
 
-type Hour = { weekday: number; open: boolean; opens: string; closes: string }
 type Row = { id: string; name: string; online_bookable: boolean; category_id?: string | null }
 type PageOpts = { booking_show_prices: boolean; booking_show_durations: boolean; booking_staff_choice: 'optional' | 'required' | 'hidden'; booking_policy: string; booking_notes_enabled: boolean }
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
-const ORDER = [1, 2, 3, 4, 5, 6, 0]
-const emptyWeek = (): Hour[] => DAYS.map((_, i) => ({ weekday: i, open: i >= 1 && i <= 6, opens: '10:00', closes: '19:00' }))
+const emptyWeek = (): DayHours[] => DAYS.map((_, i) => ({ weekday: i, open: i >= 1 && i <= 6, opens: '10:00', closes: '19:00', split: false, opens2: '15:00', closes2: '19:00' }))
 
 const inp = 'h-10 rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none focus:border-primary focus:ring-3 focus:ring-primary/15'
 
@@ -39,7 +39,10 @@ export default function BookingSettingsPage() {
   const [extra, setExtra] = useState<{ booking_change_hours: number | null; booking_waitlist_enabled: boolean } | null>(null)
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([])
   const [scope, setScope] = useState<string>('default') // 'default' or branch id
-  const [weeks, setWeeks] = useState<Record<string, Hour[]>>({ default: emptyWeek() })
+  const [weeks, setWeeks] = useState<Record<string, DayHours[]>>({ default: emptyWeek() })
+  // 27 Dec update: second session, overnight, closed days kept (false = older database)
+  const [hoursV2, setHoursV2] = useState(true)
+  const [showPhotos, setShowPhotos] = useState<boolean | null>(null)
   const [ownHours, setOwnHours] = useState<Record<string, boolean>>({})
   const [services, setServices] = useState<Row[]>([])
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([])
@@ -54,7 +57,7 @@ export default function BookingSettingsPage() {
       const [p, b, h, sv, st] = await Promise.all([
         supabase.from('profiles').select('salon_name, booking_enabled, booking_slug, booking_auto_confirm, booking_lead_minutes, booking_max_days, booking_slot_minutes, booking_require_email, booking_note, reminders_enabled, reminder_hours_before').eq('id', ownerId).single(),
         supabase.from('branches').select('id, name').eq('user_id', ownerId).order('created_at'),
-        supabase.from('business_hours').select('branch_id, weekday, opens, closes').eq('owner_id', ownerId),
+        supabase.from('business_hours').select('branch_id, weekday, opens, closes, opens2, closes2, is_open').eq('owner_id', ownerId),
         supabase.from('services').select('*').eq('user_id', ownerId).order('name'),
         supabase.from('staff').select('*').eq('user_id', ownerId).eq('is_active', true).order('name'),
       ])
@@ -84,15 +87,24 @@ export default function BookingSettingsPage() {
       const cats = await supabase.from('service_categories').select('id, name').eq('owner_id', ownerId).order('sort').order('name')
       setCategories(cats.error ? [] : (cats.data ?? []) as { id: string; name: string }[])
       setBranches(b.data ?? [])
-      const w: Record<string, Hour[]> = { default: emptyWeek().map((d) => ({ ...d, open: false })) }
+      // older database (no second session yet): read the basic columns
+      let hours = (h.data ?? []) as { branch_id: string | null; weekday: number; opens: string; closes: string; opens2?: string | null; closes2?: string | null; is_open?: boolean | null }[]
+      if (h.error) {
+        setHoursV2(false)
+        const old = await supabase.from('business_hours').select('branch_id, weekday, opens, closes').eq('owner_id', ownerId)
+        hours = (old.data ?? []) as typeof hours
+      }
+      const w: Record<string, DayHours[]> = { default: emptyWeek().map((d) => ({ ...d, open: false })) }
       const own: Record<string, boolean> = {}
-      for (const row of h.data ?? []) {
+      for (const row of hours) {
         const key = row.branch_id ?? 'default'
         if (!w[key]) w[key] = emptyWeek().map((d) => ({ ...d, open: false }))
         if (row.branch_id) own[row.branch_id] = true
-        w[key][row.weekday] = { weekday: row.weekday, open: true, opens: String(row.opens).slice(0, 5), closes: String(row.closes).slice(0, 5) }
+        w[key][row.weekday] = fromRow(row.weekday, row)
       }
-      if (!(h.data ?? []).some((r) => r.branch_id === null)) w.default = emptyWeek()
+      if (!hours.some((r) => r.branch_id === null)) w.default = emptyWeek()
+      const ph = await supabase.from('profiles').select('show_staff_photos').eq('id', ownerId).single()
+      setShowPhotos(ph.error ? null : ph.data?.show_staff_photos !== false)
       setWeeks(w); setOwnHours(own)
       setServices(((sv.data ?? []) as Row[]).map((x) => ({ id: x.id, name: x.name, online_bookable: !!x.online_bookable, category_id: x.category_id ?? null }))); setStaff(((st.data ?? []).filter((x: { provides_services?: boolean | null }) => x.provides_services !== false)) as Row[])
       setLoading(false)
@@ -104,16 +116,16 @@ export default function BookingSettingsPage() {
   const week = weeks[scope] ?? weeks.default
   const usingDefault = scope !== 'default' && !ownHours[scope]
 
-  function setDay(i: number, patch: Partial<Hour>) {
-    setWeeks((w) => ({ ...w, [scope]: (w[scope] ?? w.default).map((d) => (d.weekday === i ? { ...d, ...patch } : d)) }))
-  }
 
   async function save() {
     if (!slugOk) { toast.error(RESERVED_SLUGS.has(s.booking_slug) ? 'That link name is reserved — please choose another.' : 'Link must be 3–40 lowercase letters, numbers or dashes.'); return }
     for (const [key, days] of Object.entries(weeks)) {
       if (key !== 'default' && !ownHours[key]) continue
-      const bad = days.find((d) => d.open && d.closes <= d.opens)
-      if (bad) { toast.error(`${DAYS[bad.weekday]}: closing time must be after opening time`); return }
+      const bad = days.find((d) => dayProblem(d))
+      if (bad) { toast.error(`${DAYS[bad.weekday]}: ${dayProblem(bad)}`); return }
+      if (!hoursV2 && days.some((d) => d.open && (d.split || d.closes <= d.opens))) {
+        toast.error('Breaks and closing after midnight need the 27 Dec database update (20261227_access_photos_hours.sql).'); return
+      }
     }
     if (s.booking_enabled && !services.some((x) => x.online_bookable)) { toast.error('Turn on at least one service for online booking'); return }
     if (s.booking_enabled && !staff.some((x) => x.online_bookable)) { toast.error('Turn on at least one team member for online booking'); return }
@@ -122,6 +134,7 @@ export default function BookingSettingsPage() {
     const { error } = await supabase.from('profiles').update({
       ...s, ...(extra ?? {}), booking_note: s.booking_note.trim() || null,
       ...(page ? { ...page, booking_policy: page.booking_policy.trim() || null } : {}),
+      ...(showPhotos !== null ? { show_staff_photos: showPhotos } : {}),
     }).eq('id', ownerId)
     if (error) {
       setSaving(false)
@@ -130,10 +143,15 @@ export default function BookingSettingsPage() {
     }
 
     // Replace hours: default + any location that has its own hours
-    const rows: { owner_id: string; branch_id: string | null; weekday: number; opens: string; closes: string }[] = []
+    const rows: Record<string, unknown>[] = []
     for (const [key, days] of Object.entries(weeks)) {
       if (key !== 'default' && !ownHours[key]) continue
-      for (const d of days) if (d.open) rows.push({ owner_id: ownerId, branch_id: key === 'default' ? null : key, weekday: d.weekday, opens: d.opens, closes: d.closes })
+      for (const d of days) {
+        const branch_id = key === 'default' ? null : key
+        // closed days are kept switched off (their times are remembered); older databases only store open days
+        if (hoursV2) rows.push({ owner_id: ownerId, branch_id, ...toRow(d) })
+        else if (d.open) rows.push({ owner_id: ownerId, branch_id, weekday: d.weekday, opens: d.opens, closes: d.closes })
+      }
     }
     const del = await supabase.from('business_hours').delete().eq('owner_id', ownerId)
     const ins = rows.length ? await supabase.from('business_hours').insert(rows) : { error: null }
@@ -242,6 +260,10 @@ export default function BookingSettingsPage() {
               <span><span className="font-medium text-gray-800">Show how long services take</span><span className="block text-gray-500">Times offered always allow for the full length, whether it’s shown or not.</span></span></label>
             <label className="flex items-start gap-2.5"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--primary)]" checked={page.booking_notes_enabled} onChange={(e) => setPage({ ...page, booking_notes_enabled: e.target.checked })} />
               <span><span className="font-medium text-gray-800">Let clients add a note</span><span className="block text-gray-500">e.g. allergies, references or parking questions.</span></span></label>
+            {showPhotos !== null && (
+              <label className="flex items-start gap-2.5"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[var(--primary)]" checked={showPhotos} onChange={(e) => setShowPhotos(e.target.checked)} />
+                <span><span className="font-medium text-gray-800">Show staff photos to customers</span><span className="block text-gray-500">On the booking and check-in pages, the customer’s tracking page and the TV screen. Your team always sees them.</span></span></label>
+            )}
           </div>
           <label className="mt-4 block text-sm"><span className="mb-1.5 block font-medium text-gray-700">Choosing a team member</span>
             <select className={cn(inp, 'w-full sm:w-auto')} value={page.booking_staff_choice} onChange={(e) => setPage({ ...page, booking_staff_choice: e.target.value as PageOpts['booking_staff_choice'] })}>
@@ -300,24 +322,9 @@ export default function BookingSettingsPage() {
             This location has its own hours
           </label>
         )}
-        <div className={cn('mt-4 divide-y divide-gray-100', usingDefault && 'pointer-events-none opacity-40')}>
-          {ORDER.map((i) => {
-            const d = week[i]
-            return (
-              <div key={i} className="flex flex-wrap items-center gap-3 py-2.5">
-                <label className="flex w-36 items-center gap-2 text-sm font-medium text-gray-800">
-                  <input type="checkbox" className="h-4 w-4 accent-[var(--primary)]" checked={d.open} onChange={(e) => setDay(i, { open: e.target.checked })} /> {DAYS[i]}
-                </label>
-                {d.open ? (
-                  <div className="flex items-center gap-2 text-sm">
-                    <input type="time" aria-label={`${DAYS[i]} opens`} className={inp} value={d.opens} onChange={(e) => setDay(i, { opens: e.target.value })} />
-                    <span className="text-gray-400">to</span>
-                    <input type="time" aria-label={`${DAYS[i]} closes`} className={inp} value={d.closes} onChange={(e) => setDay(i, { closes: e.target.value })} />
-                  </div>
-                ) : <span className="text-sm text-gray-400">Closed</span>}
-              </div>
-            )
-          })}
+        <div className="mt-4">
+          <OperatingHoursEditor key={scope} week={week} disabled={usingDefault}
+            onChange={(w) => setWeeks((all) => ({ ...all, [scope]: w }))} />
         </div>
         {usingDefault && <p className="mt-2 text-xs text-gray-500">Using the default hours for all locations.</p>}
       </section>

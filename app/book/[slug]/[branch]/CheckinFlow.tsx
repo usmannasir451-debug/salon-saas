@@ -11,6 +11,7 @@ import {
 } from '@/lib/queue'
 import { TicketShare } from '@/components/queue/TicketShare'
 import BookingFlow from '../BookingFlow'
+import { StaffAvatar } from '@/components/StaffAvatar'
 
 const BRAND = '#3c3591'
 const sb = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
@@ -257,9 +258,7 @@ export default function CheckinFlow({ slug, branchSlug, data, kiosk }: { slug: s
                 {avail.staff.map((p) => (
                   <button key={p.staff_id} onClick={() => { setStaffId(p.staff_id); setStep('details') }} disabled={p.status === 'off'}
                     className={`flex items-center gap-3 rounded-xl border border-[#e6e5ef] bg-white text-left disabled:cursor-not-allowed disabled:opacity-50 ${k ? 'p-5' : 'p-4'}`}>
-                    {photoOf(p.staff_id)
-                      ? <img src={photoOf(p.staff_id)!} alt="" className={`${k ? 'h-14 w-14' : 'h-10 w-10'} rounded-full object-cover`} />
-                      : <span className={`flex ${k ? 'h-14 w-14' : 'h-10 w-10'} items-center justify-center rounded-full text-sm font-semibold text-white`} style={{ background: brand }}>{p.name.slice(0, 1).toUpperCase()}</span>}
+                    <StaffAvatar name={p.name} photo={photoOf(p.staff_id)} size={k ? 56 : 40} />
                     <span className="min-w-0 flex-1">
                       <span className={`block font-semibold text-gray-900 ${k ? 'text-xl' : ''}`}>{p.name}</span>
                       <span className={`inline-flex items-center gap-1.5 text-gray-500 ${k ? 'text-base' : 'text-sm'}`}>

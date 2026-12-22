@@ -15,6 +15,7 @@ import {
   type Board, type BoardStaff, type BoardTicket,
 } from '@/lib/queue'
 import { AddWalkinDialog, QueueSettingsDialog, TicketDialog, type QService, type QStaff } from '@/components/queue/QueueDialogs'
+import { StaffAvatar } from '@/components/StaffAvatar'
 
 type Branch = { id: string; name: string }
 const sb = createClient()
@@ -32,9 +33,7 @@ function StaffCard({ p, station, serving, called, waitingFor, now, timeFormat, s
   return (
     <div className="flex flex-col rounded-lg border border-gray-200 bg-white p-3.5">
       <div className="flex items-center gap-2">
-        {p.photo
-          ? <img src={p.photo} alt="" className="h-8 w-8 rounded-full object-cover" />
-          : <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#3c3591] text-xs font-semibold text-white">{p.name.slice(0, 1).toUpperCase()}</span>}
+        <StaffAvatar name={p.name} photo={p.photo} size={32} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-gray-900">{p.name}{station && <span className="ml-1.5 font-normal text-gray-500">· {station}</span>}</p>
           <p className="flex items-center gap-1.5 text-xs text-gray-500"><span className={`h-2 w-2 rounded-full ${dot}`} />{label}

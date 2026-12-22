@@ -191,7 +191,7 @@ export type DisplayData = {
   branch: string | null
   join: { slug: string; branch: string } | null
   now: number
-  serving: { number: number; name: string; status: 'called' | 'in_service'; staff: string | null; station: string | null; since: string | null }[]
+  serving: { number: number; name: string; status: 'called' | 'in_service'; staff: string | null; photo?: string | null; station: string | null; since: string | null }[]
   next: { number: number; name: string; wait: number | null }[]
   waiting: number
 }

@@ -7,17 +7,12 @@ import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { PageLoader } from '@/components/brand/BrandLoader'
 import { formatWait, minutesSince, minutesToTime, queueErrorMessage, type MyQueue } from '@/lib/queue'
+import { StaffAvatar } from '@/components/StaffAvatar'
 
 const sb = createClient()
 type Linked = Extract<MyQueue, { linked: true }>
 const PICK_KEY = 'sf.myqueue.staff'
 const BRANCH_KEY = 'sf.myqueue.branch'
-
-function Avatar({ name, photo, size = 44 }: { name: string; photo: string | null | undefined; size?: number }) {
-  return photo
-    ? <img src={photo} alt="" width={size} height={size} className="shrink-0 rounded-full object-cover" style={{ width: size, height: size }} />
-    : <span className="flex shrink-0 items-center justify-center rounded-full bg-[#3c3591] font-semibold text-white" style={{ width: size, height: size, fontSize: size / 2.6 }}>{name.slice(0, 1).toUpperCase()}</span>
-}
 
 export default function MyQueuePage() {
   const [data, setData] = useState<MyQueue | null>(null)
@@ -46,7 +41,14 @@ export default function MyQueuePage() {
         try { localStorage.removeItem(PICK_KEY) } catch { /* storage off */ }
         setPicked(null); return
       }
-      setError(e.message.includes('my_queue') && e.message.includes('does not exist') ? 'This needs the 25 Dec database update (20261225_queue_c.sql).' : queueErrorMessage(e.message))
+      // a location remembered on this phone that isn't theirs (any more): go back to their own
+      if (branch && e.message.includes('BRANCH_NOT_ALLOWED')) {
+        try { localStorage.removeItem(BRANCH_KEY) } catch { /* storage off */ }
+        setBranch(null); return
+      }
+      setError(e.message.includes('my_queue') && e.message.includes('does not exist') ? 'This needs the 25 Dec database update (20261225_queue_c.sql).'
+        : e.message.includes('NO_LOCATION') ? 'You aren’t set up for any location where this team member works. Ask the owner to check your locations in Team → Users & roles.'
+        : queueErrorMessage(e.message))
       return
     }
     setError(null); setData(d as MyQueue)
@@ -79,7 +81,15 @@ export default function MyQueuePage() {
   const callNext = () => run(() => sb.rpc('queue_call_next', { p_branch: linked?.branch_id ?? null, p_staff: staffArg }))
   const setStation = (id: string) => run(() => sb.rpc('my_set_station', { p_station: id || null, p_staff: picked }), id ? 'Chair saved for today' : undefined)
 
-  if (error) return <div className="mx-auto max-w-md p-6"><p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{error}</p></div>
+  // nothing to show yet: the message with a way to try again (it never sticks — the next good load clears it)
+  if (!data && error) {
+    return (
+      <div className="mx-auto max-w-md space-y-3 p-6">
+        <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">{error}</p>
+        <Button variant="outline" className="w-full" onClick={() => { setError(null); void load() }}>Try again</Button>
+      </div>
+    )
+  }
   if (!data) return <PageLoader className="min-h-[50vh]" />
 
   if (!data.linked) {
@@ -111,7 +121,7 @@ export default function MyQueuePage() {
   return (
     <div className="mx-auto max-w-md space-y-4 p-4 pb-16">
       <div className="flex items-center gap-3">
-        <Avatar name={d.me.name} photo={d.me.photo} />
+        <StaffAvatar name={d.me.name} photo={d.me.photo} size={44} />
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-lg font-semibold text-gray-900">{d.me.name}</h1>
           <p className="text-xs text-gray-500">{d.done_today} finished today · {d.waiting_total} waiting here</p>
@@ -122,7 +132,7 @@ export default function MyQueuePage() {
       {(d.branches.length > 1 || d.stations.length > 0) && (
         <div className="grid grid-cols-2 gap-2">
           {d.branches.length > 1 && (
-            <select aria-label="Location" value={d.branch_id ?? ''} onChange={(e) => { setBranch(e.target.value); try { localStorage.setItem(BRANCH_KEY, e.target.value) } catch { /* storage off */ } }}
+            <select aria-label="Location" value={d.branch_id ?? ''} onChange={(e) => { setError(null); setBranch(e.target.value); try { localStorage.setItem(BRANCH_KEY, e.target.value) } catch { /* storage off */ } }}
               className="h-10 rounded-lg border border-input bg-white px-2 text-sm">
               {d.branches.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
             </select>
@@ -134,6 +144,13 @@ export default function MyQueuePage() {
               {d.stations.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           )}
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <span className="flex-1">{error} Showing the last update.</span>
+          <button className="font-medium underline" onClick={() => setError(null)}>Dismiss</button>
         </div>
       )}
 

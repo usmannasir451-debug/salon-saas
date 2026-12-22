@@ -104,6 +104,7 @@ export default function DisplayView({ token, initial }: { token: string; initial
             {called.map((s) => (
               <div key={s.number} className={`flex items-center gap-[2vw] rounded-2xl px-[2vw] py-[2.2vh] ${fresh.has(s.number) ? 'animate-pulse' : ''}`} style={{ background: brand }}>
                 <span className="min-w-[4ch] text-[4.2em] font-bold leading-none tabular-nums">{s.number}</span>
+                {s.photo && <img src={s.photo} alt="" className="h-[9vh] w-[9vh] shrink-0 rounded-full object-cover ring-4 ring-white/30" />}
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[2em] font-semibold leading-tight">{s.name}</span>
                   <span className="block truncate text-[1.4em] text-white/90">Please go to {whereLabel(s.station, s.staff) || 'reception'}</span>

@@ -30,9 +30,9 @@ export type CalAppt = {
   group_id?: string | null
 }
 
-export type CalStaff = { id: string; name: string; is_active: boolean | null }
+export type CalStaff = { id: string; name: string; is_active: boolean | null; photo_url?: string | null }
 export type CalBranch = { id: string; name: string }
-export type BizHours = { weekday: number; opens: string; closes: string; branch_id: string | null }
+export type BizHours = { weekday: number; opens: string; closes: string; branch_id: string | null; opens2?: string | null; closes2?: string | null; is_open?: boolean | null }
 export type StaffHours = { staff_id: string; weekday: number; starts: string; ends: string }
 export type BlockedTime = {
   id: string

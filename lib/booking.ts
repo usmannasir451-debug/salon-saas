@@ -37,6 +37,8 @@ export type BookingBusiness = {
 export type BookingService = { id: string; name: string; duration: number; price: number; description?: string | null; category_id?: string | null }
 export type BookingStaff = {
   id: string; name: string; title: string | null; level_id?: string | null; level?: string | null
+  /** photo when the owner shows staff photos to customers */
+  photo?: string | null
   /** services they do; null/missing = every service */
   services?: string[] | null
   /** locations they work at; null/missing = every location */

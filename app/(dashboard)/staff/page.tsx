@@ -19,7 +19,8 @@ import { Pagination, usePaged } from '@/components/ui/pagination'
 import { ServicePicker, type PickCategory, type PickService } from '@/components/services/ServicePicker'
 import { BrandLoader } from '@/components/brand/BrandLoader'
 import { BulkImportDialog } from '@/components/import/BulkImportDialog'
-import { StaffPhoto } from '@/components/staff/StaffPhoto'
+import { StaffPhoto, uploadStaffPhoto } from '@/components/staff/StaffPhoto'
+import { StaffAvatar } from '@/components/StaffAvatar'
 
 const SALARY_TYPES: { value: SalaryType; label: string; color: string }[] = [
   { value: 'fixed',      label: 'Fixed',      color: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -47,7 +48,7 @@ const emptyForm = {
 }
 
 export default function StaffPage() {
-  const { role, ownerId, isOwner, permissions } = useUserContext()
+  const { role, ownerId, isOwner, permissions, branchIds } = useUserContext()
   const canManageStaff = can({ isOwner, role, permissions }, 'staff_manage')
   const [importOpen, setImportOpen] = useState(false)
   const { currency, formatAmount } = useCurrency()
@@ -57,6 +58,7 @@ export default function StaffPage() {
   const [staffLimit, setStaffLimit] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  const [pendingPhoto, setPendingPhoto] = useState<File | null>(null) // chosen before a new person is saved
   const [deleting, setDeleting] = useState<string | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
@@ -114,6 +116,7 @@ export default function StaffPage() {
     setEditingId(null)
     setForm(emptyForm)
     setOrigBranchIds([])
+    setPendingPhoto(null)
     setDialogOpen(true)
   }
 
@@ -138,6 +141,7 @@ export default function StaffPage() {
       service_ids:             assigned[member.id] ?? [],
     })
     setOrigBranchIds((member as StaffMember & { branch_ids?: string[] | null }).branch_ids ?? [])
+    setPendingPhoto(null)
     setDialogOpen(true)
   }
 
@@ -173,9 +177,11 @@ export default function StaffPage() {
       ...(levels.length ? { level_id: form.provides_services && form.level_id ? form.level_id : null } : {}),
       ...(hasSvcAssign ? { all_services: form.all_services } : {}),
       // locations: keep any this person can't see (they can't change those), empty = every location
-      ...(branches.length > 1 || origBranchIds.length ? (() => {
+      ...(branches.length > 1 || origBranchIds.length || (branchIds && branchIds.length) ? (() => {
         const hidden = origBranchIds.filter((id) => !branches.some((b) => b.id === id))
         const ids = [...new Set([...form.branch_ids.filter((id) => branches.some((b) => b.id === id)), ...hidden])]
+        // someone limited to some locations can't make a person work "everywhere": default to their own
+        if (!ids.length && branchIds && branchIds.length) return { branch_ids: branches.map((b) => b.id) }
         return { branch_ids: ids.length ? ids : null }
       })() : {}),
     }
@@ -221,6 +227,10 @@ export default function StaffPage() {
       if (error && legacy(error.message)) ({ data: created, error } = await supabase.from('staff').insert(legacyPayload).select('id').single())
       if (error || !created) { toast.error(error?.message ?? 'Could not add the staff member'); setSaving(false); return }
       if (!(await syncServices(created.id))) { setSaving(false); await loadStaff(); setDialogOpen(false); return }
+      if (pendingPhoto && ownerId) {
+        try { await uploadStaffPhoto(ownerId, created.id, pendingPhoto, null) } catch (e) { toast.error(`Added, but the photo didn’t save: ${(e as Error).message}`) }
+        setPendingPhoto(null)
+      }
       toast.success('Staff member added')
     }
 
@@ -394,7 +404,7 @@ export default function StaffPage() {
                   <tr key={member.id} className={`border-b border-[#efeef5] last:border-0 hover:bg-[#f8f7fc] dark:border-white/6 dark:hover:bg-white/3 ${!member.is_active ? 'opacity-60' : ''}`}>
                     <td className="px-4 py-2.5">
                       <div className="flex items-center gap-3">
-                        <span className={`flex size-9 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${avatarColors[idx % avatarColors.length]}`}>{getInitials(member.name)}</span>
+                        <StaffAvatar name={member.name} photo={member.photo_url} size={36} />
                         <div className="min-w-0">
                           <p className="truncate font-semibold text-gray-900">{member.name}</p>
                           <p className="truncate text-xs text-gray-500">
@@ -459,9 +469,10 @@ export default function StaffPage() {
             <DialogTitle>{editingId ? 'Edit Staff Member' : 'Add Staff Member'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSave} className="space-y-4">
-            {editingId && ownerId && canManageStaff && (
-              <StaffPhoto ownerId={ownerId} staffId={editingId} name={form.name}
-                url={staff.find((x) => x.id === editingId)?.photo_url ?? null}
+            {ownerId && canManageStaff && (
+              <StaffPhoto key={editingId ?? 'new'} ownerId={ownerId} staffId={editingId} name={form.name}
+                url={editingId ? staff.find((x) => x.id === editingId)?.photo_url ?? null : null}
+                onPending={setPendingPhoto}
                 onChange={(u) => setStaff((list) => list.map((x) => (x.id === editingId ? { ...x, photo_url: u } : x)))} />
             )}
             {/* Basic info */}

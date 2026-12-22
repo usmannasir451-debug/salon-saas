@@ -18,6 +18,7 @@ import { slugify, isValidSlug, addDays, weekdayOf, hoursFor, formatTime, buildIc
 import { receiveProgress, remaining, validateReceipt, validatePOLines, poError, docText, poNumber, grnNumber, type PODoc, type GRNDoc } from '../lib/purchase-orders'
 import { clampPage, pageSlice, rangeLabel, pageNumbers } from '../lib/pagination'
 import { staffDoes, staffDoesAll, firstMissing, planBlocks, addMinutes, eligibilityError } from '../lib/staff-services'
+import { sessionsOf, dayProblem, sessionsLabel, calendarWindows, sameEveryDay, openLength, type DayHours } from '../lib/hours'
 import { formatWait, minutesToTime, shortName, maskPhone, queueErrorMessage, doesAll, trackUrl, checkinUrl, groupTickets, whereLabel, displayUrl, pct, formatMinutes, type BoardTicket } from '../lib/queue'
 
 let passed = 0
@@ -751,6 +752,23 @@ async function main() {
       assert.equal(addMinutes('23:30', 90), '23:59')
       assert.match(eligibilityError('STAFF_NOT_ELIGIBLE', 'Maya doesn’t do Facial') ?? '', /^Maya doesn’t do Facial\. Choose someone/)
       assert.equal(eligibilityError('other'), null)
+    })
+    await t('operating hours: overnight, two sessions, closed days', () => {
+      const day = (p: Partial<DayHours>): DayHours => ({ weekday: 1, open: true, opens: '11:00', closes: '03:00', split: false, opens2: '17:00', closes2: '23:00', ...p })
+      assert.deepEqual(sessionsOf(day({})), [{ s: 660, e: 1620 }])                                  // 11 am → 3 am next day
+      assert.deepEqual(sessionsOf(day({ closes: '23:00' })), [{ s: 660, e: 1380 }])
+      assert.deepEqual(sessionsOf(day({ closes: '15:00', split: true, opens2: '17:00', closes2: '02:00' })), [{ s: 660, e: 900 }, { s: 1020, e: 1560 }])
+      assert.deepEqual(sessionsOf(day({ closes: '23:00', split: true, opens2: '00:30', closes2: '03:00' })), [{ s: 660, e: 1380 }, { s: 1470, e: 1620 }])
+      assert.deepEqual(sessionsOf(day({ open: false })), [])
+      assert.equal(dayProblem(day({ closes: '11:00' })), 'Opening and closing times can’t be the same')
+      assert.match(dayProblem(day({ closes: '15:00', split: true, opens2: '14:00', closes2: '20:00' })) ?? '', /longer than 24 hours|after the first half/)
+      assert.equal(dayProblem(day({ closes: '15:00', split: true, opens2: '17:00', closes2: '02:00' })), null)
+      assert.equal(sessionsLabel(sessionsOf(day({}))), '11:00 AM – 3:00 AM (next day)')
+      assert.equal(openLength(sessionsOf(day({}))), '16 h')
+      // Tuesday on the calendar: Monday's after-midnight part, then Tuesday's own hours
+      assert.deepEqual(calendarWindows(sessionsOf(day({ closes: '23:00' })), sessionsOf(day({}))), [{ start: 0, end: 180 }, { start: 660, end: 1380 }])
+      assert.equal(sameEveryDay([day({}), day({ weekday: 2 }), day({ weekday: 3, open: false, closes: '20:00' })]), true)
+      assert.equal(sameEveryDay([day({}), day({ weekday: 2, closes: '01:00' })]), false)
     })
     await t('walk-in queue: waits, names on show, links and board groups', () => {
       assert.equal(formatWait(0), 'Now')

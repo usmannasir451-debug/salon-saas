@@ -359,3 +359,10 @@ select cron.schedule(
 1. **Database:** open `supabase/migrations/20261226_queue_d.sql`, copy everything, paste into the SQL Editor and Run (after the 20261225 file). Tickets left waiting from earlier days are closed as "Day ended".
 2. **Posters:** Queue → **QR poster** → choose A4, A5 or counter card → Print (or save as PDF).
 3. **Reports:** Queue → **Reports**. Owners and anyone allowed to see sales reports see the money too; supervisors (Reorder the queue) see everything except money.
+
+## 33. Branch access fixes, staff photos, late-night opening hours (27 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261227_access_photos_hours.sql`, copy everything, paste into the SQL Editor and Run (after the 20261226 file). Existing hours, bookings and users are kept.
+2. **Opening hours:** Settings → Online booking → Opening hours. Closing earlier than opening (e.g. 11:00 AM → 3:00 AM) means you close after midnight. "Close for a break" gives two sessions a day.
+3. **Photos:** Staff → Add Staff or edit → Add photo. To hide them from customers: Settings → Online booking → Booking page → untick "Show staff photos to customers".
+4. **Locations:** Team → Users & roles → each user's locations decide what they can see and do everywhere.

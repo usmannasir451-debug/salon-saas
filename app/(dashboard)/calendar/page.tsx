@@ -24,6 +24,8 @@ import {
   type BizHours, type BlockedTime, type CalAppt, type CalBranch, type CalStaff, type StaffHours,
 } from '@/components/calendar/types'
 import { Ban, Check, ChevronLeft, ChevronRight, Clock3, Globe, ListOrdered, Loader2, Plus, RefreshCw } from 'lucide-react'
+import { StaffAvatar } from '@/components/StaffAvatar'
+import { calendarWindows, fromRow, sessionsOf } from '@/lib/hours'
 
 // ─── Layout constants ────────────────────────────────────────────────────────
 const PX_PER_MIN = 1.6        // 96px per hour, 24px per 15 min
@@ -160,7 +162,7 @@ export default function CalendarPage() {
       apptQ,
       supabase.from('staff').select('*').eq('user_id', ownerId).order('name'),
       supabase.from('branches').select('id, name').eq('user_id', ownerId).order('name'),
-      supabase.from('business_hours').select('weekday, opens, closes, branch_id').eq('owner_id', ownerId),
+      supabase.from('business_hours').select('*').eq('owner_id', ownerId),
       supabase.from('staff_hours').select('staff_id, weekday, starts, ends').eq('owner_id', ownerId),
       supabase.from('blocked_times').select('id, staff_id, branch_id, block_date, starts, ends, reason')
         .eq('owner_id', ownerId).gte('block_date', range.from).lte('block_date', range.to),
@@ -204,19 +206,26 @@ export default function CalendarPage() {
 
   const visibleBlocks = useMemo(() => blocks.filter((b) => !branchFilter || !b.branch_id || b.branch_id === branchFilter), [blocks, branchFilter])
 
+  // open hours shown on a calendar day: that day's sessions, plus the night before's after-midnight part (27 Dec)
   const businessWindows = useCallback((iso: string) => {
-    const wd = isoWeekday(iso)
     const useBranch = !!branchFilter && bizHours.some((h) => h.branch_id === branchFilter)
-    return bizHours
-      .filter((h) => h.weekday === wd && (useBranch ? h.branch_id === branchFilter : h.branch_id === null))
-      .map((h) => ({ start: toMin(h.opens), end: toMin(h.closes) }))
+    const day = (wd: number) => {
+      const h = bizHours.find((x) => x.weekday === wd && (useBranch ? x.branch_id === branchFilter : x.branch_id === null))
+      return h ? sessionsOf(fromRow(wd, h)) : []
+    }
+    const wd = isoWeekday(iso)
+    return calendarWindows(day(wd), day((wd + 6) % 7))
   }, [bizHours, branchFilter])
 
   const staffWindows = useCallback((sid: string, iso: string) => {
     const own = staffHours.filter((h) => h.staff_id === sid)
     if (!own.length) return businessWindows(iso)
+    const day = (wd: number) => own.filter((h) => h.weekday === wd).map((h) => {
+      const s = toMin(h.starts); let e = toMin(h.ends); if (e <= s) e += 1440
+      return { s, e }
+    })
     const wd = isoWeekday(iso)
-    return own.filter((h) => h.weekday === wd).map((h) => ({ start: toMin(h.starts), end: toMin(h.ends) }))
+    return calendarWindows(day(wd), day((wd + 6) % 7))
   }, [staffHours, businessWindows])
 
   const columns: Column[] = useMemo(() => {
@@ -692,7 +701,9 @@ export default function CalendarPage() {
                 ) : (
                   <>
                     <span className="flex max-w-full items-center gap-1.5">
-                      {c.staffId && <span className="grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-semibold ring-2 ring-white dark:ring-[#1b1a3a]" style={{ background: serviceColor(c.staffId).bg, color: serviceColor(c.staffId).text }}>{initials(c.title)}</span>}
+                      {c.staffId && (staff.find((x) => x.id === c.staffId)?.photo_url
+                        ? <StaffAvatar name={c.title} photo={staff.find((x) => x.id === c.staffId)?.photo_url} size={32} ring />
+                        : <span className="grid size-8 shrink-0 place-items-center rounded-full text-[11px] font-semibold ring-2 ring-white dark:ring-[#1b1a3a]" style={{ background: serviceColor(c.staffId).bg, color: serviceColor(c.staffId).text }}>{initials(c.title)}</span>)}
                       <span className="truncate text-[13.5px] font-semibold">{c.title}</span>
                     </span>
                     <span className="text-[11px] text-muted-foreground">

@@ -380,7 +380,7 @@ export function WorkingHoursDialog(props: {
   useEffect(() => {
     if (!props.open || !staffId) return
     const mine = props.staffHours.filter((h) => h.staff_id === staffId)
-    const biz = props.businessHours.filter((h) => h.branch_id === null)
+    const biz = props.businessHours.filter((h) => h.branch_id === null && h.is_open !== false)
     setCustom(mine.length > 0)
     setRows(Array.from({ length: 7 }, (_, d) => {
       const own = mine.find((h) => h.weekday === d)
@@ -392,7 +392,8 @@ export function WorkingHoursDialog(props: {
 
   async function save() {
     if (!staffId) return
-    if (custom && rows.some((r) => r.on && toMin(r.ends) <= toMin(r.starts))) { toast.error('Each working day needs an end time after its start time'); return }
+    // an end time earlier than the start means they work past midnight (27 Dec); the same time is a mistake
+    if (custom && rows.some((r) => r.on && toMin(r.ends) === toMin(r.starts))) { toast.error('Start and end times can’t be the same'); return }
     setSaving(true)
     const supabase = createClient()
     const { error: delErr } = await supabase.from('staff_hours').delete().eq('staff_id', staffId)

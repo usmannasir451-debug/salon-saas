@@ -126,14 +126,15 @@ export default function PayrollPage() {
       if (t.staff_id) tipsMap[t.staff_id] = Math.round(((tipsMap[t.staff_id] ?? 0) + Number(t.amount)) * 100) / 100
     }
     const [hoursRes, existingRes, leaveRes] = await Promise.all([
-      supabase.from('business_hours').select('weekday').eq('owner_id', ownerId),
+      supabase.from('business_hours').select('*').eq('owner_id', ownerId),
       supabase.from('payroll_entries').select('staff_id, is_paid').eq('user_id', ownerId).eq('month', monthStr),
       payPolicy.leave === 'allowance'
         ? supabase.from('attendance').select('staff_id').eq('owner_id', ownerId).eq('status', 'leave')
             .gte('date', `${selectedMonth.getFullYear()}-01-01`).lt('date', monthStart)
         : Promise.resolve({ data: [] as { staff_id: string }[] }),
     ])
-    const openWeekdays = Array.from(new Set(((hoursRes.data ?? []) as { weekday: number }[]).map((h) => h.weekday)))
+    // days switched off (27 Dec) aren't open days
+    const openWeekdays = Array.from(new Set(((hoursRes.data ?? []) as { weekday: number; is_open?: boolean | null }[]).filter((h) => h.is_open !== false).map((h) => h.weekday)))
     const paidAlready = new Set(((existingRes.data ?? []) as { staff_id: string; is_paid: boolean }[]).filter((e) => e.is_paid).map((e) => e.staff_id))
     const leaveBefore: Record<string, number> = {}
     for (const r of (leaveRes.data ?? []) as { staff_id: string }[]) leaveBefore[r.staff_id] = (leaveBefore[r.staff_id] ?? 0) + 1

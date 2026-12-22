@@ -9,6 +9,7 @@ import {
   type BookingPageData, type BookingResult, type BookingStaff, type PlanPart,
 } from '@/lib/booking'
 import { choiceExtra, priceRange, questionsFor, quoteOptions, unitPrice, type BookingAnswers, type PricingSetup } from '@/lib/pricing'
+import { StaffAvatar } from '@/components/StaffAvatar'
 
 type Step = 'services' | 'staff' | 'time' | 'details' | 'done'
 type Slot = { slot: string; staff_id: string; plan?: PlanPart[] }
@@ -213,9 +214,14 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
        { id: '', name: 'More services', list: services.filter((x) => !x.category_id || !cats.some((c) => c.id === x.category_id)) }].filter((g) => g.list.length)
     : [{ id: '', name: '', list: services }]
 
-  const morning = (slots ?? []).filter((s) => s.slot < '12:00')
-  const afternoon = (slots ?? []).filter((s) => s.slot >= '12:00' && s.slot < '17:00')
-  const evening = (slots ?? []).filter((s) => s.slot >= '17:00')
+  // times come in opening order; once the clock goes back, it's after midnight (still this day's opening — 27 Dec)
+  const lateFrom = (() => { const l = slots ?? []; const i = l.findIndex((s, k) => k > 0 && s.slot < l[k - 1].slot); return i < 0 ? l.length : i })()
+  const sameDay = (slots ?? []).slice(0, lateFrom)
+  const afterMidnight = (slots ?? []).slice(lateFrom)
+  const isLate = (slot: string | undefined) => !!slot && afterMidnight.some((s) => s.slot === slot)
+  const morning = sameDay.filter((s) => s.slot < '12:00')
+  const afternoon = sameDay.filter((s) => s.slot >= '12:00' && s.slot < '17:00')
+  const evening = sameDay.filter((s) => s.slot >= '17:00')
 
   return (
     <div className="min-h-screen bg-[#f7f7fa]" style={{ ['--brand' as string]: brand }}>
@@ -353,7 +359,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                               <button key={p.id} type="button" onClick={() => setStaffBySvc((m) => ({ ...m, [s.id]: p.id }))} aria-pressed={pick === p.id}
                                 className="inline-flex items-center gap-2 rounded-full border bg-white py-1 pr-3.5 pl-1 text-sm font-medium"
                                 style={{ borderColor: pick === p.id ? brand : '#e6e5ef', boxShadow: pick === p.id ? `0 0 0 1px ${brand}` : undefined }}>
-                                <span className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-semibold text-white" style={{ background: brand }}>{p.name.slice(0, 1).toUpperCase()}</span>
+                                <StaffAvatar name={p.name} photo={p.photo} size={28} />
                                 {p.name}{showPrices && setup.levelPricing && <span className="text-xs text-gray-500">{money(unitPrice(setup, s, p.id))}</span>}
                               </button>
                             ))}
@@ -383,7 +389,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                     {allRounders.map((p: BookingStaff) => (
                       <button key={p.id} onClick={() => { setStaffId(p.id); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-left"
                         style={{ borderColor: staffId === p.id ? brand : '#e6e5ef' }}>
-                        <span className="flex h-10 w-10 items-center justify-center rounded-full text-sm font-semibold text-white" style={{ background: brand }}>{p.name.slice(0, 1).toUpperCase()}</span>
+                        <StaffAvatar name={p.name} photo={p.photo} size={40} />
                         <span className="min-w-0 flex-1"><span className="block font-semibold text-gray-900">{p.name}</span>{(p.level || p.title) && <span className="text-sm text-gray-500">{[p.level, p.title].filter(Boolean).join(' · ')}</span>}</span>
                         {showPrices && setup.levelPricing && chosen.length > 0 && <span className="text-sm font-semibold text-gray-900">{money(staffTotal(p.id))}</span>}
                       </button>
@@ -440,7 +446,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                     )}
                     </>
                   ) : (
-                    [['Morning', morning], ['Afternoon', afternoon], ['Evening', evening]].map(([label, list]) => (list as Slot[]).length > 0 && (
+                    [['Morning', morning], ['Afternoon', afternoon], ['Evening', evening], ['After midnight', afterMidnight]].map(([label, list]) => (list as Slot[]).length > 0 && (
                       <div key={label as string} className="mt-4">
                         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">{label as string}</p>
                         <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
@@ -480,6 +486,8 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
           {step === 'details' && time && date && (
             <section>
               <h1 className="text-xl font-bold text-gray-900">Your details</h1>
+              {/* phones don't show the summary panel: say when, especially for after-midnight times */}
+              <p className="mt-1 text-sm text-gray-600 lg:hidden">{formatDateLong(date, business.locale)}, {formatTime(time.slot, business.time_format)}{isLate(time.slot) ? ' (after midnight)' : ''}</p>
               <form onSubmit={submit} className="mt-4 space-y-4 rounded-xl border border-gray-200 bg-white p-5" noValidate>
                 {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
                 {[
@@ -568,7 +576,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
               <dl className="mt-4 space-y-2 border-t border-gray-100 pt-4 text-sm text-gray-600">
                 {chosen.length > 0 && showDurations && <div className="flex items-center gap-2"><Clock className="h-4 w-4 text-gray-400" /> {formatDuration(totalDuration)}</div>}
                 {step !== 'services' && askStaff && !eachMode && !(time?.plan && time.plan.length > 1) && <div className="flex items-center gap-2"><User className="h-4 w-4 text-gray-400" /> {staffName ?? (assignedName ? `${assignedName} (anyone available)` : mustPick ? 'Choose a team member' : 'Anyone available')}</div>}
-                {date && time && <div className="flex items-center gap-2"><CalendarPlus className="h-4 w-4 text-gray-400" /> {formatDateLong(date, business.locale)}, {formatTime(time.slot, business.time_format)}</div>}
+                {date && time && <div className="flex items-center gap-2"><CalendarPlus className="h-4 w-4 text-gray-400" /> {formatDateLong(date, business.locale)}, {formatTime(time.slot, business.time_format)}{isLate(time.slot) ? ' (after midnight)' : ''}</div>}
                 {branch && branches.length > 1 && <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-gray-400" /> {branch.name}</div>}
               </dl>
               {chosen.length > 0 && showPrices && <div className="mt-4 flex justify-between border-t border-gray-100 pt-4 font-semibold text-gray-900"><span>Total</span><span>{totalLabel}</span></div>}
