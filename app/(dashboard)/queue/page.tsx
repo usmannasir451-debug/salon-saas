@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { BarChart3, BellRing, CheckCircle2, Clock, CreditCard, ListOrdered, Loader2, Play, Plus, Printer, Settings2, UserCheck, Users } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
@@ -16,6 +15,8 @@ import {
 } from '@/lib/queue'
 import { AddWalkinDialog, QueueSettingsDialog, TicketDialog, type QService, type QStaff } from '@/components/queue/QueueDialogs'
 import { StaffAvatar } from '@/components/StaffAvatar'
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
+import { CheckoutScreen, type CheckoutPrefill } from '@/components/checkout/CheckoutScreen'
 
 type Branch = { id: string; name: string }
 const sb = createClient()
@@ -70,7 +71,6 @@ function StaffCard({ p, station, serving, called, waitingFor, now, timeFormat, s
 export default function QueuePage() {
   const ctx = useUserContext()
   const { ownerId, isOwner, branchIds } = ctx
-  const router = useRouter()
   const allowed = can(ctx, 'queue')
   const [branches, setBranches] = useState<Branch[] | null>(null)
   const [branch, setBranch] = useState<string | null>(null)
@@ -137,15 +137,15 @@ export default function QueuePage() {
   const g = useMemo(() => groupTickets(board?.tickets ?? []), [board])
   const ticket = board?.tickets.find((t) => t.id === openTicket) ?? null
 
+  // Checkout opens over the queue: the same checkout screen as the Checkout page, with this ticket filled in
+  const [paying, setPaying] = useState<{ key: number; prefill: CheckoutPrefill } | null>(null)
   const checkout = useCallback((t: BoardTicket) => {
-    try {
-      localStorage.setItem('walkin_prefill', JSON.stringify({
-        client_name: t.client_name, client_phone: t.client_phone, staff_id: t.staff_id ?? undefined,
-        branch_id: branch ?? undefined, service_ids: t.service_ids, appointment_id: t.appointment_id ?? undefined,
-      }))
-    } catch { /* storage off */ }
-    router.push('/walkin')
-  }, [branch, router])
+    setPaying({ key: Date.now(), prefill: {
+      client_name: t.client_name, client_phone: t.client_phone || undefined, staff_id: t.staff_id ?? undefined,
+      branch_id: branch ?? undefined, service_ids: t.service_ids, appointment_id: t.appointment_id ?? undefined,
+    } })
+  }, [branch])
+  const checkoutDone = useCallback(() => { setPaying(null); void load() }, [load])
 
   const act = useCallback(async (t: BoardTicket, action: string, staffId?: string | null, reason?: string | null) => {
     setBusy(true)
@@ -325,6 +325,12 @@ export default function QueuePage() {
         onAdded={(n) => { toast.success(`Added as #${n}`); void load() }} />
       <TicketDialog ticket={ticket} onClose={() => setOpenTicket(null)} staff={staff} boardStaff={board?.staff ?? []} serviceName={serviceName}
         now={now} canManage={!!board?.can_manage} act={act} timeFormat={timeFormat} />
+      <Dialog open={!!paying} onOpenChange={(o) => { if (!o) { setPaying(null); void load() } }}>
+        <DialogContent className="flex h-[100dvh] max-h-[100dvh] w-full max-w-full flex-col gap-0 overflow-hidden rounded-none p-0 sm:h-[92dvh] sm:max-h-[92dvh] sm:max-w-[min(1200px,calc(100%-2rem))] sm:rounded-xl">
+          <DialogTitle className="sr-only">Checkout</DialogTitle>
+          {paying && <div className="min-h-0 flex-1"><CheckoutScreen key={paying.key} embedded prefill={paying.prefill} onDone={checkoutDone} /></div>}
+        </DialogContent>
+      </Dialog>
       {isOwner && <QueueSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} branchId={branch} branchName={branchName}
         settings={board?.settings ?? null} onSaved={() => void load()} />}
     </div>

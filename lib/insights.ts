@@ -90,7 +90,7 @@ export function buildInsights({ current: c, previous: p, facts: f, money }: Insi
       detail: `${money(revenue)} this period vs ${money(n(p.revenue))} the period before.` })
     else if (change <= -10) add({ id: 'revenue-down', kind: 'attention', score: 70 + Math.min(-change, 20), title: `Revenue is down ${-change}%`,
       detail: `${money(revenue)} this period vs ${money(n(p.revenue))} the period before.${sales < n(p.sales?.sales) ? ` You made ${plural(n(p.sales?.sales) - sales, 'fewer sale')}.` : ' Sales count held up, so the average bill dropped.'}`,
-      action: { label: 'See sales by service', href: '/reports/sales' } })
+      action: { label: 'See sales by service', href: '/reports?r=sales_by_service' } })
   }
 
   // ── Profit ───────────────────────────────────────────────────
@@ -98,12 +98,12 @@ export function buildInsights({ current: c, previous: p, facts: f, money }: Insi
     const margin = pct(n(c.net_profit), revenue)
     if (n(c.net_profit) < 0) add({ id: 'loss', kind: 'money', score: 95, title: `You made a loss of ${money(-n(c.net_profit))}`,
       detail: `Costs (products ${money(n(c.cogs?.total))}, expenses ${money(n(c.expenses_total))}, payroll ${money(n(c.payroll))}) were more than revenue of ${money(revenue)}.`,
-      action: { label: 'Open profit & loss', href: '/reports/pnl' } })
+      action: { label: 'Open profit & loss', href: '/reports?r=pnl' } })
     else if (margin >= 20) add({ id: 'margin-good', kind: 'good', score: 50 + Math.min(margin, 30), title: `Healthy ${margin}% profit margin`,
       detail: `You kept ${money(n(c.net_profit))} of ${money(revenue)} after product costs, expenses and payroll.` })
     else if (margin < 10) add({ id: 'margin-thin', kind: 'attention', score: 65, title: `Thin profit margin (${margin}%)`,
       detail: `Only ${money(n(c.net_profit))} left from ${money(revenue)} in revenue. Look at your biggest costs and your prices.`,
-      action: { label: 'Open profit & loss', href: '/reports/pnl' } })
+      action: { label: 'Open profit & loss', href: '/reports?r=pnl' } })
   }
 
   // ── Costs growing faster than revenue ────────────────────────
@@ -132,7 +132,7 @@ export function buildInsights({ current: c, previous: p, facts: f, money }: Insi
   // ── Refunds ──────────────────────────────────────────────────
   if (n(c.sales?.refunds) >= 2 && revenue > 0 && pct(n(c.sales?.refunded_amount), revenue) >= 5)
     add({ id: 'refunds', kind: 'attention', score: 50, title: `${plural(n(c.sales?.refunds), 'refund')} (${money(n(c.sales?.refunded_amount))})`,
-      detail: 'Refunds are above 5% of revenue — worth checking what caused them.', action: { label: 'See sales', href: '/reports/sales' } })
+      detail: 'Refunds are above 5% of revenue — worth checking what caused them.', action: { label: 'See sales', href: '/reports?r=sales_by_service' } })
 
   // ── No-shows and cancellations ───────────────────────────────
   const lost = n(appts.cancelled) + n(appts.no_show)

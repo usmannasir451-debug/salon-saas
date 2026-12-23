@@ -295,6 +295,21 @@ function EmptyState({ icon: Icon, message }: { icon: React.ElementType; message:
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 // H-1: shape of the sales_report RPC (tax-excluded, membership-aware; the single source of truth)
+/** One period of public.dashboard_finance (definitions in the 20261229a database update) */
+type DashMoney = {
+  gross: number; discounts: number; net: number; tax: number; tax_sales: number; tax_gift_cards: number; tax_packages: number
+  tips: number; transactions: number; avg_ticket: number; services: number; products: number; memberships: number
+  refunds_processed: number; refunds_processed_amount: number; appointments: number; appointments_completed: number
+  appointments_cancelled: number; appointments_no_show: number; cash_collected: number; card_collected: number; money_collected: number
+  gift_cards_sold: number; packages_sold: number
+}
+type DashFinance = {
+  current: DashMoney; previous: DashMoney; previous_range: { from: string; to: string }
+  last30: { from: string; to: string; avg_daily_net: number; avg_daily_transactions: number; avg_ticket: number; avg_daily_tax: number }
+  cash_drawer: { open_tills: number; expected: number | null } | null
+  all_branches: boolean
+}
+
 type SalesRpt = {
   total: number; gross: number; services: number; products: number
   discounts: number; memberships: number; tax: number
@@ -343,6 +358,8 @@ export default function DashboardPage() {
   // H-1: authoritative revenue from the Sales report RPC (single source of truth across screens)
   const [salesRpt, setSalesRpt]             = useState<SalesRpt | null>(null)
   const [prevSalesRpt, setPrevSalesRpt]     = useState<SalesRpt | null>(null)
+  // Money summary: the same figures as Reports (public.dashboard_finance); null = not available (older database or no access)
+  const [fin, setFin]                       = useState<DashFinance | null>(null)
   const [trendYear, setTrendYear]           = useState(() => new Date().getFullYear())
   // ── Layout: the person's own, else the salon default, else the standard order ──
   const [layoutData, setLayoutData] = useState<LayoutData | null>(null)
@@ -639,14 +656,27 @@ export default function DashboardPage() {
         tax: Number(d.tax ?? 0),
       }
     }
-    void Promise.all([
-      sb.rpc('sales_report', { p_from: range.from, p_to: range.to, p_branch: br }),
-      prevRange ? sb.rpc('sales_report', { p_from: prevRange.from, p_to: prevRange.to, p_branch: br }) : Promise.resolve({ data: null, error: null }),
-    ]).then(([c, p]) => {
+    // the shared money figures (same as Reports); fall back to the Sales report function on an older database
+    void sb.rpc('dashboard_finance', {
+      p_from: range.from, p_to: range.to, p_branches: br ? [br] : null,
+      p_prev_from: prevRange?.from ?? null, p_prev_to: prevRange?.to ?? null,
+    }).then(async (f) => {
+      if (!f.error && f.data) {
+        const d = f.data as DashFinance
+        setFin(d)
+        const fromFin = (m: DashMoney): SalesRpt => ({ total: m.net, gross: m.gross, services: m.services, products: m.products, discounts: m.discounts, memberships: m.memberships, tax: m.tax })
+        setSalesRpt(fromFin(d.current)); setPrevSalesRpt(prevRange ? fromFin(d.previous) : null)
+        return
+      }
+      setFin(null)
+      const [c, p] = await Promise.all([
+        sb.rpc('sales_report', { p_from: range.from, p_to: range.to, p_branch: br }),
+        prevRange ? sb.rpc('sales_report', { p_from: prevRange.from, p_to: prevRange.to, p_branch: br }) : Promise.resolve({ data: null, error: null }),
+      ])
       setSalesRpt(c.error ? null : asRpt(c.data))
       setPrevSalesRpt(p.error ? null : asRpt(p.data))
     })
-  }, [activeFilter, customFrom, customTo, activeBranch, staticLoading, ownerId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeFilter, customFrom, customTo, activeBranch, staticLoading, ownerId])
 
   // ── Reload trend when year changes ────────────────────────────────────────
   useEffect(() => {
@@ -713,8 +743,9 @@ export default function DashboardPage() {
     appts.forEach(a => { if (!a.client_phone) names.add(a.client_name) })
     walkIns.forEach(w => { if (!w.client_phone && w.client_name) names.add(w.client_name) })
     const uniqueClients = phones.size + names.size
-    const totalOrders = completed.length + walkIns.length
-    const avgTicket = totalOrders > 0 ? totalRevenue / totalOrders : 0
+    // with the shared figures: transactions = checkouts + paid appointments billed without one; average = net ÷ transactions
+    const totalOrders = fin ? fin.current.transactions : completed.length + walkIns.length
+    const avgTicket = fin ? fin.current.avg_ticket : totalOrders > 0 ? totalRevenue / totalOrders : 0
     const completionRate = appts.length > 0 ? (completed.length / appts.length) * 100 : 0
     const discountRate = totalRevenue > 0 ? ((discounts + loyalty) / totalRevenue) * 100 : 0
     const revenuePerClient = uniqueClients > 0 ? totalRevenue / uniqueClients : 0
@@ -747,7 +778,7 @@ export default function DashboardPage() {
       discountRate,
       revenuePerClient,
     }
-  }, [currentPeriod, activeBranch, salesRpt]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [currentPeriod, activeBranch, salesRpt, fin]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const prevMetrics = useMemo(() => {
     if (!prevPeriod) return null
@@ -761,11 +792,11 @@ export default function DashboardPage() {
     const memRev      = memTx.reduce((s, t) => s + Number(t.amount ?? 0), 0)
     // H-1: authoritative prior-period revenue from the Sales report RPC (for the comparison delta)
     const totalRevenue = prevSalesRpt ? prevSalesRpt.total + prevSalesRpt.discounts : apptRev + walkinRev + memRev
-    const totalOrders = completed.length + walkIns.length
+    const totalOrders = fin ? fin.previous.transactions : completed.length + walkIns.length
     const phones = new Set<string>()
     appts.forEach(a => { if (a.client_phone) phones.add(a.client_phone) })
     walkIns.forEach(w => { if (w.client_phone) phones.add(w.client_phone) })
-    const avgTicket = totalOrders > 0 ? totalRevenue / totalOrders : 0
+    const avgTicket = fin ? fin.previous.avg_ticket : totalOrders > 0 ? totalRevenue / totalOrders : 0
 
     return {
       apptCount:    appts.length,
@@ -774,7 +805,7 @@ export default function DashboardPage() {
       avgTicket,
       uniqueClients: phones.size,
     }
-  }, [prevPeriod, activeBranch, prevSalesRpt]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [prevPeriod, activeBranch, prevSalesRpt, fin]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Service popularity ────────────────────────────────────────────────────
   const servicePopularity = useMemo(() => {
@@ -936,7 +967,7 @@ export default function DashboardPage() {
     } else if (revenueChange !== null && revenueChange >= 15) {
       insights.push({ title: 'Revenue momentum is strong', body: `Sales are up ${revenueChange}% versus the comparable period. Protect this pace with staff coverage.`, tone: 'good', href: '/calendar' })
     } else if (revenueChange !== null && revenueChange <= -15) {
-      insights.push({ title: 'Revenue needs attention', body: `Sales are down ${Math.abs(revenueChange)}%. Check bookings, walk-ins, and top services before the period closes.`, tone: 'warn', href: '/reports/pnl' })
+      insights.push({ title: 'Revenue needs attention', body: `Sales are down ${Math.abs(revenueChange)}%. Check bookings, walk-ins, and top services before the period closes.`, tone: 'warn', href: '/reports?r=pnl' })
     }
 
     if (metrics.discountRate >= 12) {
@@ -1040,7 +1071,66 @@ export default function DashboardPage() {
     periodLoading ? <div className="h-full bg-gray-50 animate-pulse rounded min-h-[56px]" /> : null
 
   // ── The dashboard's cards (order and visibility come from the saved layout: Customize) ──
+  // ── Money summary: shared definitions (see Reports). Tax and tips are shown apart from revenue. ──
+  const fc = fin?.current, fp = fin?.previous
+  const finTile = (label: string, value: string, opts: { sub?: React.ReactNode; pct?: number | null; hint: string; strong?: boolean; invert?: boolean } ) => (
+    <div className={`rounded-xl border px-3 py-3 ${opts.strong ? 'border-primary/20 bg-primary/5' : 'border-gray-100 bg-gray-50'}`} title={opts.hint}>
+      <div className="flex items-start justify-between gap-1">
+        <p className="text-[11px] text-gray-500">{label}</p>
+        {opts.pct !== undefined && (opts.invert && opts.pct
+          // for discounts, less is better: the arrow shows the real change, the colour whether it is good
+          ? <span className={`inline-flex items-center gap-0.5 text-[10px] font-semibold ${opts.pct < 0 ? 'text-green-600' : 'text-red-500'}`}>
+              {opts.pct > 0 ? <ArrowUpRight className="w-2.5 h-2.5" /> : <ArrowDownRight className="w-2.5 h-2.5" />}{opts.pct > 0 ? '+' : ''}{opts.pct}%</span>
+          : <ChangeBadge pct={opts.pct} />)}
+      </div>
+      <p className={`mt-0.5 font-bold tabular-nums text-gray-900 ${opts.strong ? 'text-xl' : 'text-lg'}`}>{value}</p>
+      {opts.sub && <p className="mt-0.5 text-[10.5px] leading-tight text-gray-400">{opts.sub}</p>}
+    </div>
+  )
+  const drawer = fin?.cash_drawer
+  const financeCard = fc && fp ? (
+    <Card className="border-gray-100 overflow-hidden">
+      <CardHeader className="pb-2 border-b border-gray-50">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <CardTitle className="text-base flex items-center gap-2"><ReceiptText className="w-4 h-4 text-primary" /> Money summary</CardTitle>
+          <div className="flex items-center gap-3 text-xs text-gray-400">
+            <span>{customLabel ?? filterLabels[activeFilter]}{fin && !fin.all_branches && activeBranch === 'all' ? ' · your branches' : ''}</span>
+            <Link href="/reports?r=sales_summary" className="font-semibold text-primary hover:underline">Reports</Link>
+          </div>
+        </div>
+      </CardHeader>
+      <CardContent className="pt-4 space-y-3">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {finTile('Gross sales', formatAmount(fc.gross), { pct: changePct(fc.gross, fp.gross), hint: 'Price of services and products sold, before discounts. Excludes tax and tips.', sub: 'before discounts' })}
+          {finTile('Net revenue', formatAmount(fc.net), { strong: true, pct: changePct(fc.net, fp.net), hint: 'Gross sales minus discounts. What the salon earned. Excludes tax collected and tips.',
+            sub: fc.products > 0 ? `Services ${formatAmount(fc.services)} · Products ${formatAmount(fc.products)}` : 'excluding tax' })}
+          {finTile('Tax collected', formatAmount(fc.tax), { pct: changePct(fc.tax, fp.tax), hint: 'Collected for the tax authority (sales, gift cards and packages). Not revenue.', sub: 'not counted as revenue' })}
+          {finTile('Discounts given', formatAmount(fc.discounts), { pct: changePct(fc.discounts, fp.discounts), invert: true, hint: 'Manual and deal discounts, loyalty points redeemed and appointment discounts.',
+            sub: fc.gross > 0 ? `${formatPercent((fc.discounts / fc.gross) * 100)} of gross sales` : undefined })}
+          {finTile('Transactions', fc.transactions.toLocaleString(), { pct: changePct(fc.transactions, fp.transactions), hint: 'Completed checkouts plus paid appointments billed without a checkout. Refunded sales are not counted.',
+            sub: `Avg ${formatAmount(fc.avg_ticket)} per transaction` })}
+          {finTile('Refunded sales', fc.refunds_processed.toLocaleString(), { hint: 'Sales refunded during this period (the refund date), with the amount returned to clients including tax and tips.',
+            sub: fc.refunds_processed > 0 ? `${formatAmount(fc.refunds_processed_amount)} returned` : 'none in this period' })}
+          {drawer && drawer.expected !== null
+            ? finTile('Expected cash in drawer', formatAmount(drawer.expected), { hint: 'Open tills right now: opening float + cash taken − refunds + cash in − cash out − tips paid out. Count the drawer to compare.',
+                sub: `${drawer.open_tills} open till${drawer.open_tills === 1 ? '' : 's'} · right now` })
+            : finTile('Cash taken', formatAmount(fc.cash_collected), { hint: 'Cash payments received in this period, minus cash refunds. Turn on Tills in Settings → Features to track the expected cash in each drawer.',
+                sub: `Card ${formatAmount(fc.card_collected)}` })}
+          {finTile('Avg daily net revenue', formatAmount(fin!.last30.avg_daily_net), { hint: 'Net revenue over the last 30 days (including today) ÷ 30. Does not change with the period above.',
+            sub: `last 30 days · ${fin!.last30.avg_daily_transactions > 0 && fin!.last30.avg_daily_transactions < 0.1 ? 'under 0.1' : fin!.last30.avg_daily_transactions.toLocaleString(undefined, { maximumFractionDigits: 1 })} transactions a day` })}
+        </div>
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-gray-500">
+          <span>Tips (passed to staff): <b className="text-gray-700">{formatAmount(fc.tips)}</b></span>
+          <span>Money received: <b className="text-gray-700">{formatAmount(fc.money_collected)}</b></span>
+          {fc.appointments > 0 && <span>Appointments: <b className="text-gray-700">{fc.appointments_completed}</b> completed · <b className="text-gray-700">{fc.appointments_cancelled}</b> cancelled · <b className="text-gray-700">{fc.appointments_no_show}</b> no-show</span>}
+          {(fc.gift_cards_sold > 0 || fc.packages_sold > 0) && <span>Gift cards &amp; packages sold: <b className="text-gray-700">{formatAmount(fc.gift_cards_sold + fc.packages_sold)}</b> (held for clients)</span>}
+        </div>
+      </CardContent>
+    </Card>
+  ) : null
+
   const cards: Record<string, React.ReactNode> = {
+    finance: financeCard,
     pulse: (
         <Card className="border-gray-100 overflow-hidden">
           <CardHeader className="pb-2 border-b border-gray-50">
@@ -1161,7 +1251,7 @@ export default function DashboardPage() {
                   </p>
                   <ChangeBadge pct={revPct} />
                 </div>
-                <p className="text-xs text-gray-500">Total Revenue</p>
+                <p className="text-xs text-gray-500">Gross Sales</p>
                 {((metrics?.giftPaid ?? 0) > 0 || (metrics?.giftSold ?? 0) > 0) && (
                   <div className="mt-1.5 space-y-0.5 text-[10.5px] leading-tight text-gray-400">
                     {(metrics?.giftPaid ?? 0) > 0 && <p>incl. {formatAmount(metrics!.giftPaid)} paid with gift cards</p>}

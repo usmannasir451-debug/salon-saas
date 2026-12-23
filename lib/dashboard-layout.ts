@@ -3,13 +3,15 @@
  * person's own) only reorders and hides these; cards for modules someone can't use are left out
  * by the dashboard itself, whatever the layout says.
  */
-export type WidgetSize = 'quarter' | 'tile' | 'third' | 'half' | 'twothirds'
-export type WidgetDef = { id: string; label: string; size: WidgetSize; module?: string }
+export type WidgetSize = 'quarter' | 'tile' | 'third' | 'half' | 'twothirds' | 'full'
+/** `top`: a card added after people saved their layout is shown first rather than last */
+export type WidgetDef = { id: string; label: string; size: WidgetSize; module?: string; top?: boolean }
 
 export const WIDGETS: WidgetDef[] = [
+  { id: 'finance', label: 'Money summary', size: 'full', top: true },
   { id: 'pulse', label: 'Business pulse', size: 'twothirds' },
   { id: 'insights', label: 'Business insights', size: 'third' },
-  { id: 'revenue', label: 'Total revenue', size: 'quarter' },
+  { id: 'revenue', label: 'Gross sales', size: 'quarter' },
   { id: 'appointments', label: 'Appointments', size: 'quarter' },
   { id: 'walkins', label: 'Walk-ins', size: 'quarter' },
   { id: 'discounts', label: 'Discounts given', size: 'quarter' },
@@ -37,6 +39,7 @@ export const SIZE_CLASS: Record<WidgetSize, string> = {
   third: 'col-span-2 sm:col-span-1 lg:col-span-4',
   half: 'col-span-2 lg:col-span-6',
   twothirds: 'col-span-2 lg:col-span-8',
+  full: 'col-span-2 lg:col-span-12',
 }
 
 export type Layout = { widgets: { id: string; hidden?: boolean }[] }
@@ -44,7 +47,7 @@ export type LayoutItem = WidgetDef & { hidden: boolean }
 
 /**
  * Put the cards in the saved order. Unknown ids are dropped, cards the saved layout doesn't
- * mention yet (new ones) are added at the end, shown. No layout = the default.
+ * mention yet (new ones) are added at the end (or first, for `top` cards), shown. No layout = the default.
  */
 export function resolveLayout(layout: Layout | null | undefined, available: (w: WidgetDef) => boolean = () => true): LayoutItem[] {
   const byId = new Map(WIDGETS.map((w) => [w.id, w]))
@@ -55,8 +58,8 @@ export function resolveLayout(layout: Layout | null | undefined, available: (w: 
     if (!w || seen.has(w.id)) continue
     seen.add(w.id); out.push({ ...w, hidden: x.hidden === true })
   }
-  for (const w of WIDGETS) if (!seen.has(w.id)) out.push({ ...w, hidden: false })
-  return out.filter(available)
+  const fresh = WIDGETS.filter((w) => !seen.has(w.id)).map((w) => ({ ...w, hidden: false }))
+  return [...fresh.filter((w) => w.top), ...out, ...fresh.filter((w) => !w.top)].filter(available)
 }
 
 /** What gets saved: the full order, with hidden flags only where set */

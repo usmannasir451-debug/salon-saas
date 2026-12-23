@@ -21,8 +21,8 @@ const PERM_TO_HREF: Record<string, string> = {
   expenses: '/expenses',
   payroll: '/payroll',
   attendance: '/attendance',
-  reports: '/reports/pnl',
-  reports_pnl: '/reports/pnl',
+  reports: '/reports',
+  reports_pnl: '/reports',
   team: '/team',
   team_members: '/team',
   branches: '/branches',
@@ -39,7 +39,7 @@ const MODULE_PATH_MAP: Record<string, string[]> = {
   expenses:     ['/expenses'],
   payroll:      ['/payroll'],
   attendance:   ['/attendance'],
-  reports_pnl:  ['/reports/pnl', '/reports/sales', '/reports'],
+  reports_pnl:  ['/reports'],
   memberships:  ['/memberships'],
 }
 
@@ -100,7 +100,7 @@ export function PermissionGuard({ children }: { children: React.ReactNode }) {
       allowed = Object.entries(PERM_TO_HREF)
         .filter(([key]) => permSet.has(key) && !OWNER_ONLY_PERM_KEYS.has(key))
         .map(([, href]) => href)
-      if (allowed.includes('/reports/pnl')) allowed.push('/reports/sales', '/reports/insights', '/reports/tips')
+      if (allowed.includes('/reports')) allowed.push('/reports/insights')
       if (allowed.includes('/walkin')) allowed.push('/shifts')
       if (allowed.some((p) => p === '/appointments' || p === '/calendar' || p === '/queue')) allowed.push('/my-queue')
       // orders and gift cards are their own permissions; older lists without them keep what checkout gave

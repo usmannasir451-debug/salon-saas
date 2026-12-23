@@ -12,8 +12,8 @@ import type { UserRole } from '@/lib/types'
 import { ROLE_LABELS, ROLE_NAV } from '@/lib/roles'
 import {
   LayoutDashboard, CalendarDays, CalendarRange, Scissors, Users, LogOut, Menu, X, UserSearch, Building2,
-  UserCog, Settings, Zap, Receipt, Package, Wallet, BarChart2, TrendingUp, Star, Download, Sun, Moon,
-  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, HandCoins, Banknote, ListOrdered, Smartphone, Search, ChevronRight } from 'lucide-react'
+  UserCog, Settings, Zap, Receipt, Package, Wallet, BarChart2, TrendingUp, Star, Sun, Moon,
+  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, Banknote, ListOrdered, Smartphone, Search, ChevronRight } from 'lucide-react'
 import NotificationBell from '@/components/NotificationBell'
 import Topbar from '@/components/Topbar'
 
@@ -35,8 +35,8 @@ const PERM_TO_HREF: Record<string, string> = {
   expenses: '/expenses',
   payroll: '/payroll',
   attendance: '/attendance',
-  reports: '/reports/pnl',
-  reports_pnl: '/reports/pnl',
+  reports: '/reports',
+  reports_pnl: '/reports',
   team: '/team',
   team_members: '/team',
   branches: '/branches',
@@ -60,7 +60,7 @@ const MODULE_HREFS: Record<string, string[]> = {
   expenses: ['/expenses'],
   payroll: ['/payroll'],
   attendance: ['/attendance'],
-  reports_pnl: ['/reports/pnl', '/reports/sales', '/reports/insights', '/reports/tips'],
+  reports_pnl: ['/reports', '/reports/insights'],
   branches: ['/branches'],
   team_members: ['/team'],
   settings: ['/settings', '/settings/audit'],
@@ -90,11 +90,8 @@ export const allNavItems: NavItem[] = [
   { href: '/attendance', label: 'Attendance', icon: ClipboardList, group: 'Team' },
   { href: '/payroll', label: 'Payroll', icon: Wallet, group: 'Team' },
   { href: '/team', label: 'Users & roles', icon: UserCog, group: 'Team' },
-  { href: '/reports/insights', label: 'Insights', icon: Sparkles, group: 'Reports' },
-  { href: '/reports/sales', label: 'Sales', icon: TrendingUp, group: 'Reports' },
-  { href: '/reports/tips', label: 'Tips', icon: HandCoins, group: 'Reports' },
-  { href: '/reports/pnl', label: 'Profit & loss', icon: BarChart2, group: 'Reports' },
-  { href: '/reports', label: 'Exports', icon: Download, group: 'Reports' },
+  { href: '/reports/insights', label: 'Business insights', icon: Sparkles, group: 'Reports' },
+  { href: '/reports', label: 'Reports', icon: BarChart2, group: 'Reports' },
   { href: '/expenses', label: 'Expenses', icon: Receipt, group: 'Business' },
   { href: '/branches', label: 'Locations', icon: Building2, group: 'Business' },
   { href: '/settings', label: 'Settings', icon: Settings, group: 'Business' },
@@ -135,7 +132,7 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
   } else if (permissions && permissions.length > 0) {
     const permSet = new Set(permissions)
     allowedPaths = Object.entries(PERM_TO_HREF).filter(([key]) => permSet.has(key)).map(([, href]) => href)
-    if (allowedPaths.includes('/reports/pnl')) allowedPaths.push('/reports/sales', '/reports/insights', '/reports/tips')
+    if (allowedPaths.includes('/reports')) allowedPaths.push('/reports/insights')
     if (allowedPaths.includes('/walkin')) allowedPaths.push('/shifts')
     // a team member's own walk-ins on their phone (the database checks who they may serve)
     if (allowedPaths.some((p) => p === '/appointments' || p === '/calendar' || p === '/queue')) allowedPaths.push('/my-queue')
@@ -152,7 +149,6 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
   }
   // pages of features the salon switched off (Settings → Features)
   if (features?.gift_cards === false) allowedPaths = allowedPaths.filter((p) => p !== '/gift-cards')
-  if (features?.tips === false) allowedPaths = allowedPaths.filter((p) => p !== '/reports/tips')
   if (features?.shifts !== true) allowedPaths = allowedPaths.filter((p) => p !== '/shifts')
   return allNavItems.filter((item) => allowedPaths.includes(item.href))
 }

@@ -28,13 +28,14 @@ export async function POST(req: Request) {
   if (hits.length >= 10) return NextResponse.json({ error: 'You’ve asked for a lot of summaries this hour — try again later.' }, { status: 429 })
   recent.set(user.id, [...hits, now])
 
-  const body = await req.json().catch(() => ({})) as { from?: string; to?: string; branch?: string | null; currency?: string }
+  const body = await req.json().catch(() => ({})) as { from?: string; to?: string; branch?: string | null; branches?: unknown; currency?: string }
   const d = /^\d{4}-\d{2}-\d{2}$/
   if (!d.test(body.from ?? '') || !d.test(body.to ?? '')) return NextResponse.json({ error: 'Bad dates' }, { status: 400 })
   const currency = /^[A-Z]{3}$/.test(body.currency ?? '') ? body.currency! : 'USD'
   const branch = typeof body.branch === 'string' && /^[0-9a-f-]{36}$/i.test(body.branch) ? body.branch : null
 
-  const res = await loadInsights(supabase, { from: body.from!, to: body.to!, branch }, (n) => formatMoney(n, currency))
+  const branches = Array.isArray(body.branches) ? body.branches.filter((b): b is string => typeof b === 'string' && /^[0-9a-f-]{36}$/i.test(b)).slice(0, 100) : []
+  const res = await loadInsights(supabase, { from: body.from!, to: body.to!, branch, branches }, (n) => formatMoney(n, currency))
   if ('error' in res) return NextResponse.json({ error: res.error }, { status: 400 })
   if (!res.report.enoughData) return NextResponse.json({ summary: null })
 
