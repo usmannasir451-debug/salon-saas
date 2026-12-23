@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ArrowDown, ArrowUp, Loader2, Plus, Trash2 } from 'lucide-react'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 export type Category = { id: string; name: string; sort: number }
 
@@ -14,6 +15,7 @@ export type Category = { id: string; name: string; sort: number }
 export function CategoriesDialog({ open, onOpenChange, ownerId, categories, onChanged }: {
   open: boolean; onOpenChange: (o: boolean) => void; ownerId: string; categories: Category[]; onChanged: () => void
 }) {
+  const askConfirm = useConfirm()
   const [name, setName] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -59,7 +61,7 @@ export function CategoriesDialog({ open, onOpenChange, ownerId, categories, onCh
               <button type="button" onClick={() => move(i, -1)} disabled={i === 0 || busy} className="rounded-md p-2 text-gray-400 hover:bg-gray-100 disabled:opacity-30" aria-label={`Move ${c.name} up`}><ArrowUp className="size-3.5" /></button>
               <button type="button" onClick={() => move(i, 1)} disabled={i === categories.length - 1 || busy} className="rounded-md p-2 text-gray-400 hover:bg-gray-100 disabled:opacity-30" aria-label={`Move ${c.name} down`}><ArrowDown className="size-3.5" /></button>
               <button type="button" disabled={busy} className="rounded-md p-2 text-gray-400 hover:bg-red-50 hover:text-red-500" aria-label={`Remove ${c.name}`}
-                onClick={() => { if (confirm(`Remove “${c.name}”? Its services stay, without a category.`)) void run(() => createClient().from('service_categories').delete().eq('id', c.id), 'Category removed') }}>
+                onClick={async () => { if (await askConfirm({ title: `Remove “${c.name}”?`, body: 'Its services stay, without a category.', confirmLabel: 'Remove', danger: true })) void run(() => createClient().from('service_categories').delete().eq('id', c.id), 'Category removed') }}>
                 <Trash2 className="size-3.5" />
               </button>
             </div>

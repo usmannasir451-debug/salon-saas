@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Check, FlaskConical, Loader2, X } from 'lucide-react'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 type Step = { key: string; label: string; hint: string; href: string; done: boolean }
 
@@ -14,6 +15,7 @@ type Step = { key: string; label: string; hint: string; href: string; done: bool
  * so a new salon can try the calendar, checkout and reports straight away.
  */
 export function SetupChecklist({ ownerId, onDataChanged }: { ownerId: string; onDataChanged?: () => void }) {
+  const askConfirm = useConfirm()
   const [steps, setSteps] = useState<Step[] | null>(null)
   const [demo, setDemo] = useState<boolean | null>(null)   // null = demo data not available (database not updated)
   const [busy, setBusy] = useState(false)
@@ -50,7 +52,7 @@ export function SetupChecklist({ ownerId, onDataChanged }: { ownerId: string; on
   }, [key, load])
 
   async function toggleDemo() {
-    if (demo && !confirm('Remove all sample data? Your own services, team, clients and bookings are not touched.')) return
+    if (demo && !(await askConfirm({ title: 'Remove all sample data?', body: 'Your own services, team, clients and bookings are not touched.', confirmLabel: 'Remove sample data', danger: true }))) return
     setBusy(true)
     const { error } = await createClient().rpc(demo ? 'demo_data_clear' : 'demo_data_load')
     setBusy(false)

@@ -165,7 +165,7 @@ export default function ClientsPage() {
           <h1 className="flex items-center gap-2 text-2xl font-bold text-gray-900"><Users className="h-6 w-6 text-primary" /> Clients</h1>
           <p className="mt-0.5 text-sm text-gray-500">Every client, their history and what they’re worth — one profile per phone number.</p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button variant="outline" onClick={exportCsv} disabled={!filtered.length} className="gap-1.5"><Download className="size-4" /> Export{anyFilter ? ' list' : ''}</Button>
           {canEditClients && <Button variant="outline" onClick={() => setImportOpen(true)} className="gap-1.5"><FileSpreadsheet className="size-4" /> Import / update</Button>}
           {canEditClients && <Button onClick={() => setAddOpen(true)} className="gap-1.5"><UserPlus className="size-4" /> Add client</Button>}

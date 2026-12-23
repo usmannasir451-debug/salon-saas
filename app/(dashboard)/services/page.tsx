@@ -20,6 +20,7 @@ import { ServiceOptionsDialog } from '@/components/services/ServiceOptionsDialog
 import { CategoriesDialog, type Category } from '@/components/services/CategoriesDialog'
 import { BrandLoader } from '@/components/brand/BrandLoader'
 import { BulkImportDialog } from '@/components/import/BulkImportDialog'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 const emptyServiceForm = { name: '', duration: '', price: '', category_id: '', description: '', processing: '', finishing: '', buffer_before: '', buffer_after: '' }
 type ServiceRow = Service & { category_id?: string | null; description?: string | null; processing_minutes?: number; finishing_minutes?: number; buffer_before?: number; buffer_after?: number; online_bookable?: boolean }
@@ -30,6 +31,7 @@ const minutes = (v: string) => (v.trim() === '' ? 0 : Math.round(Number(v)))
 const emptyDealForm = { name: '', description: '', price: '', validity_days: '', service_ids: [] as string[] }
 
 export default function ServicesPage() {
+  const askConfirm = useConfirm()
   const { role, ownerId, isOwner, permissions } = useUserContext()
   const canManageSvc = can({ isOwner, role, permissions }, 'services_manage')
   const canDeleteSvc = can({ isOwner, role, permissions }, 'services_delete')
@@ -189,7 +191,7 @@ export default function ServicesPage() {
   }
 
   async function handleDeleteService(id: string) {
-    if (!confirm('Delete this service? This cannot be undone.')) return
+    if (!(await askConfirm({ title: 'Delete this service?', body: 'It’s removed from your menu and booking page. Past sales keep its name and amount in your reports.', confirmLabel: 'Delete', danger: true }))) return
     setDeleting(id)
     const supabase = createClient()
     const { error } = await supabase.from('services').delete().eq('id', id)
@@ -270,7 +272,7 @@ export default function ServicesPage() {
   }
 
   async function handleDeleteDeal(id: string) {
-    if (!confirm('Delete this deal?')) return
+    if (!(await askConfirm({ title: 'Delete this deal?', body: 'It can no longer be chosen at checkout. Past sales are not changed.', confirmLabel: 'Delete', danger: true }))) return
     setDeleting(id)
     const supabase = createClient()
     const { error } = await supabase.from('deals').delete().eq('id', id)
@@ -295,7 +297,7 @@ export default function ServicesPage() {
       </div>
 
       <Tabs defaultValue="services">
-        <TabsList className="mb-6">
+        <TabsList className="mb-6 max-w-full justify-start overflow-x-auto [&>*]:shrink-0">
           <TabsTrigger value="services" className="gap-2">
             <Scissors className="w-4 h-4" /> Services ({services.length})
           </TabsTrigger>

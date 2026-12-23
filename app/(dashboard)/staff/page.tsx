@@ -21,6 +21,7 @@ import { BrandLoader } from '@/components/brand/BrandLoader'
 import { BulkImportDialog } from '@/components/import/BulkImportDialog'
 import { StaffPhoto, uploadStaffPhoto } from '@/components/staff/StaffPhoto'
 import { StaffAvatar } from '@/components/StaffAvatar'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 const SALARY_TYPES: { value: SalaryType; label: string; color: string }[] = [
   { value: 'fixed',      label: 'Fixed',      color: 'bg-blue-50 text-blue-700 border-blue-200' },
@@ -48,6 +49,7 @@ const emptyForm = {
 }
 
 export default function StaffPage() {
+  const askConfirm = useConfirm()
   const { role, ownerId, isOwner, permissions, branchIds } = useUserContext()
   const canManageStaff = can({ isOwner, role, permissions }, 'staff_manage')
   const [importOpen, setImportOpen] = useState(false)
@@ -240,7 +242,7 @@ export default function StaffPage() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Remove this staff member? This cannot be undone.')) return
+    if (!(await askConfirm({ title: 'Remove this staff member?', body: 'They’re removed from your team and booking page. Their past sales stay in your reports.', confirmLabel: 'Remove', danger: true }))) return
     setDeleting(id)
     const supabase = createClient()
     const { error } = await supabase.from('staff').delete().eq('id', id)

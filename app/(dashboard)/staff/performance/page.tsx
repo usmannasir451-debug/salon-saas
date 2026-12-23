@@ -313,7 +313,7 @@ export default function StaffPerformancePage() {
         ))}
       </div>
 
-      <div className="grid lg:grid-cols-5 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-5 gap-6">
         {/* Staff Table */}
         <div className="lg:col-span-3">
           <Card>

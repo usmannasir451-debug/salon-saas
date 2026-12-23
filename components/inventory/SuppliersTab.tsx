@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import type { InvItem, Supplier } from '@/lib/inventory'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 export type PurchaseRow = {
   id: string; kind: 'purchase' | 'return'; supplier_id: string | null; branch_id: string | null; reference: string | null
@@ -73,6 +74,7 @@ export default function SuppliersTab({ ownerId, suppliers, items, purchases, can
 function SupplierDialog({ ownerId, supplier, canDelete, onClose, onSaved }: {
   ownerId: string; supplier: Supplier | null; canDelete: boolean; onClose: () => void; onSaved: () => void
 }) {
+  const askConfirm = useConfirm()
   const [f, setF] = useState({
     name: supplier?.name ?? '', contact_name: supplier?.contact_name ?? '', phone: supplier?.phone ?? '', email: supplier?.email ?? '',
     address: supplier?.address ?? '', notes: supplier?.notes ?? '', is_active: supplier?.is_active ?? true,
@@ -98,7 +100,7 @@ function SupplierDialog({ ownerId, supplier, canDelete, onClose, onSaved }: {
   }
 
   async function remove() {
-    if (!supplier || !window.confirm(`Delete ${supplier.name}? Past purchases are kept but will no longer show the supplier.`)) return
+    if (!supplier || !(await askConfirm({ title: `Delete ${supplier.name}?`, body: 'Past purchases are kept but will no longer show the supplier.', confirmLabel: 'Delete', danger: true }))) return
     const { error } = await createClient().from('suppliers').delete().eq('id', supplier.id)
     if (error) { toast.error(error.message); return }
     toast.success('Supplier deleted')

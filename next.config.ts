@@ -1,7 +1,28 @@
 import type { NextConfig } from "next";
 
+// M-3 (pre-launch audit): security headers.
+// Applied to every route.
+const baseHeaders = [
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=()" },
+  { key: "Strict-Transport-Security", value: "max-age=31536000" },
+];
+
+// Clickjacking protection: no other site may frame the app. The public booking page
+// (/book/...) is left frameable so a salon can embed it on its own website.
+const noFrameHeaders = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
+];
+
 const nextConfig: NextConfig = {
-  /* config options here */
+  async headers() {
+    return [
+      { source: "/:path*", headers: baseHeaders },
+      { source: "/((?!book/).*)", headers: noFrameHeaders },
+    ];
+  },
 };
 
 export default nextConfig;

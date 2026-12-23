@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import Sidebar from '@/components/Sidebar'
 import FloatingWalkIn from '@/components/FloatingWalkIn'
 import { RoleProvider, type UserCtx } from '@/components/RoleContext'
+import { ConfirmProvider } from '@/components/ConfirmProvider'
 import { PermissionGuard } from '@/components/PermissionGuard'
 import { resolveFeatures } from '@/lib/features-core'
 import type { UserRole } from '@/lib/types'
@@ -71,6 +72,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       {/* pinned sidebar is restored before the first paint, so the page doesn't jump */}
       <script dangerouslySetInnerHTML={{ __html: "try{document.documentElement.dataset.sidebar=localStorage.getItem('sf.sidebar.pinned')==='1'?'pinned':'rail'}catch(e){}" }} />
       <RoleProvider value={ctx}>
+      <ConfirmProvider>
         <Sidebar
           salonName={profile?.salon_name ?? undefined}
           salonLogoUrl={profile?.salon_logo_url ?? undefined}
@@ -94,6 +96,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
           </footer>
         </div>
         {!setupMode && <FloatingWalkIn />}
+      </ConfirmProvider>
       </RoleProvider>
     </div>
   )

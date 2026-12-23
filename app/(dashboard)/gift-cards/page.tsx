@@ -13,6 +13,7 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { SellGiftCardDialog } from '@/components/checkout/GiftCardDialogs'
 import { Gift, Loader2, Plus, Search } from 'lucide-react'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 type Card = { id: string; code: string; initial_amount: number; balance: number; status: 'active' | 'void'; recipient_name: string | null
   purchaser_name: string | null; purchaser_phone: string | null; expires_on: string | null; payment_method: string | null; created_at: string }
@@ -21,6 +22,7 @@ type Tx = { id: string; kind: 'issue' | 'redeem' | 'reverse' | 'void'; amount: n
 const KIND: Record<Tx['kind'], string> = { issue: 'Sold', redeem: 'Used at checkout', reverse: 'Put back', void: 'Cancelled' }
 
 export default function GiftCardsPage() {
+  const askConfirm = useConfirm()
   const { ownerId, isOwner, role, permissions } = useUserContext()
   const { formatAmount } = useCurrency()
   const [cards, setCards] = useState<Card[] | null>(null)
@@ -71,7 +73,7 @@ export default function GiftCardsPage() {
   const sold = (cards ?? []).reduce((a, c) => a + c.initial_amount, 0)
 
   async function voidCard(c: Card) {
-    if (!confirm(`Cancel gift card ${c.code}? Its ${formatAmount(c.balance)} balance can no longer be used. Refund the buyer separately if needed.`)) return
+    if (!(await askConfirm({ title: `Cancel gift card ${c.code}?`, body: `Its ${formatAmount(c.balance)} balance can no longer be used. Refund the buyer separately if needed.`, confirmLabel: 'Cancel card', cancelLabel: 'Keep card', danger: true }))) return
     const { error } = await createClient().rpc('gift_card_void', { p_card: c.id })
     if (error) { toast.error(error.message.includes('NOT_ALLOWED') ? 'Only owners and managers can cancel gift cards' : error.message); return }
     toast.success('Gift card cancelled'); setOpen(null); void load()

@@ -59,6 +59,7 @@ import {
 } from 'lucide-react'
 import { BrandLoader } from '@/components/brand/BrandLoader'
 import { StaffAvatar } from '@/components/StaffAvatar'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 type ServiceRef = { id: string; name: string; price: number; duration: number }
 
@@ -126,6 +127,7 @@ function getServicesTotal(svcs: ServiceRef[]): number {
 }
 
 export default function AppointmentsPage() {
+  const askConfirm = useConfirm()
   const phonePrefix = usePhonePrefix()
   const { role, ownerId, staffId, branchIds } = useUserContext()
   const router = useRouter()
@@ -429,7 +431,7 @@ export default function AppointmentsPage() {
         staffId: form.staff_id, date: form.appointment_date, time: form.appointment_time, durationMin, excludeId: editingId,
         serviceIds: allServiceIds,
       })
-      if (conflicts.length && !window.confirm(conflictMessage(staff.find((s) => s.id === form.staff_id)?.name, conflicts))) {
+      if (conflicts.length && !(await askConfirm({ title: 'Double booking', body: <div className="whitespace-pre-line">{conflictMessage(staff.find((s) => s.id === form.staff_id)?.name, conflicts)}</div>, confirmLabel: 'Book anyway' }))) {
         setSaving(false)
         return
       }
@@ -466,7 +468,7 @@ export default function AppointmentsPage() {
       if (!['cancelled', 'no_show'].includes(form.status)) {
         for (const b of blocks) {
           const conflicts = await findConflicts(supabase, { staffId: b.staffId, date: form.appointment_date, time: addMinutes(form.appointment_time, b.offset), durationMin: b.duration || 30, excludeId: null, serviceIds: b.serviceIds })
-          if (conflicts.length && !window.confirm(conflictMessage(staff.find((x) => x.id === b.staffId)?.name, conflicts))) { setSaving(false); return }
+          if (conflicts.length && !(await askConfirm({ title: 'Double booking', body: <div className="whitespace-pre-line">{conflictMessage(staff.find((x) => x.id === b.staffId)?.name, conflicts)}</div>, confirmLabel: 'Book anyway' }))) { setSaving(false); return }
         }
       }
       const group = blocks.length > 1 ? (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : null) : null
@@ -555,7 +557,7 @@ export default function AppointmentsPage() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Delete this appointment?')) return
+    if (!(await askConfirm({ title: 'Delete this appointment?', body: 'This can’t be undone.', confirmLabel: 'Delete', danger: true }))) return
     setDeleting(id)
     const supabase = createClient()
     const apptToDelete = appointments.find((a) => a.id === id)

@@ -28,10 +28,12 @@ import {
   CalendarDays,
 } from 'lucide-react'
 import { BrandLoader } from '@/components/brand/BrandLoader'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 const emptyForm = { name: '', address: '', phone: '' }
 
 export default function BranchesPage() {
+  const askConfirm = useConfirm()
   const { role, ownerId } = useUserContext()
   const router = useRouter()
 
@@ -121,7 +123,7 @@ export default function BranchesPage() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Delete this branch? Appointments linked to it will become unassigned.')) return
+    if (!(await askConfirm({ title: 'Delete this branch?', body: 'Appointments linked to it will become unassigned.', confirmLabel: 'Delete', danger: true }))) return
     setDeleting(id)
     const supabase = createClient()
     const { error } = await supabase.from('branches').delete().eq('id', id)

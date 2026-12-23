@@ -223,7 +223,7 @@ export default function OrdersPage() {
               <p className="mt-1 text-sm text-gray-500">Try a wider date range or clear a filter.</p>
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-gray-200 bg-white">
+            <div className="relative overflow-x-auto rounded-lg border border-gray-200 bg-white">
               <table className="w-full min-w-[860px] text-sm">
                 <thead className="border-b border-gray-200 text-left">
                   <tr>

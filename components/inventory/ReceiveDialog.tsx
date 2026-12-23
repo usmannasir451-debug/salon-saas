@@ -10,6 +10,7 @@ import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { qtyText } from '@/lib/inventory'
 import { grnNumber, poError, poNumber, remaining, validateReceipt, type PORow, type ReceiveDraft } from '@/lib/purchase-orders'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 /**
  * A delivery arrived against an order: record what actually came (part deliveries, more or less than
@@ -22,6 +23,7 @@ export default function ReceiveDialog({ order, supplierName, formatAmount, onClo
   onClose: () => void
   onSaved: (purchaseId: string, status: string) => void
 }) {
+  const askConfirm = useConfirm()
   const sorted = useMemo(() => [...order.purchase_order_lines].sort((a, b) => a.sort - b.sort), [order])
   // a fresh key per delivery: sending the same delivery twice (double click, retry) is recorded once
   const [clientKey] = useState(() => (typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`))
@@ -39,7 +41,7 @@ export default function ReceiveDialog({ order, supplierName, formatAmount, onClo
   async function save() {
     const v = validateReceipt(lines, sorted.map((l) => ({ id: l.id, name: l.name, quantity: Number(l.quantity), received: Number(l.received) })))
     if ('error' in v) { toast.error(v.error); return }
-    if (v.over.length && !window.confirm(`More than ordered arrived for: ${v.over.join(', ')}.\n\nAdd the extra to stock as well?`)) return
+    if (v.over.length && !(await askConfirm({ title: 'More than ordered arrived', body: `More than ordered arrived for: ${v.over.join(', ')}. Add the extra to stock as well?`, confirmLabel: 'Add to stock' }))) return
     setSaving(true)
     const { data, error } = await createClient().rpc('po_receive', {
       p: { po_id: order.id, client_key: clientKey, received_on: date, reference: reference.trim() || null, notes: notes.trim() || null,

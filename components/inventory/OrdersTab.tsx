@@ -11,6 +11,7 @@ import { qtyText, type Supplier } from '@/lib/inventory'
 import { grnNumber, poError, poNumber, PO_STATUS, receiveProgress, type PORow, type POStatus } from '@/lib/purchase-orders'
 import { selectCls, type BranchLite } from './shared'
 import { openPrint } from './DocViewDialog'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 export type GRNLite = { id: string; po_id: string | null; grn_number: number | null; purchased_on: string; total: number; reference: string | null }
 type Filter = 'open' | 'all' | POStatus
@@ -22,6 +23,7 @@ export default function OrdersTab({ orders, grns, suppliers, branches, canManage
   onNew: () => void; onEdit: (o: PORow) => void; onReceive: (o: PORow) => void
   onView: (kind: 'po' | 'grn', id: string) => void; onSend: (o: PORow) => void; onChanged: () => void
 }) {
+  const askConfirm = useConfirm()
   const [filter, setFilter] = useState<Filter>('open')
   const [q, setQ] = useState('')
   const [open, setOpen] = useState<string | null>(null)
@@ -53,7 +55,7 @@ export default function OrdersTab({ orders, grns, suppliers, branches, canManage
     const msg = action === 'cancel'
       ? `Cancel ${poNumber(o.number)}? The supplier’s link will show it as cancelled.`
       : `Close ${poNumber(o.number)}? Nothing more will be received on it — use this when the rest isn’t coming.`
-    if (!window.confirm(msg)) return
+    if (!(await askConfirm({ title: action === 'cancel' ? `Cancel ${poNumber(o.number)}?` : `Close ${poNumber(o.number)}?`, body: msg.slice(msg.indexOf('?') + 2), confirmLabel: action === 'cancel' ? 'Cancel order' : 'Close order', cancelLabel: 'Keep it open', danger: action === 'cancel' }))) return
     const reason = action === 'close' ? window.prompt('Why is the rest not coming? (optional)', 'Supplier couldn’t supply the rest') : window.prompt('Reason (optional)', '')
     if (reason === null) return
     setBusy(o.id)

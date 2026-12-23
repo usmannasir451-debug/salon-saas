@@ -78,8 +78,10 @@ type WalkInRow = {
 
 type WalkInServiceRow = {
   walk_in_id: string
-  service_id: string
-  quantity: number
+  service_id: string | null
+  price?: number | null
+  /** name saved on the sale line when its service is later deleted */
+  service_name?: string | null
   services?: { id: string; name: string; price: number } | null
 }
 
@@ -414,11 +416,15 @@ export default function DashboardPage() {
 
       let walkInServices: WalkInServiceRow[] = []
       if (walkInIds.length > 0) {
-        const { data: wisData } = await supabase
-          .from('walk_in_services')
-          .select('walk_in_id, service_id, quantity, services(id, name, price)')
-          .in('walk_in_id', walkInIds)
-        walkInServices = (wisData as unknown as WalkInServiceRow[]) ?? []
+        // L-3: walk_in_services has no quantity column (one row per service); fetch in chunks so a
+        // busy month's id list can't exceed URL limits.
+        for (let i = 0; i < walkInIds.length; i += 200) {
+          const { data: wisData } = await supabase
+            .from('walk_in_services')
+            .select('walk_in_id, service_id, price, service_name, services(id, name, price)')
+            .in('walk_in_id', walkInIds.slice(i, i + 200))
+          walkInServices = walkInServices.concat((wisData as unknown as WalkInServiceRow[]) ?? [])
+        }
       }
 
       // gift cards sold in the period; refunded ones drop out (older databases: no gift cards → nothing shown)
@@ -787,14 +793,13 @@ export default function DashboardPage() {
     })
 
     currentPeriod.walkInServices
-      .filter(wis => wiIds.has(wis.walk_in_id) && wis.services)
+      .filter(wis => wiIds.has(wis.walk_in_id) && (wis.services || wis.service_name))
       .forEach(wis => {
-        const name = wis.services!.name
-        const qty  = Number(wis.quantity ?? 1)
-        const rev  = Number(wis.services!.price ?? 0) * qty
+        const name = wis.services?.name ?? wis.service_name ?? 'Deleted service'
+        const rev  = Number(wis.price ?? wis.services?.price ?? 0)
         const prev = map.get(name)
-        if (prev) { prev.count += qty; prev.revenue += rev }
-        else map.set(name, { name, count: qty, revenue: rev })
+        if (prev) { prev.count += 1; prev.revenue += rev }
+        else map.set(name, { name, count: 1, revenue: rev })
       })
 
     return Array.from(map.values()).sort((a, b) => b.count - a.count).slice(0, 5)

@@ -13,6 +13,8 @@
   <url><loc>https://snip-force.com/features/calendar</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://snip-force.com/features/appointments</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://snip-force.com/features/walk-ins</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://snip-force.com/features/walk-in-queue</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
+  <url><loc>https://snip-force.com/features/inventory</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://snip-force.com/features/pos</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://snip-force.com/features/payments</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>
   <url><loc>https://snip-force.com/features/online-booking</loc><changefreq>monthly</changefreq><priority>0.8</priority></url>

@@ -43,6 +43,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { cn } from '@/lib/utils'
 import { BrandLoader } from '@/components/brand/BrandLoader'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 // ──────────────── Types ────────────────
 
@@ -222,6 +223,7 @@ async function withInvoiceNos(rows: TodayOrder[]): Promise<TodayOrder[]> {
 // ──────────────── Main Component ────────────────
 
 export default function WalkInPage() {
+  const askConfirm = useConfirm()
   const { role, ownerId, permissions, branchIds: myBranchIds, isOwner } = useUserContext()
   const permCtx = { isOwner, role, permissions }
   const canRefund = can(permCtx, 'orders_refund')
@@ -743,7 +745,7 @@ export default function WalkInPage() {
     void loadHeld()
   }
   async function discardHeld(c: HeldCart) {
-    if (!window.confirm(`Discard the held order "${c.label || c.client_name || 'order'}"? This can’t be undone.`)) return
+    if (!(await askConfirm({ title: 'Discard this held order?', body: `“${c.label || c.client_name || 'Order'}” will be removed. This can’t be undone.`, confirmLabel: 'Discard', danger: true }))) return
     setHeldBusy(c.id)
     const { error } = await createClient().rpc('discard_held_cart', { p_id: c.id })
     setHeldBusy(null)

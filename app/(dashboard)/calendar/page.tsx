@@ -26,6 +26,7 @@ import {
 import { Ban, Check, ChevronLeft, ChevronRight, Clock3, Globe, ListOrdered, Loader2, Plus, RefreshCw } from 'lucide-react'
 import { StaffAvatar } from '@/components/StaffAvatar'
 import { calendarWindows, fromRow, sessionsOf } from '@/lib/hours'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 // ─── Layout constants ────────────────────────────────────────────────────────
 const PX_PER_MIN = 1.6        // 96px per hour, 24px per 15 min
@@ -60,6 +61,7 @@ function readPref<T extends string>(key: string, allowed: readonly T[]): T | nul
 function writePref(key: string, v: string) { try { localStorage.setItem(key, v) } catch { /* private mode */ } }
 
 export default function CalendarPage() {
+  const askConfirm = useConfirm()
   const router = useRouter()
   const { role, ownerId, staffId: myStaffId, isOwner, branchIds } = useUserContext()
   const staffRole = role === 'staff' && !!myStaffId
@@ -398,7 +400,7 @@ export default function CalendarPage() {
         durationMin: d.mode === 'resize' ? d.dur : apptDuration(next), excludeId: a.id,
         serviceIds: apptServices(next).map((x) => x.id),
       })
-      if (conflicts.length && !window.confirm(conflictMessage(staffName(next.staff_id), conflicts))) { setDrag(null); return }
+      if (conflicts.length && !(await askConfirm({ title: 'Double booking', body: <div className="whitespace-pre-line">{conflictMessage(staffName(next.staff_id), conflicts)}</div>, confirmLabel: 'Move anyway' }))) { setDrag(null); return }
     }
 
     setAppts((list) => list.map((x) => (x.id === a.id ? next : x)))
@@ -481,7 +483,7 @@ export default function CalendarPage() {
   }
 
   async function removeAppt() {
-    if (!selected || !window.confirm(`Delete ${selected.client_name}'s appointment? This can't be undone.`)) return
+    if (!selected || !(await askConfirm({ title: `Delete ${selected.client_name}’s appointment?`, body: 'This can’t be undone.', confirmLabel: 'Delete', danger: true }))) return
     setBusy(true)
     const supabase = createClient()
     await supabase.from('appointment_services').delete().eq('appointment_id', selected.id)

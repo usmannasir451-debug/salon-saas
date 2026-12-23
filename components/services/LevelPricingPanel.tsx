@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Loader2, Plus, Trash2, Layers } from 'lucide-react'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 type Level = { id: string; name: string; sort: number }
 type Svc = { id: string; name: string; price: number }
@@ -18,6 +19,7 @@ type Svc = { id: string; name: string; price: number }
 export function LevelPricingPanel({ ownerId, isOwner, services, money, currency }: {
   ownerId: string; isOwner: boolean; services: Svc[]; money: (n: number) => string; currency: string
 }) {
+  const askConfirm = useConfirm()
   const [ready, setReady] = useState<'loading' | 'missing' | 'ok'>('loading')
   const [enabled, setEnabled] = useState(false)
   const [levels, setLevels] = useState<Level[]>([])
@@ -69,7 +71,7 @@ export function LevelPricingPanel({ ownerId, isOwner, services, money, currency 
   }
 
   async function removeLevel(l: Level) {
-    if (!confirm(`Remove the “${l.name}” level? Its prices are deleted and staff on this level go back to normal prices.`)) return
+    if (!(await askConfirm({ title: `Remove the “${l.name}” level?`, body: 'Its prices are deleted and staff on this level go back to normal prices.', confirmLabel: 'Remove', danger: true }))) return
     const { error } = await createClient().from('staff_levels').delete().eq('id', l.id)
     if (error) { toast.error(error.message); return }
     setLevels((ls) => ls.filter((x) => x.id !== l.id))

@@ -17,6 +17,7 @@ import {
   Building2, Check, Copy, Eye, KeyRound, Loader2, Lock, Pencil, Plus, ShieldCheck, Trash2, UserCog, UserPlus, Users,
 } from 'lucide-react'
 import { PERMISSION_GROUPS, PERM_LABEL, ROLE_TEMPLATES, OWNER_ONLY, togglePerm } from '@/lib/permissions'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 type Role = {
   id: string; name: string; description: string | null; permissions: string[]
@@ -39,6 +40,7 @@ function genPassword() {
 }
 
 export default function TeamPage() {
+  const askConfirm = useConfirm()
   const { ownerId, isOwner } = useUserContext()
   const [tab, setTab] = useState<'users' | 'roles'>('users')
   const [roles, setRoles] = useState<Role[]>([])
@@ -96,7 +98,7 @@ export default function TeamPage() {
     void load()
   }
   async function remove(m: Member) {
-    if (!window.confirm(`Remove ${m.display_name || m.email}? They will no longer be able to sign in.`)) return
+    if (!(await askConfirm({ title: `Remove ${m.display_name || m.email}?`, body: 'They will no longer be able to sign in.', confirmLabel: 'Remove', danger: true }))) return
     const res = await deleteTeamMember(m.id)
     if (res.error) { toast.error(res.error); return }
     toast.success('User removed'); void load()
@@ -356,6 +358,7 @@ function UserDialog({ member, roles, branches, staff, onClose, onCreated }: {
 function RoleDialog({ role, template, ownerId, inUse, onClose, onSaved }: {
   role: Role | null; template: (typeof ROLE_TEMPLATES)[number] | null; ownerId: string; inUse: number; onClose: () => void; onSaved: () => void
 }) {
+  const askConfirm = useConfirm()
   const [name, setName] = useState(role?.name ?? template?.name ?? '')
   const [description, setDescription] = useState(role?.description ?? template?.description ?? '')
   const [perms, setPerms] = useState<string[]>(role?.permissions ?? template?.permissions ?? ['calendar', 'appointments'])
@@ -379,7 +382,7 @@ function RoleDialog({ role, template, ownerId, inUse, onClose, onSaved }: {
   async function remove() {
     if (!role) return
     if (inUse > 0) { toast.error('Move its users to another role first'); return }
-    if (!window.confirm(`Delete the role “${role.name}”?`)) return
+    if (!(await askConfirm({ title: `Delete the role “${role.name}”?`, confirmLabel: 'Delete', danger: true }))) return
     const { error } = await createClient().from('team_roles').delete().eq('id', role.id)
     if (error) { toast.error(error.message); return }
     toast.success('Role deleted'); onSaved()

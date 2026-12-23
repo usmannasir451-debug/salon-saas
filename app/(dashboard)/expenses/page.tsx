@@ -23,6 +23,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
 } from 'recharts'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 // ─── Preset categories ────────────────────────────────────────────────────────
 
@@ -66,6 +67,7 @@ const emptyForm = {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function ExpensesPage() {
+  const askConfirm = useConfirm()
   const { ownerId, isOwner, branchIds } = useUserContext()
   const { formatAmount } = useCurrency()
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -271,7 +273,7 @@ export default function ExpensesPage() {
   }
 
   async function handleDelete(id: string) {
-    if (!confirm('Delete this expense?')) return
+    if (!(await askConfirm({ title: 'Delete this expense?', body: 'It’s removed from your expenses and profit reports. This can’t be undone.', confirmLabel: 'Delete', danger: true }))) return
     setDeleting(id)
     const supabase = createClient()
     const { error } = await supabase.from('expenses').delete().eq('id', id)

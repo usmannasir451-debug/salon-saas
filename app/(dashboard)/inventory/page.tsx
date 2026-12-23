@@ -32,6 +32,7 @@ import { ShareDocDialog } from '@/components/inventory/ShareDocDialog'
 import { Pagination, usePaged } from '@/components/ui/pagination'
 import type { PORow, PurchaseDoc } from '@/lib/purchase-orders'
 import { can } from '@/lib/permissions'
+import { useConfirm } from '@/components/ConfirmProvider'
 
 type Movement = {
   id: string; item_id: string; adjustment: number; reason: string; adjusted_by: string | null
@@ -43,6 +44,7 @@ type Tab = 'dashboard' | 'products' | 'orders' | 'purchases' | 'suppliers' | 'hi
 const LOC_KEY = 'sf.inventoryLocation'
 
 export default function InventoryPage() {
+  const askConfirm = useConfirm()
   const { ownerId, role, isOwner, permissions } = useUserContext()
   const { formatAmount } = useCurrency()
   const canManage = can({ isOwner, role, permissions }, 'inventory_manage')
@@ -189,7 +191,7 @@ export default function InventoryPage() {
   }
 
   async function remove(it: InvItem) {
-    if (!window.confirm(`Delete ${it.name}? Its stock history is kept, but it will no longer be deducted by services.`)) return
+    if (!(await askConfirm({ title: `Delete ${it.name}?`, body: 'Its stock history and past costs are kept, but services will no longer use it up.', confirmLabel: 'Delete', danger: true }))) return
     const { error } = await createClient().from('inventory_items').delete().eq('id', it.id)
     if (error) { toast.error(error.message); return }
     toast.success('Product deleted')

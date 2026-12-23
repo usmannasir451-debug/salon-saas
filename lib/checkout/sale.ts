@@ -108,6 +108,7 @@ const MESSAGES: Record<string, string> = {
   APPOINTMENT_ALREADY_BILLED: 'This appointment has already been checked out. Open it from Orders to view or refund the sale.',
   APPOINTMENT_CANCELLED: 'This appointment was cancelled, so it can’t be checked out. Re-book it first.',
   LOYALTY_DIRECT_EDIT: 'Loyalty points can only change through checkout or a refund.',
+  ACCOUNT_INACTIVE: 'Your subscription isn’t active, so new sales can’t be taken. The salon owner can renew it in Plan & billing.',
 }
 
 export const SPLIT_NEEDS_UPDATE = 'Split payments need the 12 Dec database update (20261212_split_payments_hold.sql). Take one payment method for now.'
