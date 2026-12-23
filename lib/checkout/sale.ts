@@ -105,6 +105,9 @@ const MESSAGES: Record<string, string> = {
   INVALID_DISCOUNT: 'That discount is more than the bill. Lower it and try again.',
   TAX_SETTINGS_CHANGED: 'Tax rates were changed in Settings. Refresh the page and try again.',
   INVALID_TAX: 'The tax on this sale doesn’t add up. Refresh the page and try again.',
+  APPOINTMENT_ALREADY_BILLED: 'This appointment has already been checked out. Open it from Orders to view or refund the sale.',
+  APPOINTMENT_CANCELLED: 'This appointment was cancelled, so it can’t be checked out. Re-book it first.',
+  LOYALTY_DIRECT_EDIT: 'Loyalty points can only change through checkout or a refund.',
 }
 
 export const SPLIT_NEEDS_UPDATE = 'Split payments need the 12 Dec database update (20261212_split_payments_hold.sql). Take one payment method for now.'

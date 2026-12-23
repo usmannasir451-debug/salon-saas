@@ -154,6 +154,7 @@ export default function MembershipsPage() {
   const [pkgForm, setPkgForm] = useState<PkgFormData>(emptyPkgForm())
   const [savingPkg, setSavingPkg] = useState(false)
   const [deletingPkgId, setDeletingPkgId] = useState<string | null>(null)
+  const [confirmDel, setConfirmDel] = useState<{ kind: 'plan' | 'pkg'; id: string; name: string } | null>(null)
   const [togglingPkgId, setTogglingPkgId] = useState<string | null>(null)
 
   // Members
@@ -379,8 +380,10 @@ export default function MembershipsPage() {
     setDeletingPlanId(id)
     const supabase = createClient()
     const { error } = await supabase.from('membership_plans').delete().eq('id', id)
-    if (error) toast.error('Failed to delete plan')
-    else { toast.success('Plan deleted'); setPlans(prev => prev.filter(p => p.id !== id)) }
+    if (error) {
+      if (/PLAN_IN_USE/.test(error.message)) toast.error('Members are on this plan, so it can’t be deleted. Switch it off instead to stop new sign-ups — existing members and their history stay intact.')
+      else toast.error('Failed to delete plan')
+    } else { toast.success('Plan deleted'); setPlans(prev => prev.filter(p => p.id !== id)) }
     setDeletingPlanId(null)
   }
 
@@ -448,8 +451,10 @@ export default function MembershipsPage() {
     setDeletingPkgId(id)
     const supabase = createClient()
     const { error } = await supabase.from('packages').delete().eq('id', id)
-    if (error) toast.error('Failed to delete package')
-    else { toast.success('Package deleted'); setPackages(prev => prev.filter(p => p.id !== id)) }
+    if (error) {
+      if (/PACKAGE_IN_USE/.test(error.message)) toast.error('Customers hold this package, so it can’t be deleted. Switch it off instead to stop new sales — existing packages and their history stay intact.')
+      else toast.error('Failed to delete package')
+    } else { toast.success('Package deleted'); setPackages(prev => prev.filter(p => p.id !== id)) }
     setDeletingPkgId(null)
   }
 
@@ -887,7 +892,7 @@ export default function MembershipsPage() {
                           <Edit className="w-4 h-4 text-gray-400 hover:text-gray-600" />
                         </button>
                         <button
-                          onClick={() => deletePlan(plan.id)}
+                          onClick={() => setConfirmDel({ kind: 'plan', id: plan.id, name: plan.name })}
                           disabled={deletingPlanId === plan.id}
                           className="p-1.5 rounded-lg hover:bg-red-50 transition-colors"
                         >
@@ -995,7 +1000,7 @@ export default function MembershipsPage() {
                           <Edit className="w-4 h-4 text-gray-400 hover:text-gray-600" />
                         </button>
                         <button
-                          onClick={() => deletePkg(pkg.id)}
+                          onClick={() => setConfirmDel({ kind: 'pkg', id: pkg.id, name: pkg.name })}
                           disabled={deletingPkgId === pkg.id}
                           className="p-1.5 rounded-lg hover:bg-red-50 transition-colors"
                         >
@@ -1657,6 +1662,27 @@ export default function MembershipsPage() {
             <Button variant="outline" size="sm" onClick={() => setRenewing(null)}>Cancel</Button>
             <Button size="sm" onClick={renewMembership} disabled={renewSaving} className="gap-1.5">
               {renewSaving && <Loader2 className="w-4 h-4 animate-spin" />} Record payment & renew
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={!!confirmDel} onOpenChange={(o) => { if (!o) setConfirmDel(null) }}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete {confirmDel?.kind === 'plan' ? 'plan' : 'package'}?</DialogTitle>
+          </DialogHeader>
+          <p className="text-sm text-gray-600">
+            Delete <span className="font-medium text-gray-900">{confirmDel?.name}</span>? This can’t be undone.
+            If any {confirmDel?.kind === 'plan' ? 'member is on this plan' : 'customer holds this package'}, it can’t be
+            deleted — switch it off instead, which keeps their balance and history.
+          </p>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmDel(null)}>Cancel</Button>
+            <Button
+              variant="destructive"
+              onClick={() => { const d = confirmDel; setConfirmDel(null); if (d?.kind === 'plan') deletePlan(d.id); else if (d?.kind === 'pkg') deletePkg(d.id) }}
+            >
+              Delete
             </Button>
           </DialogFooter>
         </DialogContent>

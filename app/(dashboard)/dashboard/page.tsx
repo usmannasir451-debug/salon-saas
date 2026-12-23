@@ -8,6 +8,7 @@ import {
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { pageAll } from '@/lib/supabase/pageAll'
 import { resolveLayout, SIZE_CLASS } from '@/lib/dashboard-layout'
 import { CustomizeDashboard, type LayoutData } from '@/components/dashboard/CustomizeDashboard'
 import { loadSplits, shareByMethod, type SplitLine } from '@/lib/checkout/split'
@@ -363,18 +364,18 @@ export default function DashboardPage() {
     async (r: { from: string; to: string }): Promise<PeriodData> => {
       const supabase = createClient()
       const [apptRes, walkInRes, expenseRes, memTxRes, loyaltyRes] = await Promise.all([
-        supabase
+        pageAll(() => supabase
           .from('appointments')
           .select('id, client_name, client_phone, service_id, staff_id, branch_id, appointment_date, appointment_time, status, payment_method, total_amount, discount_amount, services(id, name, price), staff(id, name)')
           .eq('user_id', ownerId)
           .gte('appointment_date', r.from)
-          .lte('appointment_date', r.to),
-        supabase
+          .lte('appointment_date', r.to)),
+        pageAll(() => supabase
           .from('walk_ins')
           .select('id, client_name, client_phone, staff_id, branch_id, total, created_at, payment_method, discount_amount, tax_amount, loyalty_redeemed, appointment_id, payment_status, service_total, product_total, gift_card_amount, staff(id, name)')
           .eq('user_id', ownerId)
           .gte('created_at', r.from + 'T00:00:00')
-          .lte('created_at', r.to + 'T23:59:59'),
+          .lte('created_at', r.to + 'T23:59:59')),
         modOn('expenses')
           ? supabase
               .from('expenses')

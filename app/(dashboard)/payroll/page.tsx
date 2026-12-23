@@ -1,7 +1,8 @@
 'use client'
 
 import { useEffect, useState, useMemo } from 'react'
-import { format, startOfMonth, endOfMonth, subMonths, parseISO } from 'date-fns'
+import { format, startOfMonth, endOfMonth, subMonths, parseISO, addDays, subDays } from 'date-fns'
+import { pageAll } from '@/lib/supabase/pageAll'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { formatMoney } from '@/lib/region'
@@ -102,28 +103,44 @@ export default function PayrollPage() {
     const monthEnd   = format(endOfMonth(selectedMonth), 'yyyy-MM-dd')
     const monthStr   = format(selectedMonth, 'yyyy-MM-01')
 
+    // A sale's month is decided in the salon's own time zone, not UTC — otherwise a
+    // late-night sale on the 1st or last day lands in the wrong month's pay. We widen
+    // the timestamp window by a day each side and keep only the rows whose local date
+    // falls in the month. (Appointments use a plain date, so they need no conversion.)
+    const { data: tzRow } = await supabase.from('profiles').select('salon_timezone').eq('id', ownerId).single()
+    const tz = (tzRow as { salon_timezone?: string | null } | null)?.salon_timezone || 'UTC'
+    const localDay = (ts: string) => { try { return new Date(ts).toLocaleDateString('en-CA', { timeZone: tz }) } catch { return (ts || '').slice(0, 10) } }
+    const inMonth = (ts?: string | null) => { const d = ts ? localDay(ts) : ''; return d >= monthStart && d <= monthEnd }
+    const winFrom = format(subDays(parseISO(monthStart), 1), 'yyyy-MM-dd') + 'T00:00:00'
+    const winTo   = format(addDays(parseISO(monthEnd), 1), 'yyyy-MM-dd') + 'T23:59:59'
+
     // Revenue per staff and attendance for the month
-    const [apptRes, walkinRes, attendanceRes] = await Promise.all([
-      supabase.from('appointments')
+    const [apptRes, walkinResAll, attendanceRes] = await Promise.all([
+      pageAll(() => supabase.from('appointments')
         .select('id, staff_id, services(price)')
         .eq('user_id', ownerId).eq('status', 'completed')
-        .gte('appointment_date', monthStart).lte('appointment_date', monthEnd),
-      supabase.from('walk_ins')
-        .select('staff_id, total, service_total, appointment_id')
+        .gte('appointment_date', monthStart).lte('appointment_date', monthEnd)),
+      pageAll(() => supabase.from('walk_ins')
+        .select('staff_id, total, service_total, appointment_id, created_at')
         .eq('user_id', ownerId).neq('payment_status', 'refunded')
-        .gte('created_at', monthStart + 'T00:00:00').lte('created_at', monthEnd + 'T23:59:59'),
+        .gte('created_at', winFrom).lte('created_at', winTo)),
       supabase.from('attendance')
         .select('staff_id, status, date')
         .eq('owner_id', ownerId)
         .gte('date', monthStart).lte('date', monthEnd),
     ])
+    type WRow = { staff_id?: string | null; total?: number | null; service_total?: number | null; appointment_id?: string | null; created_at?: string | null }
+    const walkinRes = { data: ((walkinResAll.data ?? []) as WRow[]).filter((w) => inMonth(w.created_at)) }
     // tips (paid sales only), assigned per stylist at checkout
-    const tipsRes = await supabase.from('walk_in_tips').select('staff_id, amount, walk_ins!inner(payment_status, created_at)')
+    const tipsResAll = await pageAll(() =>
+      supabase.from('walk_in_tips').select('staff_id, amount, walk_ins!inner(payment_status, created_at)')
       .eq('owner_id', ownerId).eq('walk_ins.payment_status', 'paid')
-      .gte('walk_ins.created_at', monthStart + 'T00:00:00').lte('walk_ins.created_at', monthEnd + 'T23:59:59')
+      .gte('walk_ins.created_at', winFrom).lte('walk_ins.created_at', winTo))
     const tipsMap: Record<string, number> = {}
-    for (const t of (tipsRes.error ? [] : tipsRes.data ?? []) as { staff_id: string | null; amount: number }[]) {
-      if (t.staff_id) tipsMap[t.staff_id] = Math.round(((tipsMap[t.staff_id] ?? 0) + Number(t.amount)) * 100) / 100
+    type TipRow = { staff_id: string | null; amount: number; walk_ins?: { created_at?: string | null } | { created_at?: string | null }[] }
+    for (const t of (tipsResAll.error ? [] : tipsResAll.data ?? []) as TipRow[]) {
+      const wi = Array.isArray(t.walk_ins) ? t.walk_ins[0] : t.walk_ins
+      if (t.staff_id && inMonth(wi?.created_at)) tipsMap[t.staff_id] = Math.round(((tipsMap[t.staff_id] ?? 0) + Number(t.amount)) * 100) / 100
     }
     const [hoursRes, existingRes, leaveRes] = await Promise.all([
       supabase.from('business_hours').select('*').eq('owner_id', ownerId),
@@ -182,7 +199,7 @@ export default function PayrollPage() {
         attendance_working_days: fixedBase > 0 && (hasAttendance || pay.deductedDays) ? pay.workingDays : null,
         attendance_deduction: pay.deduction > 0 ? pay.deduction : null,
         attendance_detail: fixedBase > 0 && (hasAttendance || pay.deductedDays) ? pay.detail : null,
-        ...(tipsRes.error ? {} : { tips: tipsMap[staff.id] ?? 0 }),
+        ...(tipsResAll.error ? {} : { tips: tipsMap[staff.id] ?? 0 }),
         deduction_breakdown: fixedBase > 0 ? { ...pay.counts, deducted_days: pay.deductedDays, unpaid_leave_days: pay.unpaidLeaveDays, day_rate: pay.dayRate, policy: payPolicy } : null,
         is_paid: false,
       }
