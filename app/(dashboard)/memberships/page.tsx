@@ -326,12 +326,12 @@ export default function MembershipsPage() {
     const supabase = createClient()
     const [clientRes, loyaltyRes, membershipRes] = await Promise.all([
       supabase.from('appointments').select('client_name').eq('user_id', ownerId).eq('client_phone', phone).limit(1).maybeSingle(),
-      supabase.from('loyalty_transactions').select('points, type').eq('user_id', ownerId).eq('client_phone', phone),
+      supabase.from('loyalty_transactions').select('amount, transaction_type').eq('user_id', ownerId).eq('client_phone', phone),
       supabase.from('client_memberships').select('membership_plans(name)').eq('owner_id', ownerId).eq('client_phone', phone).eq('status', 'active'),
     ])
     if (!clientRes.data) return null
     const countRes = await supabase.from('appointments').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('client_phone', phone)
-    const pts = (loyaltyRes.data ?? []).reduce((sum, t) => t.type === 'earn' ? sum + t.points : sum - t.points, 0)
+    const pts = (loyaltyRes.data ?? []).reduce((sum, t) => t.transaction_type === 'earned' ? sum + t.amount : sum - t.amount, 0)
     const activeMems = (membershipRes.data ?? []).map(m => {
       const mp = m.membership_plans as { name?: string } | null
       return mp?.name ?? ''

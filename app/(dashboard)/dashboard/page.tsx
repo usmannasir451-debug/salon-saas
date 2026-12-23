@@ -292,6 +292,12 @@ function EmptyState({ icon: Icon, message }: { icon: React.ElementType; message:
 
 // ─── Main Component ───────────────────────────────────────────────────────────
 
+// H-1: shape of the sales_report RPC (tax-excluded, membership-aware; the single source of truth)
+type SalesRpt = {
+  total: number; gross: number; services: number; products: number
+  discounts: number; memberships: number; tax: number
+}
+
 export default function DashboardPage() {
   const phonePrefix = usePhonePrefix()
   const { role, ownerId, enabledModules, branchIds } = useUserContext()
@@ -332,6 +338,9 @@ export default function DashboardPage() {
   // Business insights tile (last 30 days, from the insights engine); null = not available → simple checks below
   const [smartInsights, setSmartInsights] = useState<Insight[] | null>(null)
   const [pnlNet, setPnlNet]                 = useState<number | null>(null)
+  // H-1: authoritative revenue from the Sales report RPC (single source of truth across screens)
+  const [salesRpt, setSalesRpt]             = useState<SalesRpt | null>(null)
+  const [prevSalesRpt, setPrevSalesRpt]     = useState<SalesRpt | null>(null)
   const [trendYear, setTrendYear]           = useState(() => new Date().getFullYear())
   // ── Layout: the person's own, else the salon default, else the standard order ──
   const [layoutData, setLayoutData] = useState<LayoutData | null>(null)
@@ -389,9 +398,9 @@ export default function DashboardPage() {
           : Promise.resolve({ data: [] }),
         supabase
           .from('loyalty_transactions')
-          .select('points')
+          .select('amount')
           .eq('user_id', ownerId)
-          .eq('type', 'redeem')
+          .eq('transaction_type', 'redeemed')
           .gte('created_at', r.from + 'T00:00:00')
           .lte('created_at', r.to + 'T23:59:59'),
       ])
@@ -605,6 +614,34 @@ export default function DashboardPage() {
       .then(({ data, error }) => setPnlNet(error || !data ? null : Number((data as { net_profit: number }).net_profit)))
   }, [activeFilter, customFrom, customTo, activeBranch, staticLoading, ownerId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── H-1: authoritative revenue from the Sales report RPC, for the period + active branch ──
+  // Every screen (Dashboard, Sales report, legacy Reports) reads the same figures so they agree.
+  useEffect(() => {
+    if (staticLoading || !ownerId) return
+    const range = getDateRange(activeFilter, customFrom, customTo)
+    if (!range) return
+    const prevRange = getPrevDateRange(activeFilter, range)
+    const sb = createClient()
+    const br = activeBranch === 'all' ? null : activeBranch
+    const asRpt = (data: unknown): SalesRpt | null => {
+      if (!data || typeof data !== 'object') return null
+      const d = data as Record<string, unknown>
+      return {
+        total: Number(d.total ?? 0), gross: Number(d.gross ?? 0),
+        services: Number(d.services ?? 0), products: Number(d.products ?? 0),
+        discounts: Number(d.discounts ?? 0), memberships: Number(d.memberships ?? 0),
+        tax: Number(d.tax ?? 0),
+      }
+    }
+    void Promise.all([
+      sb.rpc('sales_report', { p_from: range.from, p_to: range.to, p_branch: br }),
+      prevRange ? sb.rpc('sales_report', { p_from: prevRange.from, p_to: prevRange.to, p_branch: br }) : Promise.resolve({ data: null, error: null }),
+    ]).then(([c, p]) => {
+      setSalesRpt(c.error ? null : asRpt(c.data))
+      setPrevSalesRpt(p.error ? null : asRpt(p.data))
+    })
+  }, [activeFilter, customFrom, customTo, activeBranch, staticLoading, ownerId]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // ── Reload trend when year changes ────────────────────────────────────────
   useEffect(() => {
     if (staticLoading || !ownerId || trendYear === new Date().getFullYear()) return
@@ -643,19 +680,23 @@ export default function DashboardPage() {
     const apptRevenue   = completed.reduce((s, a) => s + apptValue(a), 0)
     // sales are stored after discounts; add them back so "revenue" is before discounts and net revenue matches the Sales report
     const walkInRevenue = walkIns.reduce((s, w) => s + saleValue(w) + Number(w.discount_amount ?? 0) + Number(w.loyalty_redeemed ?? 0), 0)
-    const memRevenue    = memTx.reduce((s, t) => s + Number(t.amount ?? 0), 0)
-    const totalRevenue  = apptRevenue + walkInRevenue + memRevenue
-    const discounts     = completed.filter(a => !a.billed).reduce((s, a) => s + Number(a.discount_amount ?? 0), 0)
-                        + walkIns.reduce((s, w) => s + Number(w.discount_amount ?? 0), 0)
-    const loyalty       = currentPeriod.loyaltyRedeemed
-    const netRevenue    = Math.max(0, totalRevenue - discounts - loyalty)
+    // H-1: when the Sales report RPC has loaded, use its authoritative, tax-excluded,
+    // membership-aware figures so every screen agrees; otherwise fall back to the local calc.
+    const rpt           = salesRpt
+    const memRevenue    = rpt ? rpt.memberships : memTx.reduce((s, t) => s + Number(t.amount ?? 0), 0)
+    const totalRevenue  = rpt ? rpt.total + rpt.discounts : apptRevenue + walkInRevenue + memRevenue
+    const discounts     = rpt ? rpt.discounts
+                        : completed.filter(a => !a.billed).reduce((s, a) => s + Number(a.discount_amount ?? 0), 0)
+                          + walkIns.reduce((s, w) => s + Number(w.discount_amount ?? 0), 0)
+    const loyalty       = rpt ? 0 : currentPeriod.loyaltyRedeemed  // sales_report folds loyalty into discounts
+    const netRevenue    = rpt ? rpt.total : Math.max(0, totalRevenue - discounts - loyalty)
     const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount ?? 0), 0)
     const netProfit     = netRevenue - totalExpenses
-    const productSales  = walkIns.reduce((s, w) => {
+    const productSales  = rpt ? rpt.products : walkIns.reduce((s, w) => {
       const gross = Number(w.service_total ?? 0) + Number(w.product_total ?? 0)
       return s + (gross > 0 ? saleValue(w) * Number(w.product_total ?? 0) / gross : 0)
     }, 0)
-    const serviceSales  = Math.max(0, netRevenue - memTx.reduce((s, t) => s + Number(t.amount ?? 0), 0) - productSales)
+    const serviceSales  = rpt ? rpt.services : Math.max(0, netRevenue - memTx.reduce((s, t) => s + Number(t.amount ?? 0), 0) - productSales)
 
     // Unique clients from appts (phones) + walk-ins (phones)
     const phones = new Set<string>()
@@ -700,7 +741,7 @@ export default function DashboardPage() {
       discountRate,
       revenuePerClient,
     }
-  }, [currentPeriod, activeBranch]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [currentPeriod, activeBranch, salesRpt]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const prevMetrics = useMemo(() => {
     if (!prevPeriod) return null
@@ -712,7 +753,8 @@ export default function DashboardPage() {
     const apptRev     = completed.reduce((s, a) => s + apptValue(a), 0)
     const walkinRev   = walkIns.reduce((s, w) => s + saleValue(w) + Number(w.discount_amount ?? 0) + Number(w.loyalty_redeemed ?? 0), 0)
     const memRev      = memTx.reduce((s, t) => s + Number(t.amount ?? 0), 0)
-    const totalRevenue = apptRev + walkinRev + memRev
+    // H-1: authoritative prior-period revenue from the Sales report RPC (for the comparison delta)
+    const totalRevenue = prevSalesRpt ? prevSalesRpt.total + prevSalesRpt.discounts : apptRev + walkinRev + memRev
     const totalOrders = completed.length + walkIns.length
     const phones = new Set<string>()
     appts.forEach(a => { if (a.client_phone) phones.add(a.client_phone) })
@@ -726,7 +768,7 @@ export default function DashboardPage() {
       avgTicket,
       uniqueClients: phones.size,
     }
-  }, [prevPeriod, activeBranch]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [prevPeriod, activeBranch, prevSalesRpt]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Service popularity ────────────────────────────────────────────────────
   const servicePopularity = useMemo(() => {

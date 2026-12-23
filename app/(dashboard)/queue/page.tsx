@@ -92,7 +92,7 @@ export default function QueuePage() {
       const [p, br, sv, st, ss] = await Promise.all([
         sb.from('profiles').select('time_format').eq('id', ownerId).maybeSingle(),
         sb.from('branches').select('id, name').eq('user_id', ownerId).order('name'),
-        sb.from('services').select('id, name, duration, price, is_active').eq('user_id', ownerId).order('name'),
+        sb.from('services').select('id, name, duration, price').eq('user_id', ownerId).order('name'),
         sb.from('staff').select('id, name, all_services').eq('user_id', ownerId).order('name'),
         sb.from('staff_services').select('staff_id, service_id'),
       ])
@@ -102,7 +102,7 @@ export default function QueuePage() {
       let last: string | null = null
       try { last = localStorage.getItem('sf.lastBranch') } catch { /* storage off */ }
       setBranches(list); setBranch(list.find((b) => b.id === last)?.id ?? list[0]?.id ?? null)
-      setServices(((sv.data ?? []) as (QService & { is_active?: boolean })[]).filter((s) => s.is_active !== false).map((s) => ({ ...s, price: Number(s.price) })))
+      setServices(((sv.data ?? []) as QService[]).map((s) => ({ ...s, price: Number(s.price) })))
       const links = (ss.data ?? []) as { staff_id: string; service_id: string }[]
       setStaff(((st.data ?? []) as { id: string; name: string; all_services: boolean | null }[]).map((s) => ({
         id: s.id, name: s.name, services: s.all_services === false ? links.filter((l) => l.staff_id === s.id).map((l) => l.service_id) : null,

@@ -173,84 +173,103 @@ export default function ReportsPage() {
     const appts = ((apptRes.data ?? []) as unknown) as { total_amount: number | null; services: { name: string; price: number } | null; appointment_date: string }[]
     const walkins = ((walkinRes.data ?? []) as unknown) as { total: number; walk_in_services: { services: { name: string; price: number } | null }[]; created_at: string }[]
 
-    const appointmentRevenue = appts.reduce((s, a) => s + Number(a.total_amount ?? a.services?.price ?? 0), 0)
-    const walkinRevenue = walkins.reduce((s, w) => s + Number(w.total ?? 0), 0)
-    const totalRevenue = appointmentRevenue + walkinRevenue
-    const txCount = appts.length + walkins.length
-    const avgTx = txCount > 0 ? Math.round(totalRevenue / txCount) : 0
-    const totalServices = appts.length + walkins.reduce((s, w) => s + w.walk_in_services.length, 0)
-
-    const svcMap = new Map<string, { revenue: number; count: number }>()
+    // Per-day ORDER COUNTS come from the raw rows (the Sales report RPC has no per-day count).
+    const orderCountByDay = new Map<string, { orders: number; services: number }>()
     appts.forEach(a => {
-      const name = a.services?.name ?? 'Unknown'
-      const cur = svcMap.get(name) ?? { revenue: 0, count: 0 }
-      svcMap.set(name, {
-        revenue: cur.revenue + Number(a.total_amount ?? a.services?.price ?? 0),
-        count: cur.count + 1,
-      })
-    })
-    walkins.forEach(w => {
-      const servicePrices = w.walk_in_services.map(ws => Number(ws.services?.price ?? 0))
-      const listedTotal = servicePrices.reduce((sum, price) => sum + price, 0)
-      const paidTotal = Number(w.total ?? 0)
-      w.walk_in_services.forEach(ws => {
-        const name = ws.services?.name ?? 'Unknown'
-        const listedPrice = Number(ws.services?.price ?? 0)
-        const allocatedRevenue = listedTotal > 0
-          ? (paidTotal * listedPrice) / listedTotal
-          : w.walk_in_services.length > 0
-            ? paidTotal / w.walk_in_services.length
-            : 0
-        const cur = svcMap.get(name) ?? { revenue: 0, count: 0 }
-        svcMap.set(name, {
-          revenue: cur.revenue + allocatedRevenue,
-          count: cur.count + 1,
-        })
-      })
-    })
-    const byService = Array.from(svcMap.entries())
-      .map(([name, v]) => ({
-        name,
-        revenue: Math.round(v.revenue),
-        count: v.count,
-        avgRevenue: v.count > 0 ? Math.round(v.revenue / v.count) : 0,
-      }))
-      .sort((a, b) => b.revenue - a.revenue)
-    const top10 = byService.slice(0, 10)
-
-    // Daily breakdown
-    const dayMap = new Map<string, { revenue: number; orders: number; services: number; appointmentRevenue: number; walkinRevenue: number }>()
-    appts.forEach(a => {
-      const curDay = dayMap.get(a.appointment_date) ?? { revenue: 0, orders: 0, services: 0, appointmentRevenue: 0, walkinRevenue: 0 }
-      const amount = Number(a.total_amount ?? a.services?.price ?? 0)
-      dayMap.set(a.appointment_date, {
-        revenue: curDay.revenue + amount,
-        orders: curDay.orders + 1,
-        services: curDay.services + 1,
-        appointmentRevenue: curDay.appointmentRevenue + amount,
-        walkinRevenue: curDay.walkinRevenue,
-      })
+      const c = orderCountByDay.get(a.appointment_date) ?? { orders: 0, services: 0 }
+      orderCountByDay.set(a.appointment_date, { orders: c.orders + 1, services: c.services + 1 })
     })
     walkins.forEach(w => {
       const d = w.created_at.slice(0, 10)
-      const curDay = dayMap.get(d) ?? { revenue: 0, orders: 0, services: 0, appointmentRevenue: 0, walkinRevenue: 0 }
-      const amount = Number(w.total ?? 0)
-      dayMap.set(d, {
-        revenue: curDay.revenue + amount,
-        orders: curDay.orders + 1,
-        services: curDay.services + w.walk_in_services.length,
-        appointmentRevenue: curDay.appointmentRevenue,
-        walkinRevenue: curDay.walkinRevenue + amount,
-      })
+      const c = orderCountByDay.get(d) ?? { orders: 0, services: 0 }
+      orderCountByDay.set(d, { orders: c.orders + 1, services: c.services + w.walk_in_services.length })
     })
+
+    // H-1: revenue is sourced from the authoritative sales_report RPC (tax-excluded,
+    // membership-aware) so the Dashboard, this page and the Sales report all agree.
+    const { data: rptRaw, error: rptErr } = await supabase.rpc('sales_report', { p_from: range.from, p_to: range.to, p_branch: null })
+    const rpt = (!rptErr && rptRaw && typeof rptRaw === 'object') ? (rptRaw as Record<string, unknown>) : null
+
+    let totalRevenue: number, txCount: number, avgTx: number, totalServices: number
+    let appointmentRevenue: number, walkinRevenue: number
+    let byService: { name: string; revenue: number; count: number; avgRevenue: number }[]
+
+    if (rpt) {
+      const svc = (rpt.services != null ? Number(rpt.services) : 0)
+      const prod = (rpt.products != null ? Number(rpt.products) : 0)
+      totalRevenue = Number(rpt.total ?? 0)
+      txCount = Number(rpt.sales ?? 0)
+      avgTx = txCount > 0 ? Math.round(totalRevenue / txCount) : 0
+      walkinRevenue = svc + prod                                   // service + product sales
+      appointmentRevenue = Math.max(0, totalRevenue - svc - prod)  // remainder: memberships/packages sold
+      const bs = Array.isArray(rpt.by_service) ? (rpt.by_service as Record<string, unknown>[]) : []
+      byService = bs.map(s => {
+        const revenue = Math.round(Number(s.amount ?? 0))
+        const count = Number(s.qty ?? 0)
+        return { name: String(s.name ?? 'Unknown'), revenue, count, avgRevenue: count > 0 ? Math.round(revenue / count) : 0 }
+      }).sort((a, b) => b.revenue - a.revenue)
+      totalServices = byService.reduce((s, x) => s + x.count, 0)
+    } else {
+      // Fallback (older database without sales_report): original client-side calc.
+      appointmentRevenue = appts.reduce((s, a) => s + Number(a.total_amount ?? a.services?.price ?? 0), 0)
+      walkinRevenue = walkins.reduce((s, w) => s + Number(w.total ?? 0), 0)
+      totalRevenue = appointmentRevenue + walkinRevenue
+      txCount = appts.length + walkins.length
+      avgTx = txCount > 0 ? Math.round(totalRevenue / txCount) : 0
+      totalServices = appts.length + walkins.reduce((s, w) => s + w.walk_in_services.length, 0)
+      const svcMap = new Map<string, { revenue: number; count: number }>()
+      appts.forEach(a => {
+        const name = a.services?.name ?? 'Unknown'
+        const cur = svcMap.get(name) ?? { revenue: 0, count: 0 }
+        svcMap.set(name, { revenue: cur.revenue + Number(a.total_amount ?? a.services?.price ?? 0), count: cur.count + 1 })
+      })
+      walkins.forEach(w => {
+        const servicePrices = w.walk_in_services.map(ws => Number(ws.services?.price ?? 0))
+        const listedTotal = servicePrices.reduce((sum, price) => sum + price, 0)
+        const paidTotal = Number(w.total ?? 0)
+        w.walk_in_services.forEach(ws => {
+          const name = ws.services?.name ?? 'Unknown'
+          const listedPrice = Number(ws.services?.price ?? 0)
+          const allocatedRevenue = listedTotal > 0 ? (paidTotal * listedPrice) / listedTotal
+            : w.walk_in_services.length > 0 ? paidTotal / w.walk_in_services.length : 0
+          const cur = svcMap.get(name) ?? { revenue: 0, count: 0 }
+          svcMap.set(name, { revenue: cur.revenue + allocatedRevenue, count: cur.count + 1 })
+        })
+      })
+      byService = Array.from(svcMap.entries())
+        .map(([name, v]) => ({ name, revenue: Math.round(v.revenue), count: v.count, avgRevenue: v.count > 0 ? Math.round(v.revenue / v.count) : 0 }))
+        .sort((a, b) => b.revenue - a.revenue)
+    }
+    const top10 = byService.slice(0, 10)
+
+    // Daily breakdown: revenue from the RPC's by_day (authoritative); order counts from the raw rows.
+    const byDayRevenue = new Map<string, { services: number; products: number }>()
+    if (rpt && Array.isArray(rpt.by_day)) {
+      for (const d of rpt.by_day as Record<string, unknown>[]) {
+        byDayRevenue.set(String(d.d), { services: Number(d.services ?? 0), products: Number(d.products ?? 0) })
+      }
+    }
     const days = []
     let cur = new Date(range.from + 'T00:00:00')
     const end = new Date(range.to + 'T00:00:00')
     while (cur <= end && days.length < 31) {
       const ds = format(cur, 'yyyy-MM-dd')
-      const v = dayMap.get(ds) ?? { revenue: 0, orders: 0, services: 0, appointmentRevenue: 0, walkinRevenue: 0 }
-      days.push({ date: ds, displayDate: format(cur, 'MMM d'), ...v })
+      const counts = orderCountByDay.get(ds) ?? { orders: 0, services: 0 }
+      const rev = byDayRevenue.get(ds)
+      const dayRevenue = rev ? Math.round(rev.services + rev.products) : 0
+      days.push({
+        date: ds, displayDate: format(cur, 'MMM d'),
+        revenue: rpt ? dayRevenue : 0, orders: counts.orders, services: counts.services,
+        appointmentRevenue: 0, walkinRevenue: rpt ? dayRevenue : 0,
+      })
       cur = subDays(cur, -1)
+    }
+    // Older DB fallback: rebuild daily revenue from raw rows when the RPC is unavailable.
+    if (!rpt) {
+      const dayMap = new Map<string, number>()
+      appts.forEach(a => dayMap.set(a.appointment_date, (dayMap.get(a.appointment_date) ?? 0) + Number(a.total_amount ?? a.services?.price ?? 0)))
+      walkins.forEach(w => { const d = w.created_at.slice(0, 10); dayMap.set(d, (dayMap.get(d) ?? 0) + Number(w.total ?? 0)) })
+      days.forEach(d => { d.revenue = Math.round(dayMap.get(d.date) ?? 0); d.walkinRevenue = d.revenue })
     }
 
     setSalesData({ totalRevenue, txCount, avgTx, totalServices, appointmentRevenue, walkinRevenue, byService, top10, daily: days })
