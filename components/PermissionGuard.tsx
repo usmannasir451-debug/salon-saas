@@ -44,8 +44,8 @@ const MODULE_PATH_MAP: Record<string, string[]> = {
 }
 
 // Always blocked for sub-users — even if owner accidentally grants these permissions
-const OWNER_ONLY_PATHS = ['/team', '/settings', '/payroll', '/admin', '/billing']
-const OWNER_ONLY_PERM_KEYS = new Set(['team', 'settings', 'payroll', 'team_members'])
+const OWNER_ONLY_PATHS = ['/team', '/settings', '/admin', '/billing']
+const OWNER_ONLY_PERM_KEYS = new Set(['team', 'settings', 'team_members'])
 
 function isModuleEnabled(pathname: string, enabledModules: string[] | null | undefined): boolean {
   if (!enabledModules) return true // no restriction if null (all enabled)

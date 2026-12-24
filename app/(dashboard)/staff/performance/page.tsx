@@ -325,7 +325,7 @@ export default function StaffPerformancePage() {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-gray-100 bg-gray-50">
-                      {['Staff', 'Appts', 'Walk-ins', 'Revenue', 'Rating', 'Commission'].map((h) => (
+                      {['Staff', 'Appts', 'Walk-ins', 'Revenue', 'Rating'].map((h) => (
                         <th key={h} className="px-4 py-2.5 text-left text-xs font-medium text-gray-500">
                           {h}
                         </th>
@@ -373,14 +373,11 @@ export default function StaffPerformancePage() {
                             <span className="text-gray-300 text-xs">No reviews</span>
                           )}
                         </td>
-                        <td className="px-4 py-3 text-green-700 font-medium">
-                          {s.commission_rate > 0 ? formatPKR(s.commissionEarned) : '—'}
-                        </td>
                       </tr>
                     ))}
                     {staff.length === 0 && (
                       <tr>
-                        <td colSpan={6} className="px-4 py-8 text-center text-gray-400 text-sm">
+                        <td colSpan={5} className="px-4 py-8 text-center text-gray-400 text-sm">
                           No staff members found
                         </td>
                       </tr>
@@ -428,7 +425,6 @@ export default function StaffPerformancePage() {
                       label: 'Avg Rating',
                       value: selected.totalReviews > 0 ? `${selected.avgRating.toFixed(1)} ★` : '—',
                     },
-                    { label: 'Month Commission', value: formatPKR(selected.commissionEarned) },
                   ].map(({ label, value }) => (
                     <div key={label} className="p-3 bg-gray-50 rounded-lg">
                       <p className="text-xs text-gray-500">{label}</p>

@@ -7,14 +7,14 @@ import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
 import { can } from '@/lib/permissions'
 import { useCurrency } from '@/hooks/useCurrency'
-import type { StaffMember, SalaryType } from '@/lib/types'
+import type { StaffMember } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Badge } from '@/components/ui/badge'
-import { FileSpreadsheet, Users, Plus, Pencil, Trash2, Loader2, UserCheck, UserX, Wallet, Percent, Search, Scissors } from 'lucide-react'
+import { FileSpreadsheet, Users, Plus, Pencil, Trash2, Loader2, UserCheck, UserX, Wallet, Search, Scissors } from 'lucide-react'
 import { Pagination, usePaged } from '@/components/ui/pagination'
 import { ServicePicker, type PickCategory, type PickService } from '@/components/services/ServicePicker'
 import { BrandLoader } from '@/components/brand/BrandLoader'
@@ -23,11 +23,14 @@ import { StaffPhoto, uploadStaffPhoto } from '@/components/staff/StaffPhoto'
 import { StaffAvatar } from '@/components/StaffAvatar'
 import { useConfirm } from '@/components/ConfirmProvider'
 
-const SALARY_TYPES: { value: SalaryType; label: string; color: string }[] = [
-  { value: 'fixed',      label: 'Fixed',      color: 'bg-blue-50 text-blue-700 border-blue-200' },
-  { value: 'commission', label: 'Commission',  color: 'bg-purple-50 text-purple-700 border-purple-200' },
-  { value: 'both',       label: 'Fixed + %',   color: 'bg-green-50 text-green-700 border-green-200' },
-]
+// Pay lives in Attendance & Payroll → Pay setup (a protected table): only people allowed to see payroll see it here.
+type PayRow = { staff_id: string; pay_type: 'monthly' | 'daily' | 'hourly' | 'commission'; base_rate: number; service_commission_pct: number }
+const PAY_BADGE: Record<PayRow['pay_type'], { label: string; color: string }> = {
+  monthly:    { label: 'Salary',     color: 'bg-blue-50 text-blue-700 border-blue-200' },
+  daily:      { label: 'Day rate',   color: 'bg-teal-50 text-teal-700 border-teal-200' },
+  hourly:     { label: 'Hourly',     color: 'bg-amber-50 text-amber-800 border-amber-200' },
+  commission: { label: 'Commission', color: 'bg-purple-50 text-purple-700 border-purple-200' },
+}
 
 const emptyForm = {
   name:                    '',
@@ -37,9 +40,6 @@ const emptyForm = {
   designation:             '',
   emergency_contact_name:  '',
   emergency_contact_phone: '',
-  salary_type:             'fixed' as SalaryType,
-  fixed_amount:            '',
-  commission_percentage:   '',
   is_active:               true,
   provides_services:       true,
   level_id:                '',
@@ -53,10 +53,12 @@ export default function StaffPage() {
   const { role, ownerId, isOwner, permissions, branchIds } = useUserContext()
   const canManageStaff = can({ isOwner, role, permissions }, 'staff_manage')
   const [importOpen, setImportOpen] = useState(false)
-  const { currency, formatAmount } = useCurrency()
+  const { formatAmount } = useCurrency()
   const router = useRouter()
 
   const [staff, setStaff] = useState<StaffMember[]>([])
+  const [pay, setPay] = useState<Record<string, PayRow>>({})
+  const canSetPay = can({ isOwner, role, permissions }, 'payroll_comp')
   const [staffLimit, setStaffLimit] = useState<number | null>(null)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -91,6 +93,9 @@ export default function StaffPage() {
     ])
     setStaff((staffRes.data as StaffMember[]) ?? [])
     setStaffLimit(profileRes.data?.max_staff ?? null)
+    // pay: returns rows only for people allowed to see payroll (anyone else sees no pay column values)
+    const payRes = await supabase.from('staff_pay').select('staff_id, pay_type, base_rate, service_commission_pct')
+    setPay(Object.fromEntries(((payRes.error ? [] : payRes.data) as PayRow[]).map((p) => [p.staff_id, p])))
     // stylist levels (optional; missing before the 20261130 update)
     const [lv, lp] = await Promise.all([
       supabase.from('staff_levels').select('id, name').eq('owner_id', ownerId).order('sort'),
@@ -132,9 +137,6 @@ export default function StaffPage() {
       designation:             member.designation ?? '',
       emergency_contact_name:  member.emergency_contact_name ?? '',
       emergency_contact_phone: member.emergency_contact_phone ?? '',
-      salary_type:             member.salary_type ?? 'fixed',
-      fixed_amount:            member.fixed_amount != null ? String(member.fixed_amount) : '',
-      commission_percentage:   member.commission_percentage != null ? String(member.commission_percentage) : '',
       is_active:               member.is_active,
       provides_services:       member.provides_services !== false,
       level_id:                member.level_id ?? '',
@@ -168,11 +170,6 @@ export default function StaffPage() {
       designation:             form.designation.trim() || null,
       emergency_contact_name:  form.emergency_contact_name.trim() || null,
       emergency_contact_phone: form.emergency_contact_phone.trim() || null,
-      salary_type:             form.salary_type,
-      fixed_amount:            ['fixed', 'both'].includes(form.salary_type) && form.fixed_amount
-        ? parseFloat(form.fixed_amount) : 0,
-      commission_percentage:   ['commission', 'both'].includes(form.salary_type) && form.commission_percentage
-        ? parseFloat(form.commission_percentage) : 0,
       is_active:               form.is_active,
       user_id:                 ownerId,
       provides_services:       form.provides_services,
@@ -264,19 +261,12 @@ export default function StaffPage() {
     return name.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2)
   }
 
-  function getSalaryLabel(member: StaffMember): string {
-    const type = member.salary_type ?? 'fixed'
-    const fixed = Number(member.fixed_amount ?? 0)
-    const pct   = Number(member.commission_percentage ?? 0)
-    if (type === 'fixed')      return fixed > 0 ? `${formatAmount(fixed)}/mo` : ''
-    if (type === 'commission') return pct > 0 ? `${pct}% commission` : ''
-    if (type === 'both') {
-      const parts = []
-      if (fixed > 0) parts.push(`${formatAmount(fixed)}/mo`)
-      if (pct > 0)   parts.push(`${pct}%`)
-      return parts.join(' + ')
-    }
-    return ''
+  function getSalaryLabel(p: PayRow | undefined): string {
+    if (!p) return ''
+    const parts: string[] = []
+    if (p.pay_type !== 'commission' && Number(p.base_rate) > 0) parts.push(`${formatAmount(Number(p.base_rate))}${p.pay_type === 'monthly' ? '/mo' : p.pay_type === 'daily' ? '/day' : '/h'}`)
+    if (Number(p.service_commission_pct) > 0) parts.push(`${Number(p.service_commission_pct)}%`)
+    return parts.join(' + ')
   }
 
   const avatarColors = [
@@ -397,8 +387,8 @@ export default function StaffPage() {
             </thead>
             <tbody>
               {paged.rows.map((member) => {
-                const salaryType = SALARY_TYPES.find(t => t.value === (member.salary_type ?? 'fixed'))
-                const salaryLabel = getSalaryLabel(member)
+                const salaryType = pay[member.id] ? PAY_BADGE[pay[member.id].pay_type] : null
+                const salaryLabel = getSalaryLabel(pay[member.id])
                 const idx = staff.findIndex((x) => x.id === member.id)
                 const svc = servicesText(member)
                 const level = levelPricing && member.level_id ? levels.find(l => l.id === member.level_id)?.name : null
@@ -569,45 +559,11 @@ export default function StaffPage() {
                 className="h-9 w-full rounded-lg border border-input bg-transparent px-3 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/20" />
             </div>
 
-            {/* Salary section */}
-            <div className="rounded-xl bg-gray-50 border border-gray-100 p-3 space-y-3">
-              <p className="text-xs font-semibold text-gray-600 flex items-center gap-1.5">
-                <Wallet className="w-3.5 h-3.5 text-primary" /> Salary Configuration
-              </p>
-              <div className="space-y-1.5">
-                <Label>Salary Type</Label>
-                <Select value={form.salary_type} onValueChange={(v) => setForm({ ...form, salary_type: v as SalaryType })}>
-                  <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="fixed">Fixed Monthly</SelectItem>
-                    <SelectItem value="commission">Commission Only (% of revenue)</SelectItem>
-                    <SelectItem value="both">Fixed + Commission</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {['fixed', 'both'].includes(form.salary_type) && (
-                <div className="space-y-1.5">
-                  <Label>Fixed Monthly Amount</Label>
-                  <div className="relative">
-                    <Input type="number" step="0.01" min="0" value={form.fixed_amount}
-                      onChange={(e) => setForm({ ...form, fixed_amount: e.target.value })}
-                      placeholder="0.00" className="h-9 pr-14" />
-                    <span className="absolute right-2.5 top-1/2 -translate-y-1/2 text-xs font-medium text-gray-400">{currency}</span>
-                  </div>
-                </div>
-              )}
-              {['commission', 'both'].includes(form.salary_type) && (
-                <div className="space-y-1.5">
-                  <Label>Commission Percentage</Label>
-                  <div className="relative">
-                    <Input type="number" step="0.1" min="0" max="100" value={form.commission_percentage}
-                      onChange={(e) => setForm({ ...form, commission_percentage: e.target.value })}
-                      placeholder="0" className="h-9 pr-7" />
-                    <Percent className="absolute right-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
-                  </div>
-                  <p className="text-[10px] text-gray-400">% of revenue generated by this staff member</p>
-                </div>
-              )}
+            {/* Pay is set up in Attendance & Payroll (protected) */}
+            <div className="rounded-xl bg-gray-50 border border-gray-100 p-3 text-xs text-gray-600 flex items-start gap-1.5">
+              <Wallet className="w-3.5 h-3.5 mt-0.5 text-primary shrink-0" />
+              <span>Salary, rates and commission are set in Attendance &amp; Payroll → Pay setup{canSetPay ? '' : ', by people allowed to set pay'}.
+                {canSetPay && editingId && <> <button type="button" className="font-medium text-primary underline" onClick={() => router.push('/payroll?tab=setup')}>Open pay setup</button></>}</span>
             </div>
 
             {/* Emergency contact */}

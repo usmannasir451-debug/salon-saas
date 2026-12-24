@@ -835,6 +835,58 @@ async function main() {
     assert.equal(cal.zoneDayStart('2026-12-24', 'UTC'), '2026-12-24T00:00:00.000Z')
   })
 
+  console.log('attendance & payroll')
+  const AP = await import('../lib/ap')
+  const P = await import('../lib/permissions')
+  await t('permissions: attendance and payroll are separate, each action its own', () => {
+    assert.deepEqual(togglePerm([], 'attendance_mark', true).sort(), ['attendance', 'attendance_mark'])
+    assert.deepEqual(togglePerm([], 'payroll_pay', true).sort(), ['payroll', 'payroll_pay'])
+    assert.deepEqual(togglePerm(['attendance', 'attendance_mark', 'payroll'], 'attendance', false), ['payroll'])
+    // the module page never brings its actions
+    assert.equal(can({ role: 'receptionist', permissions: ['payroll'] }, 'payroll_approve'), false)
+    assert.equal(can({ role: 'receptionist', permissions: ['attendance', 'attendance_mark'] }, 'payroll'), false)
+    // older managers keep attendance, never payroll
+    assert.equal(can({ role: 'manager', permissions: null }, 'attendance_edit'), true)
+    for (const k of P.PAYROLL_KEYS) assert.equal(can({ role: 'manager', permissions: null }, k), false, k)
+    const bm = ROLE_TEMPLATES.find((r) => r.name === 'Branch manager')!
+    assert.ok(bm.permissions.includes('attendance_approve') && !bm.permissions.some((k) => P.PAYROLL_KEYS.includes(k)))
+    const po = ROLE_TEMPLATES.find((r) => r.name === 'Payroll officer')!
+    assert.ok(po.permissions.includes('payroll_generate') && !po.permissions.includes('payroll_approve') && !po.permissions.includes('payroll_pay'))
+    for (const k of P.PAYROLL_KEYS) assert.ok(P.PERM_LABEL[k], k)
+    assert.equal(P.OWNER_ONLY.includes('Payroll'), false)
+  })
+  await t('time formatting', () => {
+    assert.equal(AP.hm(485), '8h 05m'); assert.equal(AP.hm(0), '0h'); assert.equal(AP.hm(120), '2h')
+    assert.equal(AP.clockLabel(600), '10:00 AM'); assert.equal(AP.clockLabel(1080), '6:00 PM'); assert.equal(AP.clockLabel(1500), '1:00 AM'); assert.equal(AP.clockLabel(0), '12:00 AM')
+    assert.equal(AP.periodLabel('2026-12-01', '2026-12-31'), 'December 2026')
+    assert.equal(AP.periodLabel('2026-12-14', '2026-12-20'), '14–20 Dec 2026')
+    assert.equal(AP.periodLabel('2026-12-28', '2027-01-03'), '28 Dec 2026 – 3 Jan 2027')
+    assert.equal(AP.periodLabel('2026-12-01', '2026-12-15'), '1–15 Dec 2026')
+  })
+  await t('a local time becomes the right moment (Karachi, New York with DST)', () => {
+    assert.equal(AP.zonedIso('2026-12-22', '10:00', 'Asia/Karachi'), '2026-12-22T05:00:00.000Z')
+    assert.equal(AP.zonedIso('2026-07-01', '09:30', 'America/New_York'), '2026-07-01T13:30:00.000Z')
+    assert.equal(AP.zonedIso('2026-01-15', '09:30', 'America/New_York'), '2026-01-15T14:30:00.000Z')
+    assert.equal(AP.zonedHm('2026-12-22T05:00:00Z', 'Asia/Karachi'), '10:00')
+  })
+  await t('database errors become plain sentences', () => {
+    assert.match(AP.apError({ message: 'BRANCH_NOT_ALLOWED' }), /location/)
+    assert.match(AP.apError({ message: 'NOT_ALLOWED' }), /permission/)
+    assert.match(AP.apError({ message: 'NEGATIVE_PAY', details: 'Mona' }), /Mona/)
+    assert.match(AP.apError({ message: 'WRONG_DAY', details: '2026-12-06' }), /2026-12-06/)
+    assert.equal(AP.apError({ message: 'something else' }), 'something else')
+  })
+  await t('payslip rows: only what applies, deductions shown apart', () => {
+    const base = { pay_type: 'monthly', base_pay: 28129.63, attendance_deduction: 2870.37, overtime_pay: 0, service_commission: 0, product_commission: 0, commission_clawback: 0,
+      target_bonus: 0, bonuses: 1000, allowances: 0, deductions: 300, advances: 5000 } as unknown as import('../lib/ap').PayItem
+    const rows = AP.earningsRows(base)
+    assert.deepEqual(rows.map((r) => r.label), ['Salary', 'Absence and leave deductions', 'Bonuses'])
+    assert.equal(Math.round(rows[0].amount * 100) / 100, 31000)
+    assert.deepEqual(AP.deductionRows(base).map((r) => r.amount), [300, 5000])
+    const comm = { ...base, pay_type: 'commission', base_pay: 0, attendance_deduction: 0, service_commission: 556, commission_clawback: -400, bonuses: 0, deductions: 0, advances: 0 } as import('../lib/ap').PayItem
+    assert.deepEqual(AP.earningsRows(comm).map((r) => r.label), ['Service commission', 'Commission on refunded sales'])
+  })
+
   console.log(`\n${passed} passed`)
 }
 main().catch((e) => { console.error(e); process.exit(1) })

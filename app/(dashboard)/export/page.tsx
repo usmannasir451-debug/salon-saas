@@ -52,17 +52,6 @@ type ExpenseExportRow = {
   notes: string | null
 }
 
-type PayrollExportRow = {
-  staff?: SupabaseRelation<{ name: string | null }>
-  month: number | null
-  year: number | null
-  base_salary: number | null
-  commission_amount: number | null
-  bonus: number | null
-  deductions: number | null
-  net_salary: number | null
-  status: string | null
-}
 
 function relationOne<T>(value: SupabaseRelation<T>): T | null {
   if (Array.isArray(value)) return value[0] ?? null
@@ -94,7 +83,7 @@ const EXPORTS: ExportConfig[] = [
   {
     id: 'payroll',
     label: 'Payroll',
-    desc: 'Payroll entries with staff, salary type and amounts paid',
+    desc: 'Pay run records in the date range: pay, commission, deductions and what was paid',
     icon: Wallet,
     color: 'text-green-600 bg-green-50',
   },
@@ -233,29 +222,29 @@ export default function ExportPage() {
   async function exportPayroll() {
     setLoading('payroll')
     const supabase = createClient()
+    // pay runs overlapping the chosen dates (only people allowed to see payroll get rows)
     const { data, error } = await supabase
-      .from('payroll_entries')
-      .select('*, staff(name)')
-      .eq('user_id', ownerId)
-      .order('created_at', { ascending: false })
+      .from('payroll_items')
+      .select('staff_name, period_start, period_end, pay_type, base_pay, attendance_deduction, overtime_pay, service_commission, product_commission, commission_clawback, target_bonus, bonuses, allowances, deductions, advances, tips, earnings, net_pay, status, paid_on, paid_method')
+      .eq('owner_id', ownerId).lte('period_start', dateTo).gte('period_end', dateFrom)
+      .order('period_start', { ascending: false }).order('staff_name')
 
     if (error || !data) { toast.error('Export failed'); setLoading(null); return }
 
-    const headers = ['Staff', 'Month', 'Year', `Base Salary (${currency})`, `Commission (${currency})`, `Bonus (${currency})`, `Deductions (${currency})`, `Net Salary (${currency})`, 'Status']
-    const rows = (data as PayrollExportRow[]).map((p) => [
-      relationOne(p.staff)?.name ?? '',
-      String(p.month ?? ''),
-      String(p.year ?? ''),
-      String(Math.round(p.base_salary ?? 0)),
-      String(Math.round(p.commission_amount ?? 0)),
-      String(Math.round(p.bonus ?? 0)),
-      String(Math.round(p.deductions ?? 0)),
-      String(Math.round(p.net_salary ?? 0)),
-      p.status ?? '',
+    type Row = Record<string, string | number | null>
+    const headers = ['Staff', 'Period start', 'Period end', 'Pay type', `Base pay (${currency})`, `Attendance deduction (${currency})`, `Overtime (${currency})`,
+      `Commission (${currency})`, `Bonuses & allowances (${currency})`, `Deductions & advances (${currency})`, `Tips (${currency})`, `Earnings (${currency})`, `Net pay (${currency})`, 'Status', 'Paid on', 'Paid by']
+    const n = (v: unknown) => String(Math.round((Number(v) || 0) * 100) / 100)
+    const rows = (data as Row[]).map((p) => [
+      String(p.staff_name ?? ''), String(p.period_start ?? ''), String(p.period_end ?? ''), String(p.pay_type ?? ''),
+      n(p.base_pay), n(p.attendance_deduction), n(p.overtime_pay),
+      n(Number(p.service_commission) + Number(p.product_commission) + Number(p.commission_clawback)),
+      n(Number(p.target_bonus) + Number(p.bonuses) + Number(p.allowances)), n(Number(p.deductions) + Number(p.advances)),
+      n(p.tips), n(p.earnings), n(p.net_pay), String(p.status ?? ''), String(p.paid_on ?? ''), String(p.paid_method ?? ''),
     ])
 
-    downloadCSV(`payroll-export.csv`, [headers, ...rows])
-    toast.success(`Exported ${data.length} payroll entries`)
+    downloadCSV(`payroll-${dateFrom}-to-${dateTo}.csv`, [headers, ...rows])
+    toast.success(`Exported ${data.length} pay records`)
     setLoading(null)
   }
 
@@ -363,7 +352,7 @@ export default function ExportPage() {
       {/* Note */}
       <div className="flex items-start gap-3 p-4 bg-blue-50 border border-blue-100 rounded-xl text-sm text-blue-700">
         <FileText className="w-4 h-4 flex-shrink-0 mt-0.5" />
-        <p>Exports are filtered by the selected date range (except payroll which exports all records). Files are saved as CSV and can be opened in Excel or Google Sheets.</p>
+        <p>Exports are filtered by the selected date range (payroll: pay periods that overlap it). Files are saved as CSV and can be opened in Excel or Google Sheets.</p>
       </div>
     </div>
   )

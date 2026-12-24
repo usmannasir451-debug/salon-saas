@@ -87,8 +87,8 @@ export const allNavItems: NavItem[] = [
   { href: '/inventory', label: 'Inventory', icon: Package, group: 'Catalog' },
   { href: '/staff', label: 'Staff', icon: Users, group: 'Team' },
   { href: '/staff/performance', label: 'Performance', icon: TrendingUp, group: 'Team' },
-  { href: '/attendance', label: 'Attendance', icon: ClipboardList, group: 'Team' },
-  { href: '/payroll', label: 'Payroll', icon: Wallet, group: 'Team' },
+  { href: '/attendance', label: 'Attendance & Payroll', icon: ClipboardList, group: 'Team' },
+  { href: '/payroll', label: 'Attendance & Payroll', icon: Wallet, group: 'Team' },
   { href: '/team', label: 'Users & roles', icon: UserCog, group: 'Team' },
   { href: '/reports/insights', label: 'Business insights', icon: Sparkles, group: 'Reports' },
   { href: '/reports', label: 'Reports', icon: BarChart2, group: 'Reports' },
@@ -150,11 +150,13 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
   // pages of features the salon switched off (Settings → Features)
   if (features?.gift_cards === false) allowedPaths = allowedPaths.filter((p) => p !== '/gift-cards')
   if (features?.shifts !== true) allowedPaths = allowedPaths.filter((p) => p !== '/shifts')
-  return allNavItems.filter((item) => allowedPaths.includes(item.href))
+  // Attendance & Payroll is one menu item: it opens attendance, or payroll for people who only have payroll
+  return allNavItems.filter((item) => allowedPaths.includes(item.href) && !(item.href === '/payroll' && allowedPaths.includes('/attendance')))
 }
 
 export function isActivePath(pathname: string, href: string) {
   if (href === '/dashboard') return pathname === '/dashboard'
+  if (href === '/attendance' || href === '/payroll') return ['/attendance', '/payroll'].some((p) => pathname === p || pathname.startsWith(p + '/'))
   if (href === '/reports') return pathname === '/reports'
   if (href === '/staff') return pathname === '/staff'
   if (href === '/settings') return pathname === '/settings' || pathname.startsWith('/settings/audit')
