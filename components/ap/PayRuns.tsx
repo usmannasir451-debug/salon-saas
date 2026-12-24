@@ -162,7 +162,7 @@ function RunDetail({ runId, onBack, branches }: { runId: string; onBack: () => v
     await act('payroll_run_approve', { p_run: runId }, 'Pay run approved')
   }
   async function reopen() {
-    if (!(await askConfirm({ title: 'Reopen this pay run?', body: 'It goes back to draft so it can be worked out again. Attendance for the period unlocks.', confirmLabel: 'Reopen' }))) return
+    if (!(await askConfirm({ title: 'Reopen this pay run?', body: run?.source === 'legacy' ? 'This month was made with the earlier Payroll page. Reopening makes it a draft; working it out again uses the new rules (attendance, commission and adjustments). The original figures are kept in your database.' : 'It goes back to draft so it can be worked out again. Attendance for the period unlocks.', confirmLabel: 'Reopen' }))) return
     await act('payroll_run_reopen', { p_run: runId }, 'Reopened as a draft')
   }
   async function discard() {
@@ -206,7 +206,7 @@ function RunDetail({ runId, onBack, branches }: { runId: string; onBack: () => v
         <div className="ml-auto flex flex-wrap gap-2">
           {run.status === 'draft' && can('payroll_generate') && <Button variant="outline" size="sm" className="gap-1.5" disabled={busy} onClick={regenerate}><RefreshCw className="size-4" />Work out again</Button>}
           {run.status === 'draft' && can('payroll_generate') && <Button variant="outline" size="sm" disabled={busy} onClick={discard}>Delete draft</Button>}
-          {run.status === 'approved' && run.source === 'engine' && can('payroll_approve') && !items.some((i) => i.status === 'paid') && <Button variant="outline" size="sm" disabled={busy} onClick={reopen}>Reopen</Button>}
+          {run.status === 'approved' && can('payroll_approve') && !items.some((i) => i.status === 'paid') && <Button variant="outline" size="sm" disabled={busy} onClick={reopen}>Reopen</Button>}
           {can('payroll') && <Button variant="outline" size="sm" className="gap-1.5" onClick={exportCsv}><Download className="size-4" />CSV</Button>}
           {can('payslips') && <Button variant="outline" size="sm" className="gap-1.5" onClick={() => slips(items)}><FileText className="size-4" />All payslips</Button>}
           {run.status === 'draft' && can('payroll_approve') && <Button size="sm" disabled={busy || unfinished || negative.length > 0} onClick={approve}>Approve</Button>}
