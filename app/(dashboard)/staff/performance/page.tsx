@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
-import { format, startOfMonth, endOfMonth, subMonths, startOfDay } from 'date-fns'
+import { format, startOfMonth, endOfMonth, subMonths } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
 import { useCurrency } from '@/hooks/useCurrency'
@@ -214,16 +214,16 @@ export default function StaffPerformancePage() {
           .eq('user_id', ownerId)
           .eq('staff_id', staffId)
           .eq('status', 'completed')
-          .gte('appointment_date', mStart)
-          .lte('appointment_date', mEnd),
+          .gte('business_date', mStart)
+          .lte('business_date', mEnd),
         supabase
           .from('walk_ins')
           .select('total, service_total, appointment_id')
           .eq('user_id', ownerId)
           .eq('staff_id', staffId)
           .neq('payment_status', 'refunded')
-          .gte('created_at', startOfDay(new Date(mStart)).toISOString())
-          .lte('created_at', new Date(mEnd + 'T23:59:59').toISOString()),
+          .gte('business_date', mStart)
+          .lte('business_date', mEnd),
       ])
 
       const mWalks = (walkRes.data ?? []) as MonthlyWalkInRow[]

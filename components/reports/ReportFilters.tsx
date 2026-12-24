@@ -17,8 +17,9 @@ const PERIODS: { k: Period; label: string }[] = [
 
 const iso = (d: Date) => d.toLocaleDateString('en-CA')
 
-export function rangeFor(p: Period, custom: { from: string; to: string }): { from: string; to: string } {
-  const now = new Date()
+/** Date range for a preset. `today` is the salon's business day (YYYY-MM-DD); without it, the device's date. */
+export function rangeFor(p: Period, custom: { from: string; to: string }, today?: string): { from: string; to: string } {
+  const now = today ? new Date(`${today}T12:00:00`) : new Date()
   const y = now.getFullYear(), m = now.getMonth()
   switch (p) {
     case 'today': return { from: iso(now), to: iso(now) }

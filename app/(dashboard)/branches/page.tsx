@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
+import { DAY_END_CHOICES, dayEndLabel } from '@/lib/business-day'
 import type { Branch } from '@/lib/types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -25,12 +26,13 @@ import {
   Loader2,
   MapPin,
   Phone,
+  Clock,
   CalendarDays,
 } from 'lucide-react'
 import { BrandLoader } from '@/components/brand/BrandLoader'
 import { useConfirm } from '@/components/ConfirmProvider'
 
-const emptyForm = { name: '', address: '', phone: '' }
+const emptyForm = { name: '', address: '', phone: '', dayEnds: '' }
 
 export default function BranchesPage() {
   const askConfirm = useConfirm()
@@ -46,6 +48,7 @@ export default function BranchesPage() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState(emptyForm)
+  const [salonDayEnds, setSalonDayEnds] = useState<string | null>(null)
 
   useEffect(() => {
     if (!['owner', 'manager'].includes(role)) { router.replace('/appointments'); return }
@@ -62,6 +65,9 @@ export default function BranchesPage() {
       supabase.from('appointments').select('branch_id').eq('user_id', ownerId).not('branch_id', 'is', null),
       supabase.from('profiles').select('max_branches').eq('id', ownerId).single(),
     ])
+    // the salon's business day (shown as the default; absent before the 20261230a update)
+    const bd = await supabase.from('profiles').select('day_ends_at').eq('id', ownerId).single()
+    setSalonDayEnds(bd.error ? null : String((bd.data as { day_ends_at?: string | null } | null)?.day_ends_at ?? '00:00').slice(0, 5))
 
     setBranches((branchRes.data as Branch[]) ?? [])
     setBranchLimit(profileRes.data?.max_branches ?? null)
@@ -83,7 +89,7 @@ export default function BranchesPage() {
 
   function openEdit(branch: Branch) {
     setEditingId(branch.id)
-    setForm({ name: branch.name, address: branch.address ?? '', phone: branch.phone ?? '' })
+    setForm({ name: branch.name, address: branch.address ?? '', phone: branch.phone ?? '', dayEnds: (branch.day_ends_at ?? '').slice(0, 5) })
     setDialogOpen(true)
   }
 
@@ -98,6 +104,7 @@ export default function BranchesPage() {
       address: form.address.trim() || null,
       phone: form.phone.trim() || null,
       user_id: ownerId,
+      ...(salonDayEnds !== null ? { day_ends_at: form.dayEnds || null } : {}),
     }
 
     if (editingId) {
@@ -213,6 +220,13 @@ export default function BranchesPage() {
                         </div>
                       )}
 
+                      {salonDayEnds !== null && branch.day_ends_at && branch.day_ends_at.slice(0, 5) !== '00:00' && (
+                        <div className="flex items-center gap-1.5 mt-1">
+                          <Clock className="w-3 h-3 text-gray-400 flex-shrink-0" />
+                          <p className="text-xs text-gray-500">Business day ends {dayEndLabel(branch.day_ends_at)}</p>
+                        </div>
+                      )}
+
                       <div className="flex items-center gap-1.5 mt-2">
                         <CalendarDays className="w-3 h-3 text-gray-400 flex-shrink-0" />
                         <p className="text-xs text-gray-500">
@@ -226,12 +240,14 @@ export default function BranchesPage() {
                   <div className="flex items-center gap-1 flex-shrink-0">
                     <button
                       onClick={() => openEdit(branch)}
+                      aria-label={`Edit ${branch.name}`}
                       className="p-1.5 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-primary transition-colors"
                     >
                       <Pencil className="w-3.5 h-3.5" />
                     </button>
                     <button
                       onClick={() => handleDelete(branch.id)}
+                      aria-label={`Delete ${branch.name}`}
                       disabled={deleting === branch.id}
                       className="p-1.5 rounded-lg hover:bg-red-50 text-gray-400 hover:text-red-500 transition-colors"
                     >
@@ -306,6 +322,19 @@ export default function BranchesPage() {
                 />
               </div>
             </div>
+
+            {salonDayEnds !== null && (
+              <div className="space-y-1.5">
+                <Label htmlFor="branchDayEnds">Business day ends at</Label>
+                <select id="branchDayEnds" value={form.dayEnds} onChange={(e) => setForm({ ...form, dayEnds: e.target.value })}
+                  className="flex h-9 w-full rounded-lg border border-input bg-transparent px-3 text-sm outline-none focus:border-ring focus:ring-2 focus:ring-ring/20">
+                  <option value="">Same as the salon ({dayEndLabel(salonDayEnds)})</option>
+                  {form.dayEnds && !DAY_END_CHOICES.some((c) => c.value === form.dayEnds) && <option value={form.dayEnds}>{form.dayEnds}</option>}
+                  {DAY_END_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                </select>
+                <p className="text-xs text-gray-400">For a branch open past midnight: its sales before this time count on the evening before. New sales only.</p>
+              </div>
+            )}
 
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} size="sm">

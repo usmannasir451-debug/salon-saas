@@ -110,13 +110,6 @@ function localDate(dateStr: string) {
   return new Date(`${dateStr}T00:00:00`)
 }
 
-function localDayRange(dateStr: string) {
-  const start = localDate(dateStr)
-  const end = localDate(dateStr)
-  end.setHours(23, 59, 59, 999)
-  return { start: start.toISOString(), end: end.toISOString() }
-}
-
 function shiftDate(dateStr: string, days: number) {
   const date = localDate(dateStr)
   date.setDate(date.getDate() + days)
@@ -410,13 +403,12 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
 
   const fetchOrdersForDate = useCallback(async (dateStr: string) => {
     const supabase = createClient()
-    const range = localDayRange(dateStr)
+    // orders of that business day (a late-night salon's 1 AM checkouts belong to the evening before)
     const { data } = await supabase
       .from('walk_ins')
       .select('id, client_name, client_phone, total, payment_method, payment_status, created_at, gift_card_amount, tip_amount, walk_in_services(services(name)), walk_in_products(name, quantity)')
       .eq('user_id', ownerId)
-      .gte('created_at', range.start)
-      .lte('created_at', range.end)
+      .eq('business_date', dateStr)
       .order('created_at', { ascending: false })
     setTodayOrders(await withInvoiceNos((data as unknown as TodayOrder[]) ?? []))
   }, [ownerId])
@@ -470,14 +462,14 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
     if (pm && Array.isArray(pm) && pm.length > 0) setPaymentMethodConfig(pm as PaymentMethodConfig[])
     else setPaymentMethodConfig(DEFAULT_PAYMENT_METHODS)
 
-    const todayStr = format(new Date(), 'yyyy-MM-dd')
-    const todayRange = localDayRange(todayStr)
+    const { data: bd } = await supabase.rpc('business_today', { p_branch: null })
+    const todayStr = typeof bd === 'string' ? bd : format(new Date(), 'yyyy-MM-dd')
+    if (typeof bd === 'string') setOrdersDate(bd)
     const { data: todayData } = await supabase
       .from('walk_ins')
       .select('id, client_name, client_phone, total, payment_method, payment_status, created_at, gift_card_amount, tip_amount, walk_in_services(services(name)), walk_in_products(name, quantity)')
       .eq('user_id', ownerId)
-      .gte('created_at', todayRange.start)
-      .lte('created_at', todayRange.end)
+      .eq('business_date', todayStr)
       .order('created_at', { ascending: false })
     setTodayOrders(await withInvoiceNos((todayData as unknown as TodayOrder[]) ?? []))
 

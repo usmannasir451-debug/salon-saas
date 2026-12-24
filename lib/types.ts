@@ -99,6 +99,8 @@ export type Branch = {
   name: string
   address?: string
   phone?: string
+  /** 'HH:MM:SS' when this branch's business day ends at a different time from the salon's; null = same as the salon */
+  day_ends_at?: string | null
   created_at: string
 }
 

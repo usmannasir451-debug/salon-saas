@@ -478,21 +478,24 @@ async function main() {
 
   {
     const L = await import('../lib/dashboard-layout')
-    await t('dashboard: no layout = default order, all shown', () => {
+    await t('dashboard: no layout = default order; single-number tiles start hidden', () => {
       const r = L.resolveLayout(null)
-      assert.equal(r[0].id, 'finance'); assert.equal(r[1].id, 'pulse'); assert.equal(r.length, L.WIDGETS.length); assert.ok(r.every((w) => !w.hidden))
+      assert.deepEqual(r.slice(0, 3).map((w) => w.id), ['attention', 'finance', 'pulse']); assert.equal(r.length, L.WIDGETS.length)
+      assert.deepEqual(r.filter((w) => w.hidden).map((w) => w.id), ['revenue', 'appointments', 'walkins', 'discounts', 'net_revenue', 'rating', 'profit', 'clients', 'completed', 'memberships'])
     })
     await t('dashboard: saved order first, unknown dropped, new cards appended', () => {
       const r = L.resolveLayout({ widgets: [{ id: 'staff' }, { id: 'nope' }, { id: 'pulse', hidden: true }, { id: 'staff' }] })
-      // the money summary is new: it goes first for layouts saved before it existed
-      assert.deepEqual(r.slice(0, 3).map((w) => [w.id, w.hidden]), [['finance', false], ['staff', false], ['pulse', true]])
+      // attention and money summary are new: they go first for layouts saved before they existed
+      assert.deepEqual(r.slice(0, 4).map((w) => [w.id, w.hidden]), [['attention', false], ['finance', false], ['staff', false], ['pulse', true]])
       assert.equal(r.length, L.WIDGETS.length)
-      assert.equal(L.resolveLayout({ widgets: [{ id: 'pulse' }, { id: 'finance', hidden: true }] })[1].id, 'finance')
+      assert.equal(L.resolveLayout({ widgets: [{ id: 'pulse' }, { id: 'finance', hidden: true }] })[2].id, 'finance')
+      // a saved layout keeps the tiles it lists as they were
+      assert.equal(L.resolveLayout({ widgets: [{ id: 'revenue' }] }).find((w) => w.id === 'revenue')?.hidden, false)
     })
     await t('dashboard: modules that are off are left out; save keeps hidden flags', () => {
       const r = L.resolveLayout(null, (w) => w.module !== 'inventory')
       assert.ok(!r.some((w) => w.id === 'stock'))
-      assert.deepEqual(L.toLayout([{ ...L.WIDGETS[0], hidden: true }, { ...L.WIDGETS[1], hidden: false }]), { widgets: [{ id: 'finance', hidden: true }, { id: 'pulse' }] })
+      assert.deepEqual(L.toLayout([{ ...L.WIDGETS[0], hidden: true }, { ...L.WIDGETS[1], hidden: false }]), { widgets: [{ id: 'attention', hidden: true }, { id: 'finance' }] })
     })
   }
 
@@ -816,6 +819,21 @@ async function main() {
       assert.equal(addTime('10:00', 75), '11:15')
       assert.equal(bookingErrorMessage('POLICY_REQUIRED'), 'Please accept the booking policy to continue.')
     })
+
+  console.log('salon time zone days')
+  await t('a Karachi day starts at 19:00 UTC the day before', () => {
+    assert.equal(cal.zoneDayStart('2026-12-24', 'Asia/Karachi'), '2026-12-23T19:00:00.000Z')
+    assert.deepEqual(cal.zoneDayRange('2026-12-24', '2026-12-24', 'Asia/Karachi'), { from: '2026-12-23T19:00:00.000Z', to: '2026-12-24T18:59:59.999Z' })
+  })
+  await t('a sale at 00:30 Karachi time belongs to that Karachi day', () => {
+    const p = cal.zoneParts('2026-12-23T19:30:00Z', 'Asia/Karachi')
+    assert.equal(p.date, '2026-12-24'); assert.equal(p.hour, 0); assert.equal(p.weekday, 4)
+  })
+  await t('day bounds follow clock changes (New York, DST start)', () => {
+    assert.equal(cal.zoneDayStart('2026-03-08', 'America/New_York'), '2026-03-08T05:00:00.000Z')
+    assert.equal(cal.zoneDayStart('2026-03-09', 'America/New_York'), '2026-03-09T04:00:00.000Z')
+    assert.equal(cal.zoneDayStart('2026-12-24', 'UTC'), '2026-12-24T00:00:00.000Z')
+  })
 
   console.log(`\n${passed} passed`)
 }

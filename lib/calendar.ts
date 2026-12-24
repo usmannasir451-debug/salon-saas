@@ -203,3 +203,35 @@ export function whatsappLink(phone: string | null | undefined): string | null {
   if (!international || digits.length < 8) return null
   return `https://wa.me/${digits.replace(/^00/, '')}`
 }
+
+/** Minutes the zone is ahead of UTC at a given moment (Karachi: +300). */
+function zoneOffsetMinutes(timeZone: string, at: Date): number {
+  try {
+    const p = new Intl.DateTimeFormat('en-US', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }).formatToParts(at)
+    const g = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0)
+    return Math.round((Date.UTC(g('year'), g('month') - 1, g('day'), g('hour'), g('minute'), g('second')) - at.getTime()) / 60000)
+  } catch { return 0 }
+}
+
+/** The moment (ISO, UTC) a calendar day starts in the salon's time zone. Database timestamps must be compared with this, never with a bare 'YYYY-MM-DDT00:00:00' (the database reads that as UTC). */
+export function zoneDayStart(date: string, timeZone: string): string {
+  const guess = Date.parse(`${date}T00:00:00Z`)
+  let t = guess - zoneOffsetMinutes(timeZone, new Date(guess)) * 60000
+  t = guess - zoneOffsetMinutes(timeZone, new Date(t)) * 60000   // second pass settles days when clocks change
+  return new Date(t).toISOString()
+}
+
+/** Timestamp bounds covering whole salon days from `from` to `to` (inclusive), for gte / lte filters. */
+export function zoneDayRange(from: string, to: string, timeZone: string): { from: string; to: string } {
+  const end = Date.parse(zoneDayStart(isoAddDays(to, 1), timeZone)) - 1
+  return { from: zoneDayStart(from, timeZone), to: new Date(end).toISOString() }
+}
+
+/** The salon-local calendar date (YYYY-MM-DD), weekday (0 = Sunday) and hour of a timestamp. */
+export function zoneParts(ts: string | Date, timeZone: string): { date: string; weekday: number; hour: number } {
+  const at = typeof ts === 'string' ? new Date(ts) : ts
+  const local = new Date(at.getTime() + zoneOffsetMinutes(timeZone, at) * 60000)
+  return { date: local.toISOString().slice(0, 10), weekday: local.getUTCDay(), hour: local.getUTCHours() }
+}

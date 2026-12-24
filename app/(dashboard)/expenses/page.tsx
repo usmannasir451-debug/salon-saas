@@ -737,7 +737,7 @@ export default function ExpensesPage() {
               <input type="checkbox" checked={form.is_recurring}
                 onChange={e => setForm(f => ({ ...f, is_recurring: e.target.checked }))}
                 className="w-4 h-4 accent-primary" />
-              <span className="text-sm text-gray-700">Repeats every month <span className="text-gray-400">(e.g. rent, internet) — we’ll remind you each month</span></span>
+              <span className="text-sm text-gray-700">Repeats every month <span className="text-gray-400">(e.g. rent, internet) — we’ll remind you each month and share its cost across the month in profit</span></span>
             </label>
 
             {/* Payment method */}

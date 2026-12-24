@@ -4,23 +4,25 @@
  * by the dashboard itself, whatever the layout says.
  */
 export type WidgetSize = 'quarter' | 'tile' | 'third' | 'half' | 'twothirds' | 'full'
-/** `top`: a card added after people saved their layout is shown first rather than last */
-export type WidgetDef = { id: string; label: string; size: WidgetSize; module?: string; top?: boolean }
+/** `top`: a card added after people saved their layout is shown first rather than last.
+ *  `off`: hidden until someone turns it on in Customize (single-number tiles the Money summary already covers). */
+export type WidgetDef = { id: string; label: string; size: WidgetSize; module?: string; top?: boolean; off?: boolean }
 
 export const WIDGETS: WidgetDef[] = [
+  { id: 'attention', label: 'Needs attention', size: 'full', top: true },
   { id: 'finance', label: 'Money summary', size: 'full', top: true },
-  { id: 'pulse', label: 'Business pulse', size: 'twothirds' },
+  { id: 'pulse', label: 'Client & booking health', size: 'twothirds' },
   { id: 'insights', label: 'Business insights', size: 'third' },
-  { id: 'revenue', label: 'Gross sales', size: 'quarter' },
-  { id: 'appointments', label: 'Appointments', size: 'quarter' },
-  { id: 'walkins', label: 'Walk-ins', size: 'quarter' },
-  { id: 'discounts', label: 'Discounts given', size: 'quarter' },
-  { id: 'net_revenue', label: 'Net revenue', size: 'tile' },
-  { id: 'rating', label: 'Average rating', size: 'tile' },
-  { id: 'profit', label: 'Net profit', size: 'tile', module: 'expenses' },
-  { id: 'clients', label: 'Unique clients', size: 'tile' },
-  { id: 'completed', label: 'Completed', size: 'tile' },
-  { id: 'memberships', label: 'Memberships sold', size: 'tile', module: 'memberships' },
+  { id: 'revenue', label: 'Gross sales', size: 'quarter', off: true },
+  { id: 'appointments', label: 'Appointments', size: 'quarter', off: true },
+  { id: 'walkins', label: 'Walk-ins', size: 'quarter', off: true },
+  { id: 'discounts', label: 'Discounts given', size: 'quarter', off: true },
+  { id: 'net_revenue', label: 'Net revenue', size: 'tile', off: true },
+  { id: 'rating', label: 'Average rating', size: 'tile', off: true },
+  { id: 'profit', label: 'Net profit', size: 'tile', module: 'expenses', off: true },
+  { id: 'clients', label: 'Unique clients', size: 'tile', off: true },
+  { id: 'completed', label: 'Completed', size: 'tile', off: true },
+  { id: 'memberships', label: 'Memberships sold', size: 'tile', module: 'memberships', off: true },
   { id: 'trend', label: 'Monthly sales trend', size: 'half', module: 'reports' },
   { id: 'sources', label: 'Sales by source', size: 'half', module: 'reports' },
   { id: 'services', label: 'Top services', size: 'half' },
@@ -47,7 +49,7 @@ export type LayoutItem = WidgetDef & { hidden: boolean }
 
 /**
  * Put the cards in the saved order. Unknown ids are dropped, cards the saved layout doesn't
- * mention yet (new ones) are added at the end (or first, for `top` cards), shown. No layout = the default.
+ * mention yet (new ones) are added at the end (or first, for `top` cards); `off` cards start hidden. No layout = the default.
  */
 export function resolveLayout(layout: Layout | null | undefined, available: (w: WidgetDef) => boolean = () => true): LayoutItem[] {
   const byId = new Map(WIDGETS.map((w) => [w.id, w]))
@@ -58,7 +60,7 @@ export function resolveLayout(layout: Layout | null | undefined, available: (w: 
     if (!w || seen.has(w.id)) continue
     seen.add(w.id); out.push({ ...w, hidden: x.hidden === true })
   }
-  const fresh = WIDGETS.filter((w) => !seen.has(w.id)).map((w) => ({ ...w, hidden: false }))
+  const fresh = WIDGETS.filter((w) => !seen.has(w.id)).map((w) => ({ ...w, hidden: w.off === true }))
   return [...fresh.filter((w) => w.top), ...out, ...fresh.filter((w) => !w.top)].filter(available)
 }
 

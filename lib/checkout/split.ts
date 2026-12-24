@@ -12,11 +12,11 @@ export function shareByMethod(method: string | null | undefined, split: SplitLin
   return lines.map((l) => ({ method: l.method, amount: (value * Number(l.amount)) / paid }))
 }
 
-/** Read the split of the given sales; empty if the database doesn't have split payments yet. */
+/** Read the split of the sales made on the business days from–to (YYYY-MM-DD); empty if the database doesn't have split payments yet. */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export async function loadSplits(sb: any, ownerId: string, from: string, to: string): Promise<Map<string, SplitLine[]>> {
   const { data, error } = await sb.from('walk_ins').select('id, payment_split').eq('user_id', ownerId).eq('payment_method', 'split')
-    .gte('created_at', from).lte('created_at', to)
+    .gte('business_date', from).lte('business_date', to)
   const map = new Map<string, SplitLine[]>()
   if (error) return map
   for (const r of (data ?? []) as { id: string; payment_split: SplitLine[] | null }[]) if (Array.isArray(r.payment_split)) map.set(r.id, r.payment_split)

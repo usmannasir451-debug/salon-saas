@@ -71,15 +71,17 @@ export default function OrdersPage() {
   useEffect(() => {
     if (!ownerId) return
     void (async () => {
-      const [p, st, sv, br] = await Promise.all([
+      const [p, st, sv, br, bd] = await Promise.all([
         sb.from('profiles').select('salon_timezone, salon_currency, payment_methods').eq('id', ownerId).single(),
         sb.from('staff').select('id, name').eq('user_id', ownerId).order('name'),
         sb.from('services').select('id, name').eq('user_id', ownerId).order('name'),
         sb.from('branches').select('id, name').eq('user_id', ownerId).order('name'),
+        sb.rpc('business_today', { p_branch: null }),
       ])
       const zone = p.data?.salon_timezone ?? 'UTC'
       setTz(zone); setCurrency(p.data?.salon_currency ?? 'USD')
-      const d = nowInZone(zone).date
+      // the business day: a late-night salon's 1 AM orders belong to the evening before
+      const d = typeof bd.data === 'string' ? bd.data : nowInZone(zone).date
       setToday(d); setFrom(d); setTo(d)
       const pm = (Array.isArray(p.data?.payment_methods) ? p.data?.payment_methods : [{ value: 'cash', label: 'Cash' }, { value: 'card', label: 'Card' }]) as { value: string; label: string }[]
       setMethods([...pm.map((m) => ({ value: m.value, label: m.label })), { value: 'gift_card', label: 'Gift card' }, { value: 'wallet', label: 'Wallet' }])

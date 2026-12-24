@@ -20,12 +20,13 @@ import { loadInsights } from '@/lib/insights-load'
 import { SetupChecklist } from '@/components/dashboard/SetupChecklist'
 import type { Insight } from '@/lib/insights'
 import { formatMoney } from '@/lib/region'
+import { nowInZone, zoneDayRange, zoneParts } from '@/lib/calendar'
 import type { Branch } from '@/lib/types'
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
   LineChart, Line, PieChart, Pie, Cell,
 } from 'recharts'
-import { CalendarDays, TrendingUp, Scissors, Users, Clock, Sparkles, Building2, CheckCircle2, ReceiptText, AlertTriangle, Package, TrendingDown, UserCheck, Star, Gift, CreditCard, Zap, Activity, X, ArrowUpRight, ArrowDownRight, MessageCircle, Crown, Minus, LayoutGrid } from 'lucide-react'
+import { CalendarDays, TrendingUp, Scissors, Users, Clock, Sparkles, Building2, CheckCircle2, ReceiptText, AlertTriangle, Package, TrendingDown, UserCheck, Star, Gift, CreditCard, Zap, Activity, X, ArrowUpRight, ArrowDownRight, MessageCircle, Crown, Minus, LayoutGrid, ChevronRight } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { useDismissed, listKey } from '@/components/dashboard/useDismissed'
 import { Badge } from '@/components/ui/badge'
@@ -38,6 +39,7 @@ type FilterType = 'today' | 'week' | 'month' | 'prev_month' | 'custom'
 
 type AppRow = {
   id: string
+  business_date?: string | null
   client_name: string
   client_phone?: string | null
   service_id: string
@@ -57,6 +59,7 @@ type AppRow = {
 
 type WalkInRow = {
   id: string
+  business_date?: string | null
   client_name?: string | null
   client_phone?: string | null
   staff_id?: string | null
@@ -85,7 +88,7 @@ type WalkInServiceRow = {
   services?: { id: string; name: string; price: number } | null
 }
 
-type MembershipTxRow = { amount: number; created_at: string }
+type MembershipTxRow = { amount: number; created_at: string; business_date?: string | null }
 type ExpenseRow = { amount: number; branch_id: string | null; category?: string | null; approval_status?: string | null }
 
 const phoneDigits = (p?: string | null) => (p ?? '').replace(/\D/g, '').slice(-10)
@@ -97,20 +100,21 @@ const apptValue = (a: AppRow) => a.billed ? 0 : Number(a.total_amount ?? a.servi
  * Databases without the 13 Dec update fall back to every payment.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-async function membershipSales(sb: any, ownerId: string, from: string, to: string | null): Promise<{ data: { amount: number; created_at: string }[] | null }> {
+async function membershipSales(sb: any, ownerId: string, from: string, to: string | null): Promise<{ data: { amount: number; created_at: string; business_date?: string | null }[] | null }> {
+  // from / to are business dates (YYYY-MM-DD)
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const q = (f: (b: any) => any) => { let b = sb.from('membership_transactions').select('amount, created_at').eq('owner_id', ownerId).gte('created_at', from); if (to) b = b.lte('created_at', to); return f(b) }
+  const q = (f: (b: any) => any) => { let b = sb.from('membership_transactions').select('amount, created_at, business_date').eq('owner_id', ownerId).gte('business_date', from); if (to) b = b.lte('business_date', to); return f(b) }
   const res = await q((b) => b.eq('revenue', true))
   if (!res.error) return res
   return q((b) => b.eq('type', 'payment'))
 }
 const saleValue = (w: { total?: number | null; tax_amount?: number | null }) => Number(w.total ?? 0) - Number(w.tax_amount ?? 0)
 /** Mark appointments already charged at checkout and keep only paid (not refunded) sales. */
-function reconcile<A extends { id?: string; client_phone?: string | null; appointment_date: string }, W extends { appointment_id?: string | null; payment_status?: string | null; client_phone?: string | null; created_at: string }>(appts: A[], sales: W[]) {
+function reconcile<A extends { id?: string; client_phone?: string | null; appointment_date: string; business_date?: string | null }, W extends { appointment_id?: string | null; payment_status?: string | null; client_phone?: string | null; created_at: string; business_date?: string | null }>(appts: A[], sales: W[], tz: string) {
   const paid = sales.filter(w => (w.payment_status ?? 'paid') === 'paid')
   const linked = new Set(sales.map(w => w.appointment_id).filter(Boolean) as string[])
-  const sameDay = new Set(sales.filter(w => !w.appointment_id && phoneDigits(w.client_phone)).map(w => `${phoneDigits(w.client_phone)}|${new Date(w.created_at).toLocaleDateString('en-CA')}`))
-  const marked = appts.map(a => ({ ...a, billed: (!!a.id && linked.has(a.id)) || (!!phoneDigits(a.client_phone) && sameDay.has(`${phoneDigits(a.client_phone)}|${a.appointment_date}`)) }))
+  const sameDay = new Set(sales.filter(w => !w.appointment_id && phoneDigits(w.client_phone)).map(w => `${phoneDigits(w.client_phone)}|${w.business_date ?? zoneParts(w.created_at, tz).date}`))
+  const marked = appts.map(a => ({ ...a, billed: (!!a.id && linked.has(a.id)) || (!!phoneDigits(a.client_phone) && sameDay.has(`${phoneDigits(a.client_phone)}|${a.business_date ?? a.appointment_date}`)) }))
   return { appts: marked, sales: paid }
 }
 type LowStockItem = { id: string; name: string; quantity: number; unit: string }
@@ -135,12 +139,17 @@ type PeriodData = {
 
 // ─── Date helpers ─────────────────────────────────────────────────────────────
 
+/** The salon's business day (YYYY-MM-DD) as a Date at local midnight, for the date-fns helpers below.
+ *  A salon open until 3 AM is still on the evening's business day at 1 AM. */
+const salonToday = (bizToday: string) => parseISO(bizToday)
+
 function getDateRange(
   filter: FilterType,
   customFrom: string,
   customTo: string,
+  tz: string,
 ): { from: string; to: string } | null {
-  const today = new Date()
+  const today = salonToday(tz)
   switch (filter) {
     case 'today':
       return { from: format(today, 'yyyy-MM-dd'), to: format(today, 'yyyy-MM-dd') }
@@ -171,8 +180,9 @@ function getDateRange(
 function getPrevDateRange(
   filter: FilterType,
   current: { from: string; to: string },
+  tz: string,
 ): { from: string; to: string } {
-  const today = new Date()
+  const today = salonToday(tz)
   switch (filter) {
     case 'today': {
       const yd = format(subDays(today, 1), 'yyyy-MM-dd')
@@ -302,11 +312,20 @@ type DashMoney = {
   refunds_processed: number; refunds_processed_amount: number; appointments: number; appointments_completed: number
   appointments_cancelled: number; appointments_no_show: number; cash_collected: number; card_collected: number; money_collected: number
   gift_cards_sold: number; packages_sold: number
+  clients: number; clients_new: number; clients_returning: number; rebook_visits: number; rebooked: number
+  service_checkouts: number; retail_attached: number; appointments_due: number; no_shows: number; appointments_all: number; cancelled: number
 }
+type DashProfit = {
+  basis: string; cogs: number; gross_profit: number; expenses: number; payroll: number; net_profit: number; previous_net_profit: number
+  payroll_missing_months: number; branch_filtered: boolean; money_in: number; money_out: number
+}
+type Attention = { key: string; level: 'high' | 'medium' | 'low'; count: number; amount?: number; title: string; detail: string; href: string }
 type DashFinance = {
   current: DashMoney; previous: DashMoney; previous_range: { from: string; to: string }
   last30: { from: string; to: string; avg_daily_net: number; avg_daily_transactions: number; avg_ticket: number; avg_daily_tax: number }
   cash_drawer: { open_tills: number; expected: number | null } | null
+  profit?: DashProfit | null
+  business_today?: string
   all_branches: boolean
 }
 
@@ -334,8 +353,8 @@ export default function DashboardPage() {
   const [birthdayClients, setBirthdayClients] = useState<{ name: string; phone: string | null }[]>([])
   const [avgRating, setAvgRating]           = useState(0)
   const [totalReviews, setTotalReviews]     = useState(0)
-  const [trendAppts, setTrendAppts]         = useState<{ id?: string; client_phone?: string | null; appointment_date: string; total_amount?: number | null; branch_id?: string | null; billed?: boolean }[]>([])
-  const [trendWalkIns, setTrendWalkIns]     = useState<{ total: number; tax_amount?: number | null; created_at: string; branch_id?: string | null; appointment_id?: string | null; payment_status?: string | null; client_phone?: string | null }[]>([])
+  const [trendAppts, setTrendAppts]         = useState<{ id?: string; client_phone?: string | null; appointment_date: string; business_date?: string | null; total_amount?: number | null; branch_id?: string | null; billed?: boolean }[]>([])
+  const [trendWalkIns, setTrendWalkIns]     = useState<{ total: number; tax_amount?: number | null; created_at: string; business_date?: string | null; branch_id?: string | null; appointment_id?: string | null; payment_status?: string | null; client_phone?: string | null }[]>([])
   const [trendMemTx, setTrendMemTx]         = useState<MembershipTxRow[]>([])
   const [todayAppts, setTodayAppts]         = useState<AppRow[]>([])
   const [expiringItems, setExpiringItems]   = useState<ExpiringItem[]>([])
@@ -343,6 +362,9 @@ export default function DashboardPage() {
 
   // ── Period state (reloaded on filter change) ──────────────────────────────
   const [currentPeriod, setCurrentPeriod]   = useState<PeriodData | null>(null)
+  // the salon's time zone (for hours of the day) and today's business day (for every date filter)
+  const [salonTz, setSalonTz]               = useState('UTC')
+  const [bizToday, setBizToday]             = useState(() => format(new Date(), 'yyyy-MM-dd'))
   const [prevPeriod, setPrevPeriod]         = useState<PeriodData | null>(null)
   const [periodLoading, setPeriodLoading]   = useState(false)
 
@@ -360,6 +382,7 @@ export default function DashboardPage() {
   const [prevSalesRpt, setPrevSalesRpt]     = useState<SalesRpt | null>(null)
   // Money summary: the same figures as Reports (public.dashboard_finance); null = not available (older database or no access)
   const [fin, setFin]                       = useState<DashFinance | null>(null)
+  const [attention, setAttention]           = useState<Attention[]>([])
   const [trendYear, setTrendYear]           = useState(() => new Date().getFullYear())
   // ── Layout: the person's own, else the salon default, else the standard order ──
   const [layoutData, setLayoutData] = useState<LayoutData | null>(null)
@@ -391,19 +414,20 @@ export default function DashboardPage() {
   const fetchPeriod = useCallback(
     async (r: { from: string; to: string }): Promise<PeriodData> => {
       const supabase = createClient()
-      const [apptRes, walkInRes, expenseRes, memTxRes, loyaltyRes] = await Promise.all([
+      // every sale carries the business day it belongs to (a 1 AM checkout in a late-night salon counts on the evening before)
+      const [apptRes, walkInRes, expenseRes, memTxRes] = await Promise.all([
         pageAll(() => supabase
           .from('appointments')
-          .select('id, client_name, client_phone, service_id, staff_id, branch_id, appointment_date, appointment_time, status, payment_method, total_amount, discount_amount, services(id, name, price), staff(id, name)')
+          .select('id, client_name, client_phone, service_id, staff_id, branch_id, appointment_date, business_date, appointment_time, status, payment_method, total_amount, discount_amount, services(id, name, price), staff(id, name)')
           .eq('user_id', ownerId)
-          .gte('appointment_date', r.from)
-          .lte('appointment_date', r.to)),
+          .gte('business_date', r.from)
+          .lte('business_date', r.to)),
         pageAll(() => supabase
           .from('walk_ins')
-          .select('id, client_name, client_phone, staff_id, branch_id, total, created_at, payment_method, discount_amount, tax_amount, loyalty_redeemed, appointment_id, payment_status, service_total, product_total, gift_card_amount, staff(id, name)')
+          .select('id, client_name, client_phone, staff_id, branch_id, total, created_at, business_date, payment_method, discount_amount, tax_amount, loyalty_redeemed, appointment_id, payment_status, service_total, product_total, gift_card_amount, staff(id, name)')
           .eq('user_id', ownerId)
-          .gte('created_at', r.from + 'T00:00:00')
-          .lte('created_at', r.to + 'T23:59:59')),
+          .gte('business_date', r.from)
+          .lte('business_date', r.to)),
         modOn('expenses')
           ? supabase
               .from('expenses')
@@ -413,21 +437,26 @@ export default function DashboardPage() {
               .lte('expense_date', r.to)
           : Promise.resolve({ data: [] }),
         modOn('memberships')
-          ? membershipSales(supabase, ownerId, r.from + 'T00:00:00', r.to + 'T23:59:59')
+          ? membershipSales(supabase, ownerId, r.from, r.to)
           : Promise.resolve({ data: [] }),
-        supabase
-          .from('loyalty_transactions')
-          .select('amount')
-          .eq('user_id', ownerId)
-          .eq('transaction_type', 'redeemed')
-          .gte('created_at', r.from + 'T00:00:00')
-          .lte('created_at', r.to + 'T23:59:59'),
       ])
 
       // split payments: shared across their methods in the payment breakdown
-      const splits = await loadSplits(supabase, ownerId, r.from + 'T00:00:00', r.to + 'T23:59:59')
+      const splits = await loadSplits(supabase, ownerId, r.from, r.to)
       const walkInRows = ((walkInRes.data as unknown as WalkInRow[]) ?? []).map((w) => (splits.has(w.id) ? { ...w, payment_split: splits.get(w.id) } : w))
-      const rec = reconcile((apptRes.data as unknown as AppRow[]) ?? [], walkInRows)
+      const appts = (apptRes.data as unknown as AppRow[]) ?? []
+      // an appointment checked out on a different day (served before midnight, paid after) is still paid:
+      // find its checkout wherever it falls, so it is never counted again at its booking price
+      const inRange = new Set(walkInRows.map((w) => w.appointment_id).filter(Boolean) as string[])
+      const outside = appts.filter((a) => a.status === 'completed' && a.id && !inRange.has(a.id)).map((a) => a.id as string)
+      const paidElsewhere = new Set<string>()
+      for (let i = 0; i < outside.length; i += 200) {
+        const { data: linked } = await supabase.from('walk_ins').select('appointment_id')
+          .eq('user_id', ownerId).in('appointment_id', outside.slice(i, i + 200))
+        for (const l of (linked ?? []) as { appointment_id: string | null }[]) if (l.appointment_id) paidElsewhere.add(l.appointment_id)
+      }
+      const rec0 = reconcile(appts, walkInRows, salonTz)
+      const rec = { ...rec0, appts: rec0.appts.map((a) => (a.id && paidElsewhere.has(a.id) ? { ...a, billed: true } : a)) }
       const walkIns = rec.sales
       const walkInIds = walkIns.map(w => w.id)
 
@@ -446,12 +475,11 @@ export default function DashboardPage() {
 
       // gift cards sold in the period; refunded ones drop out (older databases: no gift cards → nothing shown)
       const gcRes = await supabase.from('gift_cards').select('initial_amount, branch_id, refunded_at')
-        .eq('owner_id', ownerId).gte('created_at', r.from + 'T00:00:00').lte('created_at', r.to + 'T23:59:59')
+        .eq('owner_id', ownerId).gte('business_date', r.from).lte('business_date', r.to)
       const giftCards = gcRes.error ? [] : ((gcRes.data ?? []) as { initial_amount: number; branch_id: string | null; refunded_at: string | null }[])
         .filter((g) => !g.refunded_at).map((g) => ({ initial_amount: Number(g.initial_amount), branch_id: g.branch_id }))
 
       // points redeemed at checkout are already deducted from each sale; count them from the sales themselves
-      void loyaltyRes
       const loyaltyRedeemed = walkIns.reduce((s, w) => s + Number(w.loyalty_redeemed ?? 0), 0)
 
       return {
@@ -465,7 +493,7 @@ export default function DashboardPage() {
         giftCards,
       }
     },
-    [ownerId, modOn],
+    [ownerId, modOn, salonTz],
   )
 
   // ── Load static data once ─────────────────────────────────────────────────
@@ -473,7 +501,16 @@ export default function DashboardPage() {
     if (!ownerId) return
     void (async () => {
       const supabase = createClient()
-      const today    = new Date()
+      const [{ data: tzRow }, { data: bd }] = await Promise.all([
+        supabase.from('profiles').select('salon_timezone').eq('id', ownerId).maybeSingle(),
+        supabase.rpc('business_today', { p_branch: null }),
+      ])
+      const tz       = (tzRow as { salon_timezone?: string | null } | null)?.salon_timezone || 'UTC'
+      setSalonTz(tz)
+      // business day from the database; before the 20261230a update, the salon's calendar date
+      const biz      = typeof bd === 'string' ? bd : nowInZone(tz).date
+      setBizToday(biz)
+      const today    = salonToday(biz)
       const todayStr = format(today, 'yyyy-MM-dd')
       const yearStart  = `${today.getFullYear()}-01-01`
       const sevenDays  = format(addDays(today, 7), 'yyyy-MM-dd')
@@ -490,19 +527,19 @@ export default function DashboardPage() {
         supabase.from('reviews').select('rating').eq('user_id', ownerId),
         supabase.from('clients').select('name, phone, birthday').eq('user_id', ownerId).not('birthday', 'is', null),
         supabase.from('appointments')
-          .select('id, client_phone, appointment_date, branch_id, total_amount')
+          .select('id, client_phone, appointment_date, business_date, branch_id, total_amount')
           .eq('user_id', ownerId)
           .eq('status', 'completed')
-          .gte('appointment_date', yearStart),
+          .gte('business_date', yearStart),
         supabase.from('walk_ins')
-          .select('total, tax_amount, created_at, branch_id, appointment_id, payment_status, client_phone')
+          .select('total, tax_amount, created_at, business_date, branch_id, appointment_id, payment_status, client_phone')
           .eq('user_id', ownerId)
-          .gte('created_at', yearStart + 'T00:00:00'),
-        membershipSales(supabase, ownerId, yearStart + 'T00:00:00', null),
+          .gte('business_date', yearStart),
+        membershipSales(supabase, ownerId, yearStart, null),
         supabase.from('appointments')
           .select('id, client_name, client_phone, service_id, staff_id, branch_id, appointment_date, appointment_time, status, payment_method, total_amount, discount_amount, services(id, name, price), staff(id, name)')
           .eq('user_id', ownerId)
-          .eq('appointment_date', todayStr)
+          .eq('business_date', todayStr)
           .order('appointment_time', { ascending: true }),
         supabase.from('client_memberships')
           .select('client_name, client_phone, next_billing_date, membership_plans(name)')
@@ -550,7 +587,7 @@ export default function DashboardPage() {
       setBirthdayClients(bClients)
 
       {
-        const t = reconcile((trendApptRes.data as unknown as typeof trendAppts) ?? [], (trendWalkInRes.data as unknown as typeof trendWalkIns) ?? [])
+        const t = reconcile((trendApptRes.data as unknown as typeof trendAppts) ?? [], (trendWalkInRes.data as unknown as typeof trendWalkIns) ?? [], tz)
         setTrendAppts(t.appts); setTrendWalkIns(t.sales)
       }
       setTrendMemTx((trendMemTxRes.data as MembershipTxRow[]) ?? [])
@@ -581,7 +618,7 @@ export default function DashboardPage() {
       if (bdayStaff.length > 0) {
         const { count } = await supabase
           .from('notifications').select('id', { count: 'exact', head: true })
-          .eq('user_id', ownerId).eq('type', 'staff_birthday').gte('created_at', todayStr + 'T00:00:00')
+          .eq('user_id', ownerId).eq('type', 'staff_birthday').gte('created_at', zoneDayRange(todayStr, todayStr, tz).from)
         if (!count) {
           void Promise.all(bdayStaff.map(s =>
             supabase.from('notifications').insert({
@@ -598,7 +635,7 @@ export default function DashboardPage() {
       if (low.length > 0) {
         const { count } = await supabase
           .from('notifications').select('id', { count: 'exact', head: true })
-          .eq('user_id', ownerId).eq('type', 'low_inventory').gte('created_at', todayStr + 'T00:00:00')
+          .eq('user_id', ownerId).eq('type', 'low_inventory').gte('created_at', zoneDayRange(todayStr, todayStr, tz).from)
         if (!count) {
           supabase.from('notifications').insert({
             user_id: ownerId, type: 'low_inventory',
@@ -613,12 +650,19 @@ export default function DashboardPage() {
     })()
   }, [ownerId]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── A branch can end its business day at a different time: follow the selected branch ──
+  useEffect(() => {
+    if (staticLoading || !ownerId) return
+    void createClient().rpc('business_today', { p_branch: activeBranch === 'all' ? null : activeBranch })
+      .then(({ data, error }) => { if (!error && typeof data === 'string') setBizToday((d) => (d === data ? d : data)) })
+  }, [activeBranch, staticLoading, ownerId])
+
   // ── Reload period data whenever filter or dates change ────────────────────
   useEffect(() => {
     if (staticLoading || !ownerId) return
-    const range = getDateRange(activeFilter, customFrom, customTo)
+    const range = getDateRange(activeFilter, customFrom, customTo, bizToday)
     if (!range) return
-    const prevRange = getPrevDateRange(activeFilter, range)
+    const prevRange = getPrevDateRange(activeFilter, range, bizToday)
     setPeriodLoading(true)
     Promise.all([fetchPeriod(range), fetchPeriod(prevRange)])
       .then(([curr, prev]) => {
@@ -626,24 +670,24 @@ export default function DashboardPage() {
         setPrevPeriod(prev)
       })
       .finally(() => setPeriodLoading(false))
-  }, [activeFilter, customFrom, customTo, staticLoading, ownerId, fetchPeriod])
+  }, [activeFilter, customFrom, customTo, staticLoading, ownerId, fetchPeriod, bizToday])
 
   // ── Net profit from the P&L (includes the cost of products used and sold) ──
   useEffect(() => {
     if (staticLoading || !ownerId || !modOn('expenses')) return
-    const range = getDateRange(activeFilter, customFrom, customTo)
+    const range = getDateRange(activeFilter, customFrom, customTo, bizToday)
     if (!range) return
     createClient().rpc('pnl_report', { p_from: range.from, p_to: range.to, p_branch: activeBranch === 'all' ? null : activeBranch })
       .then(({ data, error }) => setPnlNet(error || !data ? null : Number((data as { net_profit: number }).net_profit)))
-  }, [activeFilter, customFrom, customTo, activeBranch, staticLoading, ownerId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [activeFilter, customFrom, customTo, activeBranch, staticLoading, ownerId, salonTz, bizToday]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── H-1: authoritative revenue from the Sales report RPC, for the period + active branch ──
   // Every screen (Dashboard, Sales report, legacy Reports) reads the same figures so they agree.
   useEffect(() => {
     if (staticLoading || !ownerId) return
-    const range = getDateRange(activeFilter, customFrom, customTo)
+    const range = getDateRange(activeFilter, customFrom, customTo, bizToday)
     if (!range) return
-    const prevRange = getPrevDateRange(activeFilter, range)
+    const prevRange = getPrevDateRange(activeFilter, range, bizToday)
     const sb = createClient()
     const br = activeBranch === 'all' ? null : activeBranch
     const asRpt = (data: unknown): SalesRpt | null => {
@@ -664,6 +708,8 @@ export default function DashboardPage() {
       if (!f.error && f.data) {
         const d = f.data as DashFinance
         setFin(d)
+        void sb.rpc('dashboard_attention', { p_branches: br ? [br] : null })
+          .then(({ data: a, error: ae }) => setAttention(ae || !a ? [] : ((a as { items?: Attention[] }).items ?? [])))
         const fromFin = (m: DashMoney): SalesRpt => ({ total: m.net, gross: m.gross, services: m.services, products: m.products, discounts: m.discounts, memberships: m.memberships, tax: m.tax })
         setSalesRpt(fromFin(d.current)); setPrevSalesRpt(prevRange ? fromFin(d.previous) : null)
         return
@@ -676,28 +722,28 @@ export default function DashboardPage() {
       setSalesRpt(c.error ? null : asRpt(c.data))
       setPrevSalesRpt(p.error ? null : asRpt(p.data))
     })
-  }, [activeFilter, customFrom, customTo, activeBranch, staticLoading, ownerId])
+  }, [activeFilter, customFrom, customTo, activeBranch, staticLoading, ownerId, bizToday])
 
   // ── Reload trend when year changes ────────────────────────────────────────
   useEffect(() => {
-    if (staticLoading || !ownerId || trendYear === new Date().getFullYear()) return
+    if (staticLoading || !ownerId || trendYear === parseISO(bizToday).getFullYear()) return
     const supabase = createClient()
     const yStart = `${trendYear}-01-01`
     const yEnd   = `${trendYear}-12-31`
     void Promise.all([
-      supabase.from('appointments').select('id, client_phone, appointment_date, branch_id, total_amount')
+      supabase.from('appointments').select('id, client_phone, appointment_date, business_date, branch_id, total_amount')
         .eq('user_id', ownerId).eq('status', 'completed')
-        .gte('appointment_date', yStart).lte('appointment_date', yEnd),
-      supabase.from('walk_ins').select('total, tax_amount, created_at, branch_id, appointment_id, payment_status, client_phone')
+        .gte('business_date', yStart).lte('business_date', yEnd),
+      supabase.from('walk_ins').select('total, tax_amount, created_at, business_date, branch_id, appointment_id, payment_status, client_phone')
         .eq('user_id', ownerId)
-        .gte('created_at', yStart + 'T00:00:00').lte('created_at', yEnd + 'T23:59:59'),
-      membershipSales(supabase, ownerId, yStart + 'T00:00:00', yEnd + 'T23:59:59'),
+        .gte('business_date', yStart).lte('business_date', yEnd),
+      membershipSales(supabase, ownerId, yStart, yEnd),
     ]).then(([a, w, m]) => {
-      const t = reconcile((a.data as unknown as typeof trendAppts) ?? [], (w.data as unknown as typeof trendWalkIns) ?? [])
+      const t = reconcile((a.data as unknown as typeof trendAppts) ?? [], (w.data as unknown as typeof trendWalkIns) ?? [], salonTz)
       setTrendAppts(t.appts); setTrendWalkIns(t.sales)
       setTrendMemTx((m.data as MembershipTxRow[]) ?? [])
     })
-  }, [trendYear, staticLoading, ownerId])  
+  }, [trendYear, staticLoading, ownerId, salonTz, bizToday])
 
   // ── Branch filter helper ──────────────────────────────────────────────────
   function bFilter<T extends { branch_id?: string | null }>(arr: T[]): T[] {
@@ -734,19 +780,26 @@ export default function DashboardPage() {
     }, 0)
     const serviceSales  = rpt ? rpt.services : Math.max(0, netRevenue - memTx.reduce((s, t) => s + Number(t.amount ?? 0), 0) - productSales)
 
-    // Unique clients from appts (phones) + walk-ins (phones)
+    // Paying clients in the period: paid checkouts + completed appointments paid without a checkout (no cancelled or no-show bookings).
+    // Phones are compared by their last 10 digits so 0300…, +92300… and spaced numbers are one client.
     const phones = new Set<string>()
-    appts.forEach(a => { if (a.client_phone) phones.add(a.client_phone) })
-    walkIns.forEach(w => { if (w.client_phone) phones.add(w.client_phone) })
+    // (an appointment paid at checkout is counted through its sale, on the day it was paid, like its revenue)
+    const unbilled = completed.filter(a => !a.billed)
+    unbilled.forEach(a => { const d = phoneDigits(a.client_phone); if (d) phones.add(d) })
+    walkIns.forEach(w => { const d = phoneDigits(w.client_phone); if (d) phones.add(d) })
     // Fallback: unique names if phone not available
     const names = new Set<string>()
-    appts.forEach(a => { if (!a.client_phone) names.add(a.client_name) })
-    walkIns.forEach(w => { if (!w.client_phone && w.client_name) names.add(w.client_name) })
+    unbilled.forEach(a => { if (!phoneDigits(a.client_phone) && a.client_name) names.add(a.client_name.trim().toLowerCase()) })
+    walkIns.forEach(w => { if (!phoneDigits(w.client_phone) && w.client_name) names.add(w.client_name.trim().toLowerCase()) })
     const uniqueClients = phones.size + names.size
     // with the shared figures: transactions = checkouts + paid appointments billed without one; average = net ÷ transactions
     const totalOrders = fin ? fin.current.transactions : completed.length + walkIns.length
     const avgTicket = fin ? fin.current.avg_ticket : totalOrders > 0 ? totalRevenue / totalOrders : 0
-    const completionRate = appts.length > 0 ? (completed.length / appts.length) * 100 : 0
+    // Completion: of the appointments that are due, how many were completed. Bookings still ahead
+    // (today or later, not yet completed, cancelled or no-show) are left out so they don't drag it down.
+    const today = bizToday
+    const due = appts.filter(a => a.appointment_date < today || ['completed', 'cancelled', 'no_show'].includes(a.status))
+    const completionRate = due.length > 0 ? (completed.length / due.length) * 100 : 0
     const discountRate = totalRevenue > 0 ? ((discounts + loyalty) / totalRevenue) * 100 : 0
     const revenuePerClient = uniqueClients > 0 ? totalRevenue / uniqueClients : 0
     // how revenue was paid: part of it came from gift cards bought earlier (not new money today)
@@ -778,7 +831,7 @@ export default function DashboardPage() {
       discountRate,
       revenuePerClient,
     }
-  }, [currentPeriod, activeBranch, salesRpt, fin]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [currentPeriod, activeBranch, salesRpt, fin, salonTz, bizToday]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const prevMetrics = useMemo(() => {
     if (!prevPeriod) return null
@@ -794,8 +847,8 @@ export default function DashboardPage() {
     const totalRevenue = prevSalesRpt ? prevSalesRpt.total + prevSalesRpt.discounts : apptRev + walkinRev + memRev
     const totalOrders = fin ? fin.previous.transactions : completed.length + walkIns.length
     const phones = new Set<string>()
-    appts.forEach(a => { if (a.client_phone) phones.add(a.client_phone) })
-    walkIns.forEach(w => { if (w.client_phone) phones.add(w.client_phone) })
+    completed.filter(a => !a.billed).forEach(a => { const d = phoneDigits(a.client_phone); if (d) phones.add(d) })
+    walkIns.forEach(w => { const d = phoneDigits(w.client_phone); if (d) phones.add(d) })
     const avgTicket = fin ? fin.previous.avg_ticket : totalOrders > 0 ? totalRevenue / totalOrders : 0
 
     return {
@@ -906,19 +959,19 @@ export default function DashboardPage() {
           .filter(a => a.appointment_date.startsWith(mon) && (activeBranch === 'all' || a.branch_id === activeBranch))
           .reduce((s, a) => s + (a.billed ? 0 : Number(a.total_amount ?? 0)), 0)
         const wiRev = trendWalkIns
-          .filter(w => w.created_at.startsWith(mon) && (activeBranch === 'all' || w.branch_id === activeBranch))
+          .filter(w => (w.business_date ?? zoneParts(w.created_at, salonTz).date).startsWith(mon) && (activeBranch === 'all' || w.branch_id === activeBranch))
           .reduce((s, w) => s + saleValue(w), 0)
         const memRev = trendMemTx
-          .filter(t => t.created_at.startsWith(mon))
+          .filter(t => (t.business_date ?? zoneParts(t.created_at, salonTz).date).startsWith(mon))
           .reduce((s, t) => s + Number(t.amount ?? 0), 0)
         return { month: format(d, 'MMM'), revenue: apptRev + wiRev + memRev }
       }),
-    [trendAppts, trendWalkIns, trendMemTx, activeBranch, trendYear],
+    [trendAppts, trendWalkIns, trendMemTx, activeBranch, trendYear, salonTz],
   )
 
   const dailySalesData = useMemo(() => {
     if (!currentPeriod) return []
-    const range = getDateRange(activeFilter, customFrom, customTo)
+    const range = getDateRange(activeFilter, customFrom, customTo, bizToday)
     if (!range) return []
     const from = parseISO(range.from)
     const to = parseISO(range.to)
@@ -940,7 +993,7 @@ export default function DashboardPage() {
       })
 
     bFilter(currentPeriod.walkIns).forEach(w => {
-      const key = format(new Date(w.created_at), 'yyyy-MM-dd')
+      const key = w.business_date ?? zoneParts(w.created_at, salonTz).date
       const bucket = buckets.get(key)
       if (!bucket) return
       bucket.revenue += saleValue(w)
@@ -948,14 +1001,14 @@ export default function DashboardPage() {
     })
 
     currentPeriod.membershipTx.forEach(t => {
-      const key = format(new Date(t.created_at), 'yyyy-MM-dd')
+      const key = t.business_date ?? zoneParts(t.created_at, salonTz).date
       const bucket = buckets.get(key)
       if (!bucket) return
       bucket.revenue += Number(t.amount ?? 0)
     })
 
     return Array.from(buckets.values())
-  }, [currentPeriod, activeFilter, customFrom, customTo, activeBranch]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [currentPeriod, activeFilter, customFrom, customTo, activeBranch, salonTz, bizToday]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const businessInsights = useMemo(() => {
     if (!metrics) return []
@@ -996,8 +1049,8 @@ export default function DashboardPage() {
   useEffect(() => {
     if (!ownerId) return
     let alive = true
-    const to = new Date(), from = new Date(); from.setDate(from.getDate() - 29)
-    const iso = (d: Date) => d.toLocaleDateString('en-CA')
+    const to = salonToday(bizToday), from = subDays(to, 29)
+    const iso = (d: Date) => format(d, 'yyyy-MM-dd')
     loadInsights(createClient(), { from: iso(from), to: iso(to), branch: activeBranch === 'all' ? null : activeBranch },
       (n) => formatMoney(n, currency, typeof navigator !== 'undefined' ? navigator.language : 'en-US'))
       .then((r) => {
@@ -1008,7 +1061,7 @@ export default function DashboardPage() {
       })
       .catch(() => { if (alive) setSmartInsights(null) })
     return () => { alive = false }
-  }, [ownerId, activeBranch, currency])
+  }, [ownerId, activeBranch, currency, bizToday])
 
   // ── Busy hours heatmap ────────────────────────────────────────────────────
   const peakHeatmap = useMemo(() => {
@@ -1022,14 +1075,14 @@ export default function DashboardPage() {
       if (hour >= 8 && hour <= 22) hmap[`${idx}-${hour}`] = (hmap[`${idx}-${hour}`] ?? 0) + 1
     })
     bFilter(currentPeriod.walkIns).forEach(w => {
-      const d    = new Date(w.created_at)
-      const idx  = DOW_TO_IDX[d.getDay()]
-      const hour = d.getHours()
+      const d    = zoneParts(w.created_at, salonTz)
+      const idx  = DOW_TO_IDX[d.weekday]
+      const hour = d.hour
       if (hour >= 8 && hour <= 22) hmap[`${idx}-${hour}`] = (hmap[`${idx}-${hour}`] ?? 0) + 1
     })
     const max = Math.max(...Object.values(hmap), 1)
     return { map: hmap, max }
-  }, [currentPeriod, activeBranch]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [currentPeriod, activeBranch, salonTz, bizToday]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ─── Skeleton loading ─────────────────────────────────────────────────────
 
@@ -1088,6 +1141,12 @@ export default function DashboardPage() {
     </div>
   )
   const drawer = fin?.cash_drawer
+  const pr = fin?.profit ?? null
+  const margin = pr && fc && fc.net > 0 ? Math.round((pr.net_profit / fc.net) * 100) : null
+  const profitNote = !pr ? null
+    : pr.branch_filtered ? 'before payroll and costs not tied to a branch'
+    : pr.payroll_missing_months > 0 ? 'staff pay not in yet: generate payroll'
+    : 'after product costs, expenses and staff pay'
   const financeCard = fc && fp ? (
     <Card className="border-gray-100 overflow-hidden">
       <CardHeader className="pb-2 border-b border-gray-50">
@@ -1100,76 +1159,139 @@ export default function DashboardPage() {
         </div>
       </CardHeader>
       <CardContent className="pt-4 space-y-3">
+        {/* what the salon earned and kept, how busy it was, and who came */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {finTile('Gross sales', formatAmount(fc.gross), { pct: changePct(fc.gross, fp.gross), hint: 'Price of services and products sold, before discounts. Excludes tax and tips.', sub: 'before discounts' })}
-          {finTile('Net revenue', formatAmount(fc.net), { strong: true, pct: changePct(fc.net, fp.net), hint: 'Gross sales minus discounts. What the salon earned. Excludes tax collected and tips.',
-            sub: fc.products > 0 ? `Services ${formatAmount(fc.services)} · Products ${formatAmount(fc.products)}` : 'excluding tax' })}
-          {finTile('Tax collected', formatAmount(fc.tax), { pct: changePct(fc.tax, fp.tax), hint: 'Collected for the tax authority (sales, gift cards and packages). Not revenue.', sub: 'not counted as revenue' })}
-          {finTile('Discounts given', formatAmount(fc.discounts), { pct: changePct(fc.discounts, fp.discounts), invert: true, hint: 'Manual and deal discounts, loyalty points redeemed and appointment discounts.',
-            sub: fc.gross > 0 ? `${formatPercent((fc.discounts / fc.gross) * 100)} of gross sales` : undefined })}
+          {finTile('Net revenue', formatAmount(fc.net), { strong: true, pct: changePct(fc.net, fp.net), hint: 'What the salon earned: services, products and memberships after discounts. Excludes tax collected and tips.',
+            sub: fc.products > 0 ? `Services ${formatAmount(fc.services)} · Products ${formatAmount(fc.products)}` : 'excluding tax and tips' })}
+          {pr
+            ? finTile('Net profit', formatAmount(pr.net_profit), { strong: true, pct: changePct(pr.net_profit, pr.previous_net_profit),
+                hint: 'Net revenue minus the cost of products used and sold, expenses and payroll. Monthly costs (rent, bills, payroll) are shared across the days of their month, so a single day carries its fair share. Same figures as the Profit & loss report.',
+                sub: `${margin !== null ? `${margin}% margin · ` : ''}${profitNote}` })
+            : finTile('Gross sales', formatAmount(fc.gross), { pct: changePct(fc.gross, fp.gross), hint: 'Price of services and products sold, before discounts. Excludes tax and tips.', sub: 'before discounts' })}
           {finTile('Transactions', fc.transactions.toLocaleString(), { pct: changePct(fc.transactions, fp.transactions), hint: 'Completed checkouts plus paid appointments billed without a checkout. Refunded sales are not counted.',
             sub: `Avg ${formatAmount(fc.avg_ticket)} per transaction` })}
-          {finTile('Refunded sales', fc.refunds_processed.toLocaleString(), { hint: 'Sales refunded during this period (the refund date), with the amount returned to clients including tax and tips.',
-            sub: fc.refunds_processed > 0 ? `${formatAmount(fc.refunds_processed_amount)} returned` : 'none in this period' })}
+          {finTile('Clients served', fc.clients.toLocaleString(), { pct: changePct(fc.clients, fp.clients), hint: 'Different clients (by phone number) who paid at checkout in this period.',
+            sub: fc.clients > 0 ? `${fc.clients_new} new · ${fc.clients_returning} returning` : 'no paying clients yet' })}
+        </div>
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          {pr
+            ? finTile('Gross sales', formatAmount(fc.gross), { pct: changePct(fc.gross, fp.gross), hint: 'Price of services and products sold, before discounts. Excludes tax and tips.', sub: 'before discounts' })
+            : finTile('Avg daily net revenue', formatAmount(fin!.last30.avg_daily_net), { hint: 'Net revenue over the last 30 days (including today) ÷ 30. Does not change with the period above.', sub: 'last 30 days' })}
+          {finTile('Discounts given', formatAmount(fc.discounts), { pct: changePct(fc.discounts, fp.discounts), invert: true, hint: 'Manual and deal discounts, loyalty points redeemed and appointment discounts.',
+            sub: fc.gross > 0 ? `${formatPercent((fc.discounts / fc.gross) * 100)} of gross sales` : 'none' })}
+          {finTile('Tax collected', formatAmount(fc.tax), { hint: 'Collected for the tax authority (sales, gift cards and packages). Not revenue.', sub: 'held for the tax authority' })}
           {drawer && drawer.expected !== null
             ? finTile('Expected cash in drawer', formatAmount(drawer.expected), { hint: 'Open tills right now: opening float + cash taken − refunds + cash in − cash out − tips paid out. Count the drawer to compare.',
                 sub: `${drawer.open_tills} open till${drawer.open_tills === 1 ? '' : 's'} · right now` })
             : finTile('Cash taken', formatAmount(fc.cash_collected), { hint: 'Cash payments received in this period, minus cash refunds. Turn on Tills in Settings → Features to track the expected cash in each drawer.',
                 sub: `Card ${formatAmount(fc.card_collected)}` })}
-          {finTile('Avg daily net revenue', formatAmount(fin!.last30.avg_daily_net), { hint: 'Net revenue over the last 30 days (including today) ÷ 30. Does not change with the period above.',
-            sub: `last 30 days · ${fin!.last30.avg_daily_transactions > 0 && fin!.last30.avg_daily_transactions < 0.1 ? 'under 0.1' : fin!.last30.avg_daily_transactions.toLocaleString(undefined, { maximumFractionDigits: 1 })} transactions a day` })}
         </div>
         <div className="flex flex-wrap gap-x-5 gap-y-1 text-[11px] text-gray-500">
+          {pr && <span title="Money actually received from clients and paid out (expenses dated in the period and payroll marked paid). This is cash flow, not profit.">
+            Money in <b className="text-gray-700">{formatAmount(pr.money_in)}</b> · out <b className="text-gray-700">{formatAmount(pr.money_out)}</b></span>}
+          {!pr && <span>Money received: <b className="text-gray-700">{formatAmount(fc.money_collected)}</b></span>}
           <span>Tips (passed to staff): <b className="text-gray-700">{formatAmount(fc.tips)}</b></span>
-          <span>Money received: <b className="text-gray-700">{formatAmount(fc.money_collected)}</b></span>
-          {fc.appointments > 0 && <span>Appointments: <b className="text-gray-700">{fc.appointments_completed}</b> completed · <b className="text-gray-700">{fc.appointments_cancelled}</b> cancelled · <b className="text-gray-700">{fc.appointments_no_show}</b> no-show</span>}
-          {(fc.gift_cards_sold > 0 || fc.packages_sold > 0) && <span>Gift cards &amp; packages sold: <b className="text-gray-700">{formatAmount(fc.gift_cards_sold + fc.packages_sold)}</b> (held for clients)</span>}
+          {fc.refunds_processed > 0 && <span>Refunds: <b className="text-gray-700">{fc.refunds_processed}</b> ({formatAmount(fc.refunds_processed_amount)} returned)</span>}
+          {pr && <span>Last 30 days: <b className="text-gray-700">{formatAmount(fin!.last30.avg_daily_net)}</b> a day</span>}
+          {fc.gift_cards_sold > 0 && <span>Gift cards sold: <b className="text-gray-700">{formatAmount(fc.gift_cards_sold)}</b> (held for clients, not revenue)</span>}
+          {fc.packages_sold > 0 && <span>Packages sold: <b className="text-gray-700">{formatAmount(fc.packages_sold)}</b></span>}
+          {(metrics?.giftPaid ?? 0) > 0 && <span>Sales paid with gift cards: <b className="text-gray-700">{formatAmount(metrics!.giftPaid)}</b></span>}
         </div>
       </CardContent>
     </Card>
   ) : null
 
+  // ── Needs attention: things to act on now (worked out by the database, only what this user may act on) ──
+  // same net profit as the Profit & loss report (monthly costs shared by day); older databases: P&L function, then the local estimate
+  const shownProfit = fin?.profit?.net_profit ?? pnlNet ?? metrics?.netProfit ?? 0
+  const attentionCard = attention.length > 0 ? (
+    <Card className="border-amber-100 overflow-hidden">
+      <CardHeader className="pb-2 border-b border-amber-50 bg-amber-50/40">
+        <CardTitle className="text-base flex items-center gap-2"><AlertTriangle className="w-4 h-4 text-amber-600" /> Needs attention</CardTitle>
+      </CardHeader>
+      <CardContent className="p-0">
+        <ul className="divide-y divide-gray-50">
+          {attention.map((a) => (
+            <li key={a.key}>
+              <Link href={a.href} className="flex items-center gap-3 px-4 py-3 hover:bg-gray-50">
+                <span className={`size-2 shrink-0 rounded-full ${a.level === 'high' ? 'bg-red-500' : a.level === 'medium' ? 'bg-amber-500' : 'bg-gray-300'}`} aria-hidden />
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-medium text-gray-900">{a.title}</span>
+                  <span className="block text-xs text-gray-500">{a.detail}</span>
+                </span>
+                {a.amount ? <span className="text-sm font-semibold tabular-nums text-gray-700">{formatAmount(a.amount)}</span> : null}
+                <ChevronRight className="size-4 shrink-0 text-gray-300" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </CardContent>
+    </Card>
+  ) : null
+
+  // ── Client & booking health: rates that show whether clients come back and bookings hold ──
+  const rate = (a: number, b: number) => (b > 0 ? `${Math.round((a / b) * 100)}%` : '—')
+  const rateChange = (a: number, b: number, pa: number, pb: number) => (b > 0 && pb > 0 ? Math.round(((a / b) - (pa / pb)) * 100) : null)
+  const healthTile = (label: string, value: string, sub: string, hint: string, pts: number | null, lowerIsBetter = false) => (
+    <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3" title={hint}>
+      <div className="flex items-start justify-between gap-1">
+        <p className="text-[11px] text-gray-500 mb-1">{label}</p>
+        {pts !== null && pts !== 0 && (
+          <span className={`text-[10px] font-semibold ${(pts > 0) !== lowerIsBetter ? 'text-green-600' : 'text-red-500'}`}>{pts > 0 ? '+' : ''}{pts} pts</span>
+        )}
+      </div>
+      <p className="text-lg font-bold text-gray-900">{value}</p>
+      <p className="text-[10px] text-gray-400 mt-0.5">{sub}</p>
+    </div>
+  )
+
   const cards: Record<string, React.ReactNode> = {
+    attention: attentionCard,
     finance: financeCard,
     pulse: (
         <Card className="border-gray-100 overflow-hidden">
           <CardHeader className="pb-2 border-b border-gray-50">
             <div className="flex items-center justify-between gap-3 flex-wrap">
               <CardTitle className="text-base flex items-center gap-2">
-                <Activity className="w-4 h-4 text-primary" /> Business Pulse
+                <Activity className="w-4 h-4 text-primary" /> Client &amp; booking health
               </CardTitle>
               <span className="text-xs text-gray-400">{customLabel ?? filterLabels[activeFilter]}</span>
             </div>
           </CardHeader>
           <CardContent className="pt-4 space-y-4">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
-                <p className="text-[11px] text-gray-500 mb-1">Avg Ticket</p>
-                <p className="text-lg font-bold text-gray-900">{formatAmount(metrics?.avgTicket ?? 0)}</p>
-                <p className="text-[10px] text-gray-400 mt-0.5">
-                  {metrics?.totalOrders ?? 0} paid order{(metrics?.totalOrders ?? 0) !== 1 ? 's' : ''}
-                </p>
+            {fc && fp ? (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                {healthTile('Rebooking rate', rate(fc.rebooked, fc.rebook_visits),
+                  fc.rebook_visits > 0 ? `${fc.rebooked} of ${fc.rebook_visits} visits booked again` : 'no service visits yet',
+                  'Clients who booked their next appointment within a day of checking out. The best sign of loyalty: aim for 50% or more.',
+                  rateChange(fc.rebooked, fc.rebook_visits, fp.rebooked, fp.rebook_visits))}
+                {healthTile('Returning clients', rate(fc.clients_returning, fc.clients),
+                  `${fc.clients_new} new client${fc.clients_new === 1 ? '' : 's'}`,
+                  'Paying clients in this period who had visited before. New clients are first-time visitors.',
+                  rateChange(fc.clients_returning, fc.clients, fp.clients_returning, fp.clients))}
+                {healthTile('No-show rate', rate(fc.no_shows, fc.appointments_due),
+                  fc.appointments_all > 0 ? `${fc.no_shows} no-show${fc.no_shows === 1 ? '' : 's'} · ${fc.cancelled} cancelled` : 'no appointments',
+                  'Appointments due in this period where the client did not come. Reminders and deposits bring it down.',
+                  rateChange(fc.no_shows, fc.appointments_due, fp.no_shows, fp.appointments_due), true)}
+                {healthTile('Retail add-on', rate(fc.retail_attached, fc.service_checkouts),
+                  'of service visits included a product',
+                  'Share of checkouts with services that also sold a product. Recommending aftercare products lifts it.',
+                  rateChange(fc.retail_attached, fc.service_checkouts, fp.retail_attached, fp.service_checkouts))}
               </div>
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
-                <p className="text-[11px] text-gray-500 mb-1">Revenue / Client</p>
-                <p className="text-lg font-bold text-gray-900">{formatAmount(metrics?.revenuePerClient ?? 0)}</p>
-                <p className="text-[10px] text-gray-400 mt-0.5">
-                  {metrics?.uniqueClients ?? 0} unique client{(metrics?.uniqueClients ?? 0) !== 1 ? 's' : ''}
-                </p>
+            ) : (
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
+                  <p className="text-[11px] text-gray-500 mb-1">Avg Ticket</p>
+                  <p className="text-lg font-bold text-gray-900">{formatAmount(metrics?.avgTicket ?? 0)}</p>
+                  <p className="text-[10px] text-gray-400 mt-0.5">{metrics?.totalOrders ?? 0} paid orders</p>
+                </div>
+                <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
+                  <p className="text-[11px] text-gray-500 mb-1">Completion</p>
+                  <p className="text-lg font-bold text-gray-900">{formatPercent(metrics?.completionRate ?? 0)}</p>
+                  <p className="text-[10px] text-gray-400 mt-0.5">of appointments due</p>
+                </div>
               </div>
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
-                <p className="text-[11px] text-gray-500 mb-1">Completion</p>
-                <p className="text-lg font-bold text-gray-900">{formatPercent(metrics?.completionRate ?? 0)}</p>
-                <p className="text-[10px] text-gray-400 mt-0.5">appointments completed</p>
-              </div>
-              <div className="rounded-xl border border-gray-100 bg-gray-50 px-3 py-3">
-                <p className="text-[11px] text-gray-500 mb-1">Discount Load</p>
-                <p className={`text-lg font-bold ${(metrics?.discountRate ?? 0) >= 12 ? 'text-amber-600' : 'text-gray-900'}`}>
-                  {formatPercent(metrics?.discountRate ?? 0)}
-                </p>
-                <p className="text-[10px] text-gray-400 mt-0.5">discounts + loyalty</p>
-              </div>
-            </div>
+            )}
 
             <div>
               <div className="flex items-center justify-between mb-2">
@@ -1361,21 +1483,21 @@ export default function DashboardPage() {
         </Card>
     ),
     profit: modOn('expenses') ? (
-          <Card className={`border-2 ${(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'border-green-200 bg-green-50 dark:bg-green-900/10 dark:border-green-800' : 'border-red-200 bg-red-50 dark:bg-red-900/10 dark:border-red-800'}`}>
+          <Card className={`border-2 ${shownProfit >= 0 ? 'border-green-200 bg-green-50 dark:bg-green-900/10 dark:border-green-800' : 'border-red-200 bg-red-50 dark:bg-red-900/10 dark:border-red-800'}`}>
             <CardContent className="pt-5 pb-4">
               {periodLoading ? <PeriodLoader /> : (
                 <>
-                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'bg-green-100' : 'bg-red-100'}`}>
-                    {(pnlNet ?? metrics?.netProfit ?? 0) >= 0
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3 ${shownProfit >= 0 ? 'bg-green-100' : 'bg-red-100'}`}>
+                    {shownProfit >= 0
                       ? <TrendingUp className="w-5 h-5 text-green-700" />
                       : <TrendingDown className="w-5 h-5 text-red-600" />}
                   </div>
-                  <p className={`text-xl font-bold leading-tight mb-0.5 ${(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'text-green-700' : 'text-red-600'}`}>
-                    {formatAmount(Math.abs(pnlNet ?? metrics?.netProfit ?? 0))}
+                  <p className={`text-xl font-bold leading-tight mb-0.5 ${shownProfit >= 0 ? 'text-green-700' : 'text-red-600'}`}>
+                    {formatAmount(Math.abs(shownProfit))}
                   </p>
-                  <p className="text-xs text-gray-500">Net {(pnlNet ?? metrics?.netProfit ?? 0) >= 0 ? 'Profit' : 'Loss'}</p>
+                  <p className="text-xs text-gray-500">Net {shownProfit >= 0 ? 'Profit' : 'Loss'}</p>
                   {(metrics?.totalExpenses ?? 0) > 0 && (
-                    <p className="text-[10px] text-gray-400 mt-0.5">Expenses: {formatAmount(metrics!.totalExpenses)}{pnlNet !== null ? ' · after product costs' : ''}</p>
+                    <p className="text-[10px] text-gray-400 mt-0.5">Expenses: {formatAmount(fin?.profit ? fin.profit.expenses + fin.profit.payroll : metrics!.totalExpenses)}{fin?.profit || pnlNet !== null ? ' · after product costs' : ''}</p>
                   )}
                 </>
               )}

@@ -26,6 +26,8 @@ import { BellRing,
   ToggleLeft,
   ToggleRight,
   Printer,
+  Clock,
+  CalendarRange,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -35,6 +37,7 @@ import { Separator } from '@/components/ui/separator'
 import { countServiceStaff } from '@/lib/staff-count'
 import { BrandLoader } from '@/components/brand/BrandLoader'
 import { Switch } from '@/components/ui/switch'
+import { DAY_END_CHOICES } from '@/lib/business-day'
 
 type MethodType = 'cash' | 'card' | 'bank_transfer' | 'other'
 type PaymentMethodConfig = { value: string; label: string; enabled: boolean; type?: MethodType }
@@ -98,6 +101,9 @@ export default function SettingsPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const [form, setForm] = useState<FormState>(defaultForm)
+  const [dayEnds, setDayEnds] = useState<string | null>(null)
+  const [spread, setSpread] = useState<string[] | null>(null)
+  const [customCats, setCustomCats] = useState<string[]>([])
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [uploading, setUploading] = useState(false)
@@ -147,6 +153,14 @@ export default function SettingsPage() {
       .then(({ data, error }) => {
         const d = data as { service_tax_enabled: boolean | null; service_tax_rate: number | null; product_tax_enabled: boolean | null; product_tax_rate: number | null } | null
         setTaxes(error || !d ? null : { serviceOn: !!d.service_tax_enabled, serviceRate: String(Number(d.service_tax_rate ?? 0)), productOn: !!d.product_tax_enabled, productRate: String(Number(d.product_tax_rate ?? 0)) })
+      })
+    // business day and monthly costs (null = database before the 20261230a update: section hidden)
+    supabase.from('profiles').select('day_ends_at, expense_spread, expense_categories').eq('id', ownerId).single()
+      .then(({ data, error }) => {
+        const d = data as { day_ends_at?: string | null; expense_spread?: string[] | null; expense_categories?: string[] | null } | null
+        if (error || !d) { setDayEnds(null); setSpread(null); return }
+        setDayEnds((d.day_ends_at ?? '00:00').slice(0, 5)); setSpread(Array.isArray(d.expense_spread) ? d.expense_spread : [])
+        setCustomCats(Array.isArray(d.expense_categories) ? d.expense_categories : [])
       })
     supabase.from('profiles').select('max_discount_manager, max_discount_cashier').eq('id', ownerId).single()
       .then(({ data, error }) => {
@@ -251,6 +265,10 @@ export default function SettingsPage() {
       const clamp = (v: string) => Math.min(100, Math.max(0, Math.round(Number(v) || 0)))
       const { error: dErr } = await supabase.from('profiles').update({ max_discount_manager: clamp(discLimits.manager), max_discount_cashier: clamp(discLimits.cashier) }).eq('id', ownerId)
       if (dErr) toast.error(`Discount limits weren’t saved: ${dErr.message}`)
+    }
+    if (!error && dayEnds !== null && spread !== null) {
+      const { error: bErr } = await supabase.from('profiles').update({ day_ends_at: dayEnds, expense_spread: spread }).eq('id', ownerId)
+      if (bErr) toast.error(`Business day settings weren’t saved: ${bErr.message}`)
     }
     if (!error && giftTaxAtSale !== null) {
       const { error: gErr } = await supabase.from('profiles').update({ gift_card_tax_at_sale: giftTaxAtSale }).eq('id', ownerId)
@@ -551,8 +569,61 @@ export default function SettingsPage() {
                 </select>
               </div>
             </div>
+            {dayEnds !== null && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 border-t border-gray-50 pt-4">
+                <div className="space-y-1.5">
+                  <Label htmlFor="dayEnds">
+                    <span className="flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" /> Business day ends at</span>
+                  </Label>
+                  <select id="dayEnds" value={dayEnds} onChange={(e) => setDayEnds(e.target.value)}
+                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">
+                    {!DAY_END_CHOICES.some((c) => c.value === dayEnds) && <option value={dayEnds}>{dayEnds}</option>}
+                    {DAY_END_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
+                  </select>
+                </div>
+                <p className="self-end text-xs leading-relaxed text-gray-500">
+                  Open past midnight? Sales before this time count on the evening before, so a 1 AM checkout belongs to that night’s takings.
+                  Each branch can have its own time (Locations). Changing it affects new sales only; past days keep their figures.
+                </p>
+              </div>
+            )}
           </CardContent>
         </Card>
+
+        {spread !== null && (
+          <Card className="border-gray-100">
+            <CardHeader className="pb-3 border-b border-gray-50">
+              <CardTitle className="text-base flex items-center gap-2">
+                <CalendarRange className="w-4 h-4 text-primary" />
+                Monthly costs in profit
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="pt-4 space-y-3">
+              <p className="text-sm text-gray-500">
+                Costs you pay once a month are shared across the days of that month, so today’s or this week’s profit carries its fair share instead of the whole bill landing on the day you paid it.
+                Payroll and bills set to repeat every month are always shared this way.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { value: 'rent', label: 'Rent' }, { value: 'utilities', label: 'Utilities' }, { value: 'marketing', label: 'Marketing' },
+                  { value: 'maintenance', label: 'Repairs & maintenance' }, { value: 'salon_materials', label: 'Salon supplies' },
+                  { value: 'staff_refreshments', label: 'Staff refreshments' }, { value: 'miscellaneous', label: 'Miscellaneous' },
+                  ...customCats.map((c) => ({ value: c, label: c })),
+                ].map((c) => {
+                  const on = spread.includes(c.value)
+                  return (
+                    <button key={c.value} type="button" aria-pressed={on}
+                      onClick={() => setSpread(on ? spread.filter((x) => x !== c.value) : [...spread, c.value])}
+                      className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${on ? 'border-primary bg-primary/10 text-primary' : 'border-gray-200 bg-white text-gray-600 hover:border-gray-300'}`}>
+                      {on ? '✓ ' : ''}{c.label}
+                    </button>
+                  )
+                })}
+              </div>
+              <p className="text-xs text-gray-400">Stock purchases are never spread: stock counts as a cost when it is used or sold.</p>
+            </CardContent>
+          </Card>
+        )}
 
         {/* Tax percentage */}
         <Card>

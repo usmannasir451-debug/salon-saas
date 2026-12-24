@@ -2,7 +2,7 @@
 
 // Date range + branch filter shared by Reports and Business Insights.
 // The branch list only offers the branches this user may see; the database checks again on every request.
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useUserContext } from '@/components/RoleContext'
 import { rangeFor, useAllowedBranches, type Period } from '@/components/reports/ReportFilters'
 import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
@@ -10,6 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Building2, ChevronDown } from 'lucide-react'
 import { periodLabel } from '@/lib/reports/format'
+import { useBusinessToday } from '@/lib/business-day'
 
 export type Filters = { period: Period; from: string; to: string; branches: string[] }
 
@@ -62,7 +63,14 @@ export function BranchPicker({ value, onChange }: { value: string[]; onChange: (
 
 export function ReportToolbar({ value, onChange, showDates = true }: { value: Filters; onChange: (f: Filters) => void; showDates?: boolean }) {
   const [custom, setCustom] = useState({ from: value.from, to: value.to })
-  const setPeriod = (p: Period) => onChange({ ...value, period: p, ...(p === 'custom' ? custom : rangeFor(p, custom)) })
+  // presets count from the salon's business day, so "Today" at 1 AM in a late-night salon is still the evening's day
+  const today = useBusinessToday(value.branches.length === 1 ? value.branches[0] : null)
+  const setPeriod = (p: Period) => onChange({ ...value, period: p, ...(p === 'custom' ? custom : rangeFor(p, custom, today)) })
+  useEffect(() => {
+    if (value.period === 'custom') return
+    const r = rangeFor(value.period, custom, today)
+    if (r.from !== value.from || r.to !== value.to) onChange({ ...value, ...r })
+  }, [today]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-gray-100 bg-gray-50 px-3 py-2">
       {showDates ? (

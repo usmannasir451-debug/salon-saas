@@ -12,9 +12,10 @@ import { Button } from '@/components/ui/button'
 import { BrandLoader } from '@/components/brand/BrandLoader'
 import { ReportToolbar, defaultFilters, type Filters } from '@/components/reports/ReportToolbar'
 import { ReportView } from '@/components/reports/ReportView'
-import { useAllowedBranches, rangeFor, type Period } from '@/components/reports/ReportFilters'
+import { useAllowedBranches, type Period } from '@/components/reports/ReportFilters'
 import { findReport, visibleCategories, type ReportDef } from '@/lib/reports/catalog'
 import { reportError, type ReportResult } from '@/lib/reports/format'
+import { useBusinessToday } from '@/lib/business-day'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 
 const PERIODS: Period[] = ['today', 'week', 'month', 'last_month', '30d', 'year', 'custom']
@@ -39,6 +40,7 @@ function ReportsHub() {
     return { ...f, branches: params.get('b')?.split(',').filter(Boolean) ?? [] }
   })
   const [opts, setOpts] = useState<Record<string, string>>({})
+  const bizToday = useBusinessToday(filters.branches.length === 1 ? filters.branches[0] : null)
   const [data, setData] = useState<ReportResult | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
@@ -88,7 +90,7 @@ function ReportsHub() {
     if (!current || !ownerId) return
     setLoading(true); setError(null)
     // snapshot reports (stock today, clients to win back) ignore the period apart from the end date
-    const range = current.snapshot ? rangeFor('today', filters) : filters
+    const range = current.snapshot ? { from: bizToday, to: bizToday } : filters
     const { data: res, error: err } = await createClient().rpc('run_report', {
       p_key: current.key, p_from: range.from, p_to: range.to,
       p_branches: filters.branches.length ? filters.branches : null, p_opts: reportOpts,
@@ -96,7 +98,7 @@ function ReportsHub() {
     setLoading(false)
     if (err) { setData(null); setError(reportError(err.message)); return }
     setData(res as ReportResult)
-  }, [current, ownerId, filters, reportOpts])
+  }, [current, ownerId, filters, reportOpts, bizToday])
 
   useEffect(() => { void load() }, [load])
 
