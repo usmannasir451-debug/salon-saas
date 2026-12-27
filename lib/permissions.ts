@@ -82,7 +82,7 @@ export const PERMISSION_GROUPS: Group[] = [
 ]
 
 /** Always the owner's: never given to a role. */
-export const OWNER_ONLY = ['Users & roles', 'Settings', 'Plan & billing']
+export const OWNER_ONLY = ['Users & roles', 'Settings']
 
 /** Every payroll key: never part of a role unless the owner ticks it. */
 export const PAYROLL_KEYS = ['payroll', 'payroll_generate', 'payroll_adjust', 'payroll_approve', 'payroll_pay', 'payslips', 'payroll_reports', 'payroll_comp', 'payroll_commission']

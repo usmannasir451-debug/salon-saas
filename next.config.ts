@@ -17,6 +17,15 @@ const noFrameHeaders = [
 ];
 
 const nextConfig: NextConfig = {
+  // Self-serve signup, the free trial, pricing and online billing were removed: customers start with a demo.
+  // Old links and bookmarks go to the nearest page that still exists.
+  async redirects() {
+    return [
+      { source: "/signup", destination: "/demo", permanent: false },
+      { source: "/pricing", destination: "/demo", permanent: false },
+      { source: "/billing", destination: "/dashboard", permanent: false },
+    ];
+  },
   async headers() {
     return [
       { source: "/:path*", headers: baseHeaders },

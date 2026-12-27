@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { emailConfigured, sendEmail, emailLayout, escapeHtml } from '@/lib/email'
-import { siteUrl } from '@/lib/billing/stripe'
+import { siteUrl } from '@/lib/site'
 import { docMoney, docText, type PurchaseDoc } from '@/lib/purchase-orders'
 
 export const runtime = 'nodejs'

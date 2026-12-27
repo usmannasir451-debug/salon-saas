@@ -2,7 +2,7 @@ import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { sendEmail, emailConfigured } from '@/lib/email'
 import { accessState } from '@/lib/billing/access'
-import { siteUrl } from '@/lib/billing/stripe'
+import { siteUrl } from '@/lib/site'
 import { buildReportEmail, type ReportData, type ReportKind } from './report'
 import { buildAlertEmail, type EventTopic, type NotificationEvent } from './alerts'
 
@@ -52,7 +52,7 @@ async function loadSalons(admin: SupabaseClient, ids: string[]) {
   return { salons, settings: get }
 }
 
-const blocked = (s: Salon | undefined) => !s || accessState({ subscription_status: s.subscription_status, billing_mode: (s.billing_mode === 'manual' ? 'manual' : 'stripe'), trial_ends_at: s.trial_ends_at, has_subscription: true }).kind === 'blocked'
+const blocked = (s: Salon | undefined) => !s || accessState({ subscription_status: s.subscription_status }).kind === 'blocked'
 const ctxFor = (s: Salon) => ({ salonName: s.salon_name || 'Your salon', logo: s.salon_logo_url, currency: s.salon_currency || 'USD', locale: s.locale || 'en-US', appUrl: siteUrl() })
 
 async function recipients(admin: SupabaseClient, owner: string, topic: string): Promise<Recipient[]> {

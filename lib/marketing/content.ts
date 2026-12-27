@@ -275,14 +275,13 @@ export const INDUSTRIES: Industry[] = [
 ]
 
 export const FAQ: { q: string; a: string }[] = [
-  { q: 'How long does it take to get started?', a: 'A guided setup walks you through your business details, locations, a starter service menu and your team — and everything can be changed later.' },
-  { q: 'Do I need a card for the free trial?', a: 'Yes — you add a card when you start, but you’re not charged for 7 days. You get the full product during the trial, we email you before it ends, and if you cancel before the trial ends you pay nothing.' },
-  { q: 'Can I use SnipForce in my country and currency?', a: 'Yes. Currency, time zone, tax rate and date format are all settings. Choose your country during signup and SnipForce sets sensible defaults.' },
-  { q: 'Does SnipForce process card payments?', a: 'SnipForce records payments by method — cash, card terminal, bank transfer, wallets or anything you configure — and works alongside your existing card terminal. Your subscription to SnipForce is billed securely through Stripe.' },
-  { q: 'What happens to my data if I cancel?', a: 'Your data stays yours. You can export clients, appointments, expenses and payroll to CSV at any time — even after your subscription ends.' },
+  { q: 'How do I get started?', a: 'Book a demo. We walk you through SnipForce with your own services in mind, agree a plan that fits your locations and team, and set up your account with you. A guided setup then takes you through your business details, services and team — and everything can be changed later.' },
+  { q: 'Can I use SnipForce in my country and currency?', a: 'Yes. Currency, time zone, tax rate and date format are all settings. Your country is chosen when your account is set up, and SnipForce sets sensible defaults.' },
+  { q: 'Does SnipForce process card payments?', a: 'SnipForce records payments by method — cash, card terminal, bank transfer, wallets or anything you configure — and works alongside your existing card terminal.' },
+  { q: 'What happens to my data if I stop using SnipForce?', a: 'Your data stays yours. You can export clients, appointments, expenses and payroll to CSV at any time.' },
   { q: 'Can clients book online?', a: 'Yes. Every plan includes an online booking page with your logo and colours. Clients only see times that are genuinely free, and bookings go straight into your calendar.' },
   { q: 'Does SnipForce send appointment reminders?', a: 'Yes — automatic email reminders before each appointment, sent from your salon’s name, whenever the client’s email is known. You choose how far ahead (2 hours to 2 days). Text and WhatsApp reminders are not available yet.' },
   { q: 'Can my staff have their own logins?', a: 'Yes — as many logins as you need, at no extra cost. Create your own roles (cashier, receptionist, manager…), choose exactly which pages each role can open, and limit each login to one or more locations.' },
   { q: 'Can walk-ins join a queue without an app?', a: 'Yes. Customers check in on a tablet at your salon or from a link or QR code, and get a private tracking link that updates live. There’s no app to install and no paid messaging — they can share the link to WhatsApp themselves.' },
-  { q: 'Is there a contract?', a: 'No. Pay monthly, every six months or annually. Longer terms are discounted, and you can cancel any time from your billing page.' },
+  { q: 'How much does it cost?', a: 'It depends on how many locations and team members you have. Book a demo or contact us and we’ll give you a quote for your business.' },
 ]

@@ -19,7 +19,6 @@ const EXTRA_TITLES: Record<string, string> = {
   '/settings/printing': 'Printing',
   '/settings/notifications': 'Notifications',
   '/settings/audit': 'Activity log',
-  '/billing': 'Plan & billing',
   '/support': 'Help & support',
   '/onboarding': 'Get started',
   '/export': 'Export',

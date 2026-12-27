@@ -58,10 +58,10 @@ export default function HomePage() {
               Appointments, online booking, walk-in queues and checkout in one system — so your front desk stays calm on the busiest day of the week.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
-              <PrimaryCta>Start free trial</PrimaryCta>
-              <SecondaryCta>Book a demo</SecondaryCta>
+              <PrimaryCta>Book a demo</PrimaryCta>
+              <SecondaryCta href="/contact">Contact us</SecondaryCta>
             </div>
-            <p className="mt-5 text-sm text-sf-muted">7-day free trial. No charge until it ends.</p>
+            <p className="mt-5 text-sm text-sf-muted">A 30-minute walkthrough with our team. We set it up with you.</p>
           </div>
 
           <div className="relative lg:-mr-24 xl:-mr-40">
@@ -246,7 +246,7 @@ export default function HomePage() {
             </li>
           ))}
         </ol>
-        <div className="mt-10 flex justify-center gap-3"><PrimaryCta>Start free trial</PrimaryCta><SecondaryCta href="/pricing">See pricing</SecondaryCta></div>
+        <div className="mt-10 flex justify-center gap-3"><PrimaryCta>Book a demo</PrimaryCta><SecondaryCta href="/contact">Contact us</SecondaryCta></div>
       </section>
 
       {/* FAQ */}

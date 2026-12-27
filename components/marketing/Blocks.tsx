@@ -20,14 +20,14 @@ export function CheckList({ items, className }: { items: string[]; className?: s
   )
 }
 
-export function PrimaryCta({ href = '/signup', children = 'Start free trial', className }: { href?: string; children?: React.ReactNode; className?: string }) {
+export function PrimaryCta({ href = '/demo', children = 'Book a demo', className }: { href?: string; children?: React.ReactNode; className?: string }) {
   return <Link href={href} className={cn('inline-flex h-12 items-center justify-center rounded-xl bg-sf-blue px-6 text-base font-semibold text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.15),0_10px_24px_-10px_rgb(60_53_145/0.7)] transition-colors hover:bg-sf-blue-dark', className)}>{children}</Link>
 }
 export function SecondaryCta({ href = '/demo', children = 'Book a demo', className, inverted }: { href?: string; children?: React.ReactNode; className?: string; inverted?: boolean }) {
   return <Link href={href} className={cn('inline-flex h-12 items-center justify-center rounded-xl border px-6 text-base font-semibold transition-colors', inverted ? 'border-white/30 text-white hover:bg-white/10' : 'border-sf-line bg-white/80 text-sf-ink backdrop-blur hover:border-sf-ink-2', className)}>{children}</Link>
 }
 
-export function CtaBand({ title = 'See SnipForce with your own services and team', body = 'Start a 7-day free trial — no charge until it ends — or book a 30-minute walkthrough with our team.' }: { title?: string; body?: string }) {
+export function CtaBand({ title = 'See SnipForce with your own services and team', body = 'Book a 30-minute walkthrough with our team. We’ll set SnipForce up around your services, team and locations.' }: { title?: string; body?: string }) {
   return (
     <section className="bg-sf-navy">
       <div className="sf-container flex flex-col items-start justify-between gap-8 py-16 md:flex-row md:items-center">
@@ -36,8 +36,8 @@ export function CtaBand({ title = 'See SnipForce with your own services and team
           <p className="mt-3 text-lg text-blue-100/80">{body}</p>
         </div>
         <div className="flex flex-wrap gap-3">
-          <Link href="/signup" className="inline-flex h-12 items-center rounded-lg bg-white px-6 text-base font-semibold text-sf-navy hover:bg-blue-50">Start free trial</Link>
-          <SecondaryCta inverted />
+          <Link href="/demo" className="inline-flex h-12 items-center rounded-lg bg-white px-6 text-base font-semibold text-sf-navy hover:bg-blue-50">Book a demo</Link>
+          <SecondaryCta inverted href="/contact">Contact us</SecondaryCta>
         </div>
       </div>
     </section>

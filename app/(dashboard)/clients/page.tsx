@@ -12,6 +12,7 @@ import { nowInZone } from '@/lib/calendar'
 import {
   SEGMENTS, daysBetween, segmentsFor, toCsv, vipThreshold, whatsappUrl,
   type ClientRow, type SegmentKey,
+  readableDate,
 } from '@/lib/clients'
 import { Button } from '@/components/ui/button'
 import { Pagination, usePaged } from '@/components/ui/pagination'
@@ -123,7 +124,7 @@ export default function ClientsPage() {
     const term = q.trim().toLowerCase()
     const digits = term.replace(/\D/g, '')
     let list = tagged.filter(({ r, s }) =>
-      (!term || r.name.toLowerCase().includes(term) || (term.length >= 3 && !!r.email?.toLowerCase().includes(term)) || (digits.length >= 3 && r.phone.replace(/\D/g, '').includes(digits))) &&
+      (!term || (r.name ?? '').toLowerCase().includes(term) || (term.length >= 3 && !!r.email?.toLowerCase().includes(term)) || (digits.length >= 3 && (r.phone ?? '').replace(/\D/g, '').includes(digits))) &&
       (!segment || s.has(segment)) &&
       (!notSince || (r.last_visit !== null && daysBetween(r.last_visit, today) >= Number(notSince))) &&
       (!serviceId || r.service_ids.includes(serviceId)),
@@ -132,16 +133,19 @@ export default function ClientsPage() {
       sort === 'spend' ? b.spend - a.spend
         : sort === 'visits' ? b.visits - a.visits
           : sort === 'last' ? (b.last_visit ?? '').localeCompare(a.last_visit ?? '')
-            : a.name.localeCompare(b.name))
+            : (a.name ?? '').localeCompare(b.name ?? ''))
     return list
   }, [tagged, q, segment, notSince, serviceId, sort, today])
 
   const paged = usePaged(filtered, 'clients', [q, segment, notSince, serviceId, sort])
 
   const anyFilter = !!(q || segment || notSince || serviceId)
-  const fmtDate = (iso: string | null) => iso
-    ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: iso.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`))
-    : '—'
+  // a date the browser can't read (e.g. a year typed as 20262) is shown as stored instead of breaking the page
+  const fmtDate = (iso: string | null) => {
+    if (!iso) return '—'
+    const d = readableDate(iso)
+    return d ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: iso.slice(0, 4) === today.slice(0, 4) ? undefined : 'numeric', timeZone: 'UTC' }).format(d) : iso
+  }
   const ago = (iso: string | null) => {
     if (!iso) return null
     const d = daysBetween(iso, today)
@@ -330,8 +334,8 @@ export default function ClientsPage() {
   )
 }
 
-function initials(name: string) {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?'
+function initials(name: string | null) {
+  return (name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0]!.toUpperCase()).join('') || '?'
 }
 
 function AddClientDialog({ open, onClose, onSaved }: { open: boolean; onClose: () => void; onSaved: (key: string) => void }) {

@@ -11,7 +11,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { regionFor } from '@/lib/region'
 import { nowInZone } from '@/lib/calendar'
 import { formatTime } from '@/lib/booking'
-import { daysBetween, segmentsFor, whatsappUrl, type ClientRow } from '@/lib/clients'
+import { daysBetween, readableDate, segmentsFor, whatsappUrl, type ClientRow } from '@/lib/clients'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -110,7 +110,7 @@ export default function ClientProfilePage() {
   const s = data?.summary
   const tags = useMemo(() => (s ? segmentsFor(s, today, Infinity) : new Set()), [s, today])
   const fmtDate = (iso: string | null | undefined, withYear = true) => iso
-    ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: withYear ? 'numeric' : undefined, timeZone: 'UTC' }).format(new Date(`${iso.slice(0, 10)}T00:00:00Z`))
+    ? (readableDate(iso) ? new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: withYear ? 'numeric' : undefined, timeZone: 'UTC' }).format(readableDate(iso)!) : iso)
     : '—'
   const ago = (iso: string | null | undefined) => {
     if (!iso) return 'Never'
@@ -282,7 +282,7 @@ export default function ClientProfilePage() {
                   {data.upcoming.map((u) => (
                     <Link key={u.id} href={`/appointments?edit=${u.id}`} className="flex items-center gap-3 rounded-xl border border-[#efeef5] p-3 hover:border-[#cfcbf2] hover:bg-[#faf9fd] dark:border-white/8">
                       <div className="w-14 shrink-0 rounded-lg bg-[#1f1d4f] py-1.5 text-center text-white">
-                        <p className="text-[10px] uppercase tracking-wider text-white/60">{new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(new Date(`${u.appointment_date}T00:00:00Z`))}</p>
+                        <p className="text-[10px] uppercase tracking-wider text-white/60">{readableDate(u.appointment_date) ? new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(readableDate(u.appointment_date)!) : u.appointment_date}</p>
                         <p className="text-lg font-bold leading-tight">{Number(u.appointment_date.slice(8))}</p>
                       </div>
                       <div className="min-w-0 flex-1">

@@ -106,3 +106,13 @@ export function toCsv(rows: ClientRow[]): string {
   return [head, ...rows.map((r) => [r.name, r.phone, r.email, r.visits, r.spend, r.avg_ticket, r.first_visit, r.last_visit, r.next_appointment, r.top_service, r.membership, r.package, r.birthday])]
     .map((line) => line.map(esc).join(',')).join('\n')
 }
+
+/**
+ * A database date ("2026-12-30") as a Date, or null when the browser can't read it. Postgres accepts years like
+ * 20262 (a typo in a date box); the browser's date formatter throws on those, which used to break whole pages.
+ */
+export function readableDate(iso: string | null | undefined): Date | null {
+  if (!iso || !/^\d{4}-\d{2}-\d{2}/.test(iso)) return null
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00Z`)
+  return Number.isNaN(d.getTime()) ? null : d
+}

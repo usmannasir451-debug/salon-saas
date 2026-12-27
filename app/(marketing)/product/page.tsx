@@ -61,7 +61,7 @@ export default function ProductPage() {
       <section className="sf-container grid items-center gap-12 border-t border-sf-line py-20 lg:grid-cols-2">
         <div>
           <h2 className="font-display text-3xl font-bold tracking-tight text-sf-ink">Secure by design</h2>
-          <p className="mt-4 text-lg leading-8 text-sf-muted">Each business’s data is isolated at the database level, team members only see what their role allows, and your subscription is billed securely through Stripe. Export your data whenever you like.</p>
+          <p className="mt-4 text-lg leading-8 text-sf-muted">Each business’s data is isolated at the database level, and team members only see what their role allows. Export your data whenever you like.</p>
         </div>
         <ProductPreview kind="staff" />
       </section>

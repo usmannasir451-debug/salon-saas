@@ -31,7 +31,7 @@ export function SiteFooter() {
         <div>
           <p className="text-sm font-semibold text-sf-ink">Company</p>
           <ul className="mt-4 space-y-2.5 text-sm">
-            {[['/pricing', 'Pricing'], ['/about', 'About SnipForce'], ['/contact', 'Contact us'], ['/demo', 'Book a demo'], ['/login', 'Log in'], ['/signup', 'Start free trial']].map(([h, l]) => <li key={h}><Link href={h} className="text-sf-muted hover:text-sf-ink">{l}</Link></li>)}
+            {[['/about', 'About SnipForce'], ['/contact', 'Contact us'], ['/demo', 'Book a demo'], ['/login', 'Log in']].map(([h, l]) => <li key={h}><Link href={h} className="text-sf-muted hover:text-sf-ink">{l}</Link></li>)}
           </ul>
         </div>
       </div>

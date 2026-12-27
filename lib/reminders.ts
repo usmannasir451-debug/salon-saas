@@ -1,7 +1,7 @@
 import 'server-only'
 import { emailLayout, escapeHtml, detailsTable, sendEmail } from '@/lib/email'
 import { formatDateLong, formatTime } from '@/lib/booking'
-import { siteUrl } from '@/lib/billing/stripe'
+import { siteUrl } from '@/lib/site'
 
 export type AppointmentEmailData = {
   client_name: string

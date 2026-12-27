@@ -13,7 +13,6 @@ export default function PrivacyPage() {
       <h2>What we collect</h2>
       <ul>
         <li>Details you give us when you sign up, request a demo or contact support.</li>
-        <li>Billing details, which are collected and stored by our payment processor, Stripe. We never see or store your full card number.</li>
         <li>Basic usage information, such as when you last signed in, to operate and improve the service.</li>
       </ul>
       <h2>How we use it</h2>
@@ -24,7 +23,7 @@ export default function PrivacyPage() {
       </ul>
       <p>We do not sell personal information, and we do not use your business data to market to your clients.</p>
       <h2>Service providers</h2>
-      <p>We use trusted providers to run SnipForce, including Supabase (database and authentication), Vercel (hosting), Stripe (payments) and Resend (email). They process data only on our instructions.</p>
+      <p>We use trusted providers to run SnipForce, including Supabase (database and authentication), Vercel (hosting) and Resend (email). They process data only on our instructions.</p>
       <h2>Security and isolation</h2>
       <p>Each business’s data is separated at the database level, connections are encrypted, and access within a business is controlled by roles you assign.</p>
       <h2>Retention and your choices</h2>

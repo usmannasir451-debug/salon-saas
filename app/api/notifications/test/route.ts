@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { emailConfigured, sendEmail } from '@/lib/email'
-import { siteUrl } from '@/lib/billing/stripe'
+import { siteUrl } from '@/lib/site'
 import { buildReportEmail, type ReportData } from '@/lib/notify/report'
 
 export const runtime = 'nodejs'

@@ -230,7 +230,7 @@ export default function OnboardingPage() {
             ))}
             {(branchCap == null || locations.length < branchCap) ? (
               <button onClick={() => setLocations([...locations, { name: '', address: '', phone: '' }])} className="inline-flex items-center gap-1.5 text-sm font-medium text-primary hover:underline"><Plus className="h-4 w-4" /> Add another location</button>
-            ) : <p className="text-xs text-gray-500">Need more locations? You can upgrade from Billing at any time.</p>}
+            ) : <p className="text-xs text-gray-500">Need more locations? Contact support and we’ll add them.</p>}
           </div>
         )}
 

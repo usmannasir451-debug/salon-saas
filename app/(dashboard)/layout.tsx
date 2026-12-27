@@ -7,8 +7,7 @@ import { ConfirmProvider } from '@/components/ConfirmProvider'
 import { PermissionGuard } from '@/components/PermissionGuard'
 import { resolveFeatures } from '@/lib/features-core'
 import type { UserRole } from '@/lib/types'
-import AccountBanner from '@/components/AccountBanner'
-import { accessState, type AccountAccess } from '@/lib/billing/access'
+import type { AccountAccess } from '@/lib/billing/access'
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const supabase = await createClient()
@@ -56,12 +55,11 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const { data: featRow } = await supabase.from('profiles').select('features').eq('id', ownerId).maybeSingle()
   const features = resolveFeatures((featRow as { features?: unknown } | null)?.features)
 
-  // Account state for the trial / payment banner, and activity for the admin usage view
+  // Account setup state, and activity for the admin usage view
   const [{ data: access }] = await Promise.all([
     supabase.rpc('get_account_access').maybeSingle<AccountAccess>(),
     supabase.rpc('touch_last_active'),
   ])
-  const state = access ? accessState(access) : { kind: 'ok' as const }
 
   const setupMode = isOwner && !!access && !access.onboarding_completed_at
 
@@ -88,7 +86,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
         />
         <div className="transition-[padding] duration-200 ease-out lg:pl-[var(--sf-sidebar-w)]">
           <main className="sf-main min-h-screen pt-14">
-            <AccountBanner state={state} isOwner={isOwner} />
             <PermissionGuard>{children}</PermissionGuard>
           </main>
           <footer className="py-4 text-center text-[12px] text-[#a3a2b8]">

@@ -35,8 +35,6 @@ In the Supabase SQL Editor, open `supabase/migrations/20261129_online_booking.sq
 | `SUPABASE_SERVICE_ROLE_KEY` | yes (existing) | Server-only admin key |
 | `NEXT_PUBLIC_SITE_URL` | yes | `https://snip-force.com` (no trailing slash) |
 | `ADMIN_EMAILS` | yes | Your admin login email(s), comma-separated. Replaces `NEXT_PUBLIC_ADMIN_EMAIL` (still honoured as a fallback) |
-| `STRIPE_SECRET_KEY` | for payments | Stripe → Developers → API keys → Secret key (`sk_live_…` or `sk_test_…`) |
-| `STRIPE_WEBHOOK_SECRET` | for payments | From the webhook endpoint you create in step 3 (`whsec_…`) |
 | `RESEND_API_KEY` | for email | Resend → API Keys |
 | `EMAIL_FROM` | optional | Default `SnipForce <hello@snip-force.com>` — the domain must be verified in Resend |
 | `SUPPORT_EMAIL` | optional | Default `hello@snip-force.com` — reply-to address on support emails |
@@ -49,26 +47,9 @@ Redeploy after adding variables.
 
 ---
 
-## 3. Stripe
+## 3. Payments
 
-1. **Prices** — nothing to create by hand. Plans and prices live in the `plans` / `plan_prices` tables (edit them in **/admin → Plans & pricing**). The matching Stripe Product/Price is created automatically on the first checkout and its id saved back.
-2. **Webhook** — Stripe → Developers → Webhooks → **Add endpoint**
-   - URL: `https://snip-force.com/api/stripe/webhook`
-   - Events: `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `customer.subscription.trial_will_end`, `customer.subscription.paused`, `customer.subscription.resumed`, `invoice.paid`, `invoice.finalized`, `invoice.payment_failed`, `invoice.payment_action_required`, `charge.refunded`
-   - Copy the signing secret into `STRIPE_WEBHOOK_SECRET`.
-3. **Customer portal** — nothing to set up: SnipForce creates its own portal configuration (card, billing details, invoices, cancel at period end; plan changes stay inside SnipForce where usage is checked and the charge previewed).
-4. **Failed payments** — Settings → Billing → Subscriptions and emails → **Smart Retries** on (recommended: 4 retries within 2 weeks); when all retries fail → **mark the subscription as unpaid**. Also turn on Stripe's emails for *successful payments* and *refunds* (receipts).
-5. **Taxes (UK, UAE, Canada, EU, US states)** — optional: turn on **Stripe Tax**, add your tax registrations, then add `STRIPE_AUTOMATIC_TAX=true` in Vercel. Prices are tax-exclusive; Checkout also collects business tax IDs.
-6. Test end-to-end in **test mode** first (card `4242 4242 4242 4242`; `4000 0000 0000 0341` to test a card that fails later), then switch keys to live.
-
-How access works:
-- New signup → picks a plan and adds a card → **7-day free trial** (no charge). Stripe charges automatically when it ends; we email 3 days before. Cancel before the end = never charged. One trial per business.
-- Plan changes from Plan & billing: trial → no charge; upgrades → prorated charge now (if the card fails, nothing changes); downgrades → credit on the next invoice. Usage must fit.
-- `past_due` keeps access with a red banner while Stripe retries. `unpaid`/`canceled` → billing page. Team members of a lapsed account see an explanation page.
-- A second subscription for the same business is cancelled and refunded automatically. A daily job re-checks every subscription with Stripe in case a webhook was missed (§11).
-- Plan limits (locations, staff, modules) are applied automatically from the plan, and enforced in the database.
-
----
+Stripe, self-serve signup and the free trial were removed (Dec 2026, see §34). New customers book a demo; you create their account in **/admin → Businesses** and invoice them yourself.
 
 ## 4. Resend (email + support tickets)
 
@@ -366,3 +347,11 @@ select cron.schedule(
 2. **Opening hours:** Settings → Online booking → Opening hours. Closing earlier than opening (e.g. 11:00 AM → 3:00 AM) means you close after midnight. "Close for a break" gives two sessions a day.
 3. **Photos:** Staff → Add Staff or edit → Add photo. To hide them from customers: Settings → Online booking → Booking page → untick "Show staff photos to customers".
 4. **Locations:** Team → Users & roles → each user's locations decide what they can see and do everywhere.
+
+## 34. Demo-only sign-up: Stripe, free trial and pricing page removed (27 Dec 2026)
+
+- The website only offers **Book a demo** (and Contact). `/signup` and `/pricing` redirect to `/demo`, `/billing` to the dashboard.
+- Accounts are created in **/admin** and work unless you pause them there. Old trial / payment statuses no longer lock anyone out (database update `20261231d_demo_only_access.sql`).
+- Stripe code, the webhook, the billing pages and the daily billing-sync job are gone. Existing data (plans, subscriptions, invoices tables) is kept untouched.
+- You can delete `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_AUTOMATIC_TAX` from Vercel, and the webhook endpoint in Stripe. **Cancel any live subscriptions in the Stripe dashboard** — removing the code does not stop Stripe charging.
+

@@ -13,7 +13,7 @@ import { ROLE_LABELS, ROLE_NAV } from '@/lib/roles'
 import {
   LayoutDashboard, CalendarDays, CalendarRange, Scissors, Users, LogOut, Menu, X, UserSearch, Building2,
   UserCog, Settings, Zap, Receipt, Package, Wallet, BarChart2, TrendingUp, Star, Sun, Moon,
-  ClipboardList, Crown, CreditCard, LifeBuoy, Globe, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, Banknote, ListOrdered, Smartphone, Search, ChevronRight } from 'lucide-react'
+  ClipboardList, Crown, LifeBuoy, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, Banknote, ListOrdered, Smartphone, Search, ChevronRight } from 'lucide-react'
 import NotificationBell from '@/components/NotificationBell'
 import Topbar from '@/components/Topbar'
 
@@ -393,16 +393,6 @@ export default function Sidebar({
       {/* Account */}
       <div className={cn('border-t border-[#ececf2] pt-2 dark:border-white/[0.08]', wide ? 'px-3' : 'px-2')}>
         <div className="space-y-0.5">
-          {role === 'owner' && !setupMode && (
-            <Link href="/settings/booking" className={linkCls(pathname.startsWith('/settings/booking'), wide)} title={wide ? undefined : 'Online booking'}>
-              <Globe className={iconCls(pathname.startsWith('/settings/booking'))} strokeWidth={1.8} />{label(wide, 'Online booking')}
-            </Link>
-          )}
-          {role === 'owner' && (
-            <Link href="/billing" className={linkCls(pathname.startsWith('/billing'), wide)} title={wide ? undefined : 'Plan & billing'}>
-              <CreditCard className={iconCls(pathname.startsWith('/billing'))} strokeWidth={1.8} />{label(wide, 'Plan & billing')}
-            </Link>
-          )}
           <Link href="/support" className={linkCls(pathname.startsWith('/support'), wide)} title={wide ? undefined : 'Help & support'}>
             <LifeBuoy className={iconCls(pathname.startsWith('/support'))} strokeWidth={1.8} />{label(wide, 'Help & support')}
           </Link>

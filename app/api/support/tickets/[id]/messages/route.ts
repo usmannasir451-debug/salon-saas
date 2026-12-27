@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { addCustomerMessage } from '@/lib/support'
 import { sendEmail, emailLayout, escapeHtml, SUPPORT_EMAIL } from '@/lib/email'
-import { siteUrl } from '@/lib/billing/stripe'
+import { siteUrl } from '@/lib/site'
 
 /** POST — customer adds a reply to one of their own tickets. */
 export async function POST(request: Request, ctx: { params: Promise<{ id: string }> }) {

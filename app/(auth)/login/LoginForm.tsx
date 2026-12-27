@@ -40,7 +40,7 @@ export default function LoginForm({ initialEmail, next, error }: { initialEmail:
   }
 
   return (
-    <AuthCard title="Sign in to SnipForce" subtitle={<>New here? <Link href="/signup" className="font-medium text-sf-blue hover:underline">Start a free trial</Link></>}>
+    <AuthCard title="Sign in to SnipForce" subtitle={<>New to SnipForce? <Link href="/demo" className="font-medium text-sf-blue hover:underline">Book a demo</Link></>}>
       <form onSubmit={handleLogin} className="space-y-4" noValidate>
         {message && <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2.5 text-sm text-amber-900">{message}</div>}
         <Field label="Email" htmlFor="email">

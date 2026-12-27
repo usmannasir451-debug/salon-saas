@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient as createSbClient } from '@supabase/supabase-js'
 import { sendEmail, emailLayout, escapeHtml, detailsTable } from '@/lib/email'
 import { formatDateLong, formatTime } from '@/lib/booking'
-import { siteUrl } from '@/lib/billing/stripe'
+import { siteUrl } from '@/lib/site'
 
 /** The client's confirm / cancel / reschedule from their "manage my booking" link. */
 export const runtime = 'nodejs'

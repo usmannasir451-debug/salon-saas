@@ -13,7 +13,7 @@ const PRINCIPLES = [
   ['Honest numbers', 'Prices are frozen at the time of sale, discounts and loyalty are shown separately, and reports always reconcile.'],
   ['Built for every market', 'Currency, tax, time zone and date formats are settings — not assumptions baked into code.'],
   ['Your data is yours', 'Each business is isolated at the database level, and you can export your records whenever you want.'],
-  ['Simple, fair pricing', 'Transparent plans with no setup fees, no contracts and real discounts for longer terms.'],
+  ['Set up with you', 'We start with a demo, agree a plan that fits your business and help you set up your services and team.'],
 ]
 
 export default function AboutPage() {

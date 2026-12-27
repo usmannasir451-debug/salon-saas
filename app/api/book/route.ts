@@ -3,7 +3,7 @@ import { createClient as createSbClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { BOOKING_ERRORS, bookingErrorMessage, formatDateLong, formatPrice, formatTime } from '@/lib/booking'
 import { sendEmail, emailLayout, detailsTable, escapeHtml } from '@/lib/email'
-import { siteUrl } from '@/lib/billing/stripe'
+import { siteUrl } from '@/lib/site'
 import { manageButton } from '@/lib/reminders'
 
 /**

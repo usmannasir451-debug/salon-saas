@@ -1,7 +1,7 @@
 import 'server-only'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendEmail, emailLayout, escapeHtml, SUPPORT_EMAIL } from '@/lib/email'
-import { siteUrl } from '@/lib/billing/stripe'
+import { siteUrl } from '@/lib/site'
 import { spamReason } from '@/lib/support-spam'
 
 export const TICKET_CATEGORIES = ['general', 'appointments', 'calendar', 'pos', 'payments', 'billing', 'staff', 'reports', 'account', 'bug', 'feature'] as const

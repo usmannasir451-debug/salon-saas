@@ -41,14 +41,12 @@ export function SiteHeader() {
           <button aria-expanded={open === 'industries'} onClick={() => setOpen(open === 'industries' ? null : 'industries')} className={cn(link, 'inline-flex items-center gap-1')}>
             Businesses <ChevronDown className={cn('h-4 w-4 transition-transform', open === 'industries' && 'rotate-180')} />
           </button>
-          <Link href="/pricing" className={link}>Pricing</Link>
           <Link href="/about" className={link}>About</Link>
           <Link href="/contact" className={link}>Contact</Link>
         </nav>
         <div className="ml-auto hidden items-center gap-2 lg:flex">
           <Link href="/login" className={link}>Log in</Link>
-          <Link href="/demo" className="inline-flex h-10 items-center rounded-lg border border-sf-line px-4 text-[15px] font-semibold text-sf-ink hover:border-sf-ink-2">Book a demo</Link>
-          <Link href="/signup" className="inline-flex h-10 items-center rounded-lg bg-sf-blue px-4 text-[15px] font-semibold text-white hover:bg-sf-blue-dark">Start free trial</Link>
+          <Link href="/demo" className="inline-flex h-10 items-center rounded-lg bg-sf-blue px-4 text-[15px] font-semibold text-white hover:bg-sf-blue-dark">Book a demo</Link>
         </div>
         <button className="ml-auto flex h-10 w-10 items-center justify-center lg:hidden" aria-label={mobile ? 'Close menu' : 'Open menu'} onClick={() => setMobile(!mobile)}>
           {mobile ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
@@ -112,11 +110,10 @@ export function SiteHeader() {
               </ul>
             </div>
             <ul className="space-y-1 border-t border-sf-line pt-4">
-              {[['/pricing', 'Pricing'], ['/about', 'About'], ['/contact', 'Contact'], ['/login', 'Log in']].map(([h, l]) => <li key={h}><Link href={h} className="block py-1.5 text-[15px] font-medium text-sf-ink">{l}</Link></li>)}
+              {[['/about', 'About'], ['/contact', 'Contact'], ['/login', 'Log in']].map(([h, l]) => <li key={h}><Link href={h} className="block py-1.5 text-[15px] font-medium text-sf-ink">{l}</Link></li>)}
             </ul>
             <div className="grid gap-2">
-              <Link href="/signup" className="flex h-11 items-center justify-center rounded-lg bg-sf-blue font-semibold text-white">Start free trial</Link>
-              <Link href="/demo" className="flex h-11 items-center justify-center rounded-lg border border-sf-line font-semibold text-sf-ink">Book a demo</Link>
+              <Link href="/demo" className="flex h-11 items-center justify-center rounded-lg bg-sf-blue font-semibold text-white">Book a demo</Link>
             </div>
           </div>
         </div>

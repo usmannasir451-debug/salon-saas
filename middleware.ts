@@ -2,15 +2,15 @@ import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { accessState, type AccountAccess } from '@/lib/billing/access'
 
-const AUTH_ROUTES = ['/login', '/signup', '/reset-password']
+const AUTH_ROUTES = ['/login', '/reset-password']
 const APP_ROUTES = [
   '/dashboard', '/appointments', '/calendar', '/walkin', '/services', '/staff',
   '/clients', '/branches', '/team', '/settings', '/expenses', '/inventory',
   '/payroll', '/reports', '/reviews', '/export', '/onboarding', '/suspended',
-  '/memberships', '/billing', '/support', '/gift-cards', '/orders', '/shifts', '/print', '/queue', '/my-queue',
+  '/memberships', '/support', '/gift-cards', '/orders', '/shifts', '/print', '/queue', '/my-queue',
 ]
 // Pages a blocked or not-yet-onboarded owner can still reach
-const ALWAYS_ALLOWED = ['/billing', '/support', '/suspended', '/onboarding', '/export']
+const ALWAYS_ALLOWED = ['/support', '/suspended', '/onboarding', '/export']
 
 function isAdmin(email?: string | null) {
   const raw = process.env.ADMIN_EMAILS || process.env.NEXT_PUBLIC_ADMIN_EMAIL || ''
@@ -94,15 +94,8 @@ export async function middleware(request: NextRequest) {
       const { data } = await supabase.rpc('get_account_access').maybeSingle<AccountAccess>()
       if (data) {
         const state = accessState(data)
-        if (state.kind === 'blocked' && !startsWithAny(pathname, ALWAYS_ALLOWED)) {
-          // Only the owner can fix billing; team members get an explanation page
-          // (sending them to /billing, which is owner-only, looped forever).
-          if (state.reason === 'suspended' || !data.is_owner) return redirect('/suspended')
-          return redirect('/billing')
-        }
-        if (state.kind === 'blocked' && !data.is_owner && startsWithAny(pathname, ['/billing'])) {
-          return redirect('/suspended')
-        }
+        // a suspended account (set in the admin panel) sees an explanation page
+        if (state.kind === 'blocked' && !startsWithAny(pathname, ALWAYS_ALLOWED)) return redirect('/suspended')
         if (
           data.is_owner && !data.onboarding_completed_at && state.kind !== 'blocked' &&
           !startsWithAny(pathname, ALWAYS_ALLOWED)
