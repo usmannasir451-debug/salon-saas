@@ -85,6 +85,8 @@ Liability follows the terms of service, except where the law doesn't allow it to
 | Vercel | Hosting | Data passing through the website | **[confirm region]** |
 | Resend | Email | Names, email addresses, message content | **[confirm]** |
 | Twilio | SMS and WhatsApp reminders, only if used | Phone numbers, first names, appointment times | **[confirm]** |
+| Stripe | Deposits and online payments, only if used | Names, email addresses, card payments. Card numbers go to Stripe only | **[confirm; Stripe also acts as a controller for some of this]** |
+| Phone notification services of Apple, Google, Mozilla and Microsoft | Client app notifications, only for clients who switch them on | An encrypted notification and the device's address | **[confirm]** |
 | Anthropic | Written summary of business insights, only when asked for | Business figures, not client records | **[confirm]** |
 
 Contact: hello@snip-force.com. Data protection officer or EU/UK representative: **[confirm whether one is required]**.

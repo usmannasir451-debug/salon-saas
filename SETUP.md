@@ -358,6 +358,7 @@ select cron.schedule(
 - The website only offers **Book a demo** (and Contact). `/signup` and `/pricing` redirect to `/demo`, `/billing` to the dashboard.
 - Accounts are created in **/admin** and work unless you pause them there. Old trial / payment statuses no longer lock anyone out (database update `20261231d_demo_only_access.sql`).
 - Stripe code, the webhook, the billing pages and the daily billing-sync job are gone. Existing data (plans, subscriptions, invoices tables) is kept untouched.
+- Section 43 brings Stripe back for client payments, with new keys and a new webhook. Don’t reuse the old ones.
 - You can delete `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_AUTOMATIC_TAX` from Vercel, and the webhook endpoint in Stripe. **Cancel any live subscriptions in the Stripe dashboard** — removing the code does not stop Stripe charging.
 
 ## 35. One phone rule for every country (31 Dec 2026)
@@ -368,7 +369,7 @@ select cron.schedule(
 4. **Merge duplicates:** if Clients shows "saved more than once", open **Review and merge**. Only the owner, or someone with every location and permission to delete clients, sees it. Wallet money and points are added together; it can't be undone.
 5. **Run the same file once more** after merging. It then adds the rule that stops duplicates coming back.
 
-> **Sections 35 to 39 are one release.** Run the five database files in this order, `20261231e` → `20261231f` → `20261231g` → `20261231h` → `20261231i`, then deploy straight after. Each can be run again safely.
+> **Sections 35 to 39, 42 and 43 are one release.** Run the seven database files in this order, `20261231e` → `20261231f` → `20261231g` → `20261231h` → `20261231i` → `20261231j` → `20261231k`, then deploy straight after. Each can be run again safely.
 
 ## 36. Prices that include tax (31 Dec 2026)
 
@@ -422,3 +423,49 @@ select cron.schedule(
 - **Google:** Settings → Online booking → **Get bookings from Google** shows each location’s link and the steps. It needs a verified Google Business Profile. This is the salon’s own link, not the “Reserve with Google” partner programme, which SnipForce would have to apply for.
 - **Website visitors:** in Vercel open the project → **Analytics** → **Enable**. Then set `NEXT_PUBLIC_WEB_ANALYTICS` = `1` and redeploy. It counts visits to the public website only, never the app, booking pages or private links.
 - **Data processing agreement:** `docs/DPA_DRAFT.md` is a draft for your lawyer. Salons in the UK and EU will ask for one. Fill in the points marked **[confirm]** first. Don’t send it to customers before it’s been reviewed.
+
+## 42. The client app (31 Dec 2026)
+
+Each salon gets its own app for clients at `snip-force.com/my/<booking link>`. It installs from the browser, so there is no app store.
+
+1. **Database:** open `supabase/migrations/20261231j_client_app.sql`, copy everything, paste into the SQL Editor and Run (after the 20261231i file).
+2. **Phone notifications (optional):** on your computer run `npx web-push generate-vapid-keys`. Set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` in Vercel and redeploy. Keep these keys for good, because new ones switch off notifications for everyone who had them on.
+3. **Each salon switches it on:** Settings → Online booking → **Client app**. The link and QR code are there. It’s off until then.
+4. **How clients sign in:** with a code sent to the email the salon has for them. For a client without an email, open their profile → **Open on their phone** and let them scan the code. A phone number alone is never enough.
+5. **Check:** open the link on a phone, sign in as a test client, and look at visits, balances and receipts. On an iPhone, notifications only work after the app has been added to the Home Screen.
+
+## 43. Deposits and online payments (31 Dec 2026)
+
+Clients pay on Stripe’s page into **your** Stripe account. SnipForce keeps track of what you owe each salon, and you pay them. Salons don’t need a Stripe account.
+
+**Before real money**
+
+- **Ask Stripe** to confirm in writing that your account may collect payments for salons and pay them out. Stripe’s rules for marketplaces ask for Stripe Connect.
+- **Ask a lawyer**, especially for Europe. Holding money that belongs to other businesses can need a payment licence there, unless Stripe Connect does the paying out. Platforms may also have to report what sellers earn (the EU’s DAC7 rules).
+
+**Set it up in Stripe’s test mode first**
+
+1. **Database:** open `supabase/migrations/20261231k_online_payments.sql`, copy everything, paste into the SQL Editor and Run (after the 20261231j file).
+2. **Key:** Stripe → Developers → API keys → **Create restricted key**. Allow only: Checkout Sessions *write*, Refunds *write*, PaymentIntents, Charges and Disputes *read*. For paying salons through Stripe also Connect accounts, account links and Transfers *write*. Set it as `STRIPE_SECRET_KEY` in Vercel. Never send it by chat or email.
+3. **Webhook:** Stripe → Developers → Webhooks → add `https://snip-force.com/api/webhooks/stripe` with these events:
+   `checkout.session.completed`, `checkout.session.expired`, `checkout.session.async_payment_succeeded`, `payment_intent.payment_failed`, `charge.refunded`, `refund.failed`, `charge.dispute.created`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`, `charge.dispute.closed`, `radar.early_fraud_warning.created`.
+   Set its signing secret as `STRIPE_WEBHOOK_SECRET`.
+4. **Switch on:** set `NEXT_PUBLIC_ONLINE_PAYMENTS` = `1` and redeploy.
+5. **In Stripe’s settings:** turn on two-step sign-in for everyone with access, keep Radar’s rules for the security code (CVC) and postcode on, and set the statement name to SNIPFORCE. The salon’s name is added after it.
+6. **Paying salons through Stripe (recommended):** switch on Connect in Stripe. The salon opens **Settings → Online payments → Open the form** and fills in Stripe’s form. Stripe can only send money between certain countries: broadly within the US, Canada, UK, EEA and Switzerland. Elsewhere use **By bank transfer**: you send it from your bank and record it.
+
+**Approve a salon**
+
+- The owner asks under Settings → Online payments. You approve in **Admin → Online payments** and set the highest payment, the limit in 30 days, your fee and how many days after the visit it’s paid out. Set the fee to cover at least Stripe’s fee.
+- Start low (for example 100 per payment and 2,000 in 30 days) and raise it when you know the salon. Check that the business is real before approving it: this is your strongest protection against fraud.
+- The owner then switches on deposits and chooses how much, and until when clients get their money back.
+
+**Test it** with the card `4242 4242 4242 4242`: book, pay, cancel, and check that the refund shows in Stripe. Then `4000 0000 0000 0002` (declined): after 4 tries that visitor is blocked for a day. Test payments never count towards what you owe. When everything works, repeat steps 2 and 3 with Stripe’s live mode.
+
+**Every week** open Admin → Online payments. Look at payments marked for checking first, then pay the salons.
+
+**Good to know**
+
+- If a client’s bank takes a payment back, Stripe takes it from **you**. It’s taken off the salon’s balance, and two disputes in 90 days stop that salon’s payments until you look at them.
+- Deposits kept after a late cancellation or no-show appear on the Online payments page. They aren’t in the profit report yet.
+- The reminders job from section 7 also releases unpaid bookings and repeats refunds that failed. No new job is needed.

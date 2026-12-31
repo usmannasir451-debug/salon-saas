@@ -10,6 +10,7 @@ export const FEATURES = {
   shifts: { label: 'Shifts and cash drawer', hint: 'Open a shift with a starting float before taking payments, record cash in and out and tips paid to staff, then count the drawer when closing. While on, payments need an open shift.', group: 'Checkout', default: false },
   forms: { label: 'Consultation and consent forms', hint: 'Clients answer health questions and sign before their visit, on their phone or your tablet. Set them up in Clients → Forms.', group: 'Bookings', default: true },
   campaigns: { label: 'Email campaigns', hint: 'Birthday and win-back emails that send themselves, and one-off emails to a group of clients. Set them up in Clients → Campaigns.', group: 'Marketing', default: true },
+  client_app: { label: 'Client app', hint: 'Your own app for clients: their visits, bookings, balances, forms and receipts. Set it up in Settings → Online booking.', group: 'Bookings', default: false },
   review_prompt: { label: 'Ask for a review after payment', hint: 'After the receipt is closed, the client can rate their stylist on screen.', group: 'Checkout', default: true },
 } as const
 

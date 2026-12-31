@@ -10,7 +10,7 @@ import { can } from '@/lib/permissions'
 import { campaignError } from '@/lib/campaigns/core'
 
 type State = { consent: 'yes' | 'no' | null; at: string | null; source: string | null; has_email: boolean }
-const HOW: Record<string, string> = { booking: 'when booking online', team: 'recorded by your team', client: 'the client unsubscribed' }
+const HOW: Record<string, string> = { booking: 'when booking online', team: 'recorded by your team', client: 'the client unsubscribed', app: 'in the client app' }
 
 /** On a client's profile: may the salon send them offers and news by email? */
 export function MarketingConsent({ phone, locale }: { phone: string; locale: string }) {

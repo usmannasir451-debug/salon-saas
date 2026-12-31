@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { ONLINE_PAYMENTS } from '@/components/Sidebar'
 import { formatMoney, supportedCurrencies, supportedTimeZones } from '@/lib/region'
 import { taxOn } from '@/lib/checkout/tax'
 import { useEffect, useState, useRef } from 'react'
@@ -340,6 +341,20 @@ export default function SettingsPage() {
         </span>
         <span className="text-sm font-semibold text-primary">Manage →</span>
       </Link>
+
+      {/* ── Online payments ── */}
+      {ONLINE_PAYMENTS && (
+      <Link href="/settings/payments" className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-white p-4 hover:border-primary/40 hover:bg-primary/5 transition-colors">
+        <span className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-primary/10"><CreditCard className="h-5 w-5 text-primary" /></span>
+          <span>
+            <span className="block font-semibold text-gray-900">Online payments</span>
+            <span className="text-sm text-gray-500">Deposits when clients book online, refunds, and where we pay you</span>
+          </span>
+        </span>
+        <span className="text-sm font-semibold text-primary">Manage →</span>
+      </Link>
+      )}
 
       {/* ── Notifications ── */}
       <Link href="/settings/notifications" className="flex items-center justify-between gap-4 rounded-xl border border-gray-100 bg-white p-4 hover:border-primary/40 hover:bg-primary/5 transition-colors">

@@ -31,6 +31,8 @@ export default function PrivacyPage() {
         <li>Vercel — hosting and website visit counts</li>
         <li>Resend — email</li>
         <li>Twilio — SMS and WhatsApp reminders, only for businesses that use them. It receives the client’s phone number and the reminder.</li>
+        <li>Stripe — card payments for bookings, only for businesses that use them. You pay on Stripe’s own page. We never see or store your card number, only the card brand and its last four digits. Stripe also uses payment data itself to prevent fraud.</li>
+        <li>Apple, Google, Mozilla and Microsoft — phone notifications, only if you switch them on in a salon’s client app. The content is encrypted on the way to your phone.</li>
         <li>Anthropic — only when a team member asks for a written summary of their business insights. It receives those findings, not client records.</li>
       </ul>
       <h2>International transfers</h2>
@@ -40,7 +42,7 @@ export default function PrivacyPage() {
       <p>You can ask us to access, correct, delete, restrict or transfer your personal information, or object to how we use it, and you can complain to your local data protection authority.</p>
       <p>If you are a client of a salon that uses SnipForce, please contact the salon first. We help them answer your request.</p>
       <h2>Cookies</h2>
-      <p>We use only the cookies needed to keep you signed in and, on booking pages, to remember the language you picked. Your browser also stores display preferences, such as your calendar view.</p>
+      <p>We use only the cookies needed to keep you signed in, including to a salon’s client app, and, on booking pages, to remember the language you picked. Your browser also stores display preferences, such as your calendar view.</p>
       <h2>Security and isolation</h2>
       <p>Each business’s data is separated at the database level, connections are encrypted, and access within a business is controlled by roles you assign.</p>
       <h2>Retention and your choices</h2>

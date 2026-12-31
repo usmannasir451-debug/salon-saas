@@ -5,6 +5,7 @@
  */
 import { buildInsights, type Facts } from '../insights'
 import { emailLayout, escapeHtml } from '../email-layout'
+import { methodWords } from '../checkout/split'
 
 export type ReportKind = 'daily' | 'weekly' | 'monthly'
 export const REPORT_SECTIONS = ['sales', 'appointments', 'services', 'staff', 'products', 'expenses', 'clients', 'inventory', 'recommendations'] as const
@@ -122,7 +123,7 @@ export function buildReportEmail(kind: ReportKind, d: ReportData, ctx: ReportCon
     ]
     parts.push(H2('Sales'), tiles(t))
     const extra: string[] = []
-    if ((cs.by_method ?? []).length) extra.push('Paid by ' + (cs.by_method ?? []).map((x) => `${escapeHtml(x.method.replace(/_/g, ' '))} ${escapeHtml(m(n(x.amount)))}`).join(' · '))
+    if ((cs.by_method ?? []).length) extra.push('Paid by ' + (cs.by_method ?? []).map((x) => `${escapeHtml(methodWords(x.method))} ${escapeHtml(m(n(x.amount)))}`).join(' · '))
     if (n(cs.discounts) > 0) extra.push(`Discounts given ${escapeHtml(m(n(cs.discounts)))}`)
     if (n(cs.refunds) > 0) extra.push(`${n(cs.refunds)} ${n(cs.refunds) === 1 ? 'refund' : 'refunds'} (${escapeHtml(m(n(cs.refunded_amount)))})`)
     if (kind === 'daily' && n(cs.tips) > 0) extra.push(`Tips ${escapeHtml(m(n(cs.tips)))}`)

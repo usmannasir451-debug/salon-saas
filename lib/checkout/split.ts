@@ -1,3 +1,6 @@
+/** A payment method's code as words, for the ones without a name of the salon's own */
+export const methodWords = (v: string) => (v === 'prepaid_online' ? 'paid online' : v.replace(/_/g, ' '))
+
 /** A sale paid with several methods (walk_ins.payment_method = 'split', walk_ins.payment_split = [{method, amount}]). */
 export type SplitLine = { method: string; amount: number }
 

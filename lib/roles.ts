@@ -19,11 +19,11 @@ export const ROLE_COLORS: Record<UserRole, string> = {
 }
 
 export const ROLE_NAV: Record<UserRole, string[]> = {
-  owner: ['/dashboard', '/appointments', '/calendar', '/queue', '/my-queue', '/walkin', '/gift-cards', '/orders', '/shifts', '/reports/tips', '/settings/printing', '/settings/notifications', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/forms', '/campaigns', '/branches', '/team', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports', '/export', '/settings', '/settings/audit', '/settings/booking', '/settings/features', '/onboarding', '/support'],
-  regional_manager: ['/dashboard', '/branches', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports/tips', '/orders', '/shifts', '/reports', '/export'],
-  manager: ['/dashboard', '/appointments', '/calendar', '/queue', '/my-queue', '/walkin', '/gift-cards', '/orders', '/shifts', '/reports/tips', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/expenses', '/inventory', '/attendance', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports', '/export'],
-  receptionist: ['/appointments', '/calendar', '/queue', '/my-queue', '/walkin', '/gift-cards', '/orders', '/shifts', '/clients', '/memberships'],
-  cashier: ['/appointments', '/calendar', '/queue', '/my-queue', '/walkin', '/gift-cards', '/orders', '/shifts', '/memberships'],
+  owner: ['/dashboard', '/appointments', '/calendar', '/queue', '/my-queue', '/walkin', '/gift-cards', '/orders', '/payments', '/shifts', '/reports/tips', '/settings/printing', '/settings/payments', '/settings/notifications', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/forms', '/campaigns', '/branches', '/team', '/expenses', '/inventory', '/payroll', '/attendance', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports', '/export', '/settings', '/settings/audit', '/settings/booking', '/settings/features', '/onboarding', '/support'],
+  regional_manager: ['/dashboard', '/branches', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports/tips', '/orders', '/payments', '/shifts', '/reports', '/export'],
+  manager: ['/dashboard', '/appointments', '/calendar', '/queue', '/my-queue', '/walkin', '/gift-cards', '/orders', '/payments', '/shifts', '/reports/tips', '/services', '/memberships', '/staff', '/staff/performance', '/reviews', '/clients', '/branches', '/expenses', '/inventory', '/attendance', '/reports/insights', '/reports/pnl', '/reports/sales', '/reports', '/export'],
+  receptionist: ['/appointments', '/calendar', '/queue', '/my-queue', '/walkin', '/gift-cards', '/orders', '/payments', '/shifts', '/clients', '/memberships'],
+  cashier: ['/appointments', '/calendar', '/queue', '/my-queue', '/walkin', '/gift-cards', '/orders', '/payments', '/shifts', '/memberships'],
   staff: ['/appointments', '/my-queue'],
 }
 

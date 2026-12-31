@@ -17,6 +17,7 @@ type Cmd = { id: string; label: string; hint?: string; icon: React.ElementType; 
 const EXTRA_TITLES: Record<string, string> = {
   '/settings/booking': 'Online booking',
   '/settings/features': 'Features',
+  '/settings/payments': 'Online payments',
   '/settings/printing': 'Printing',
   '/settings/notifications': 'Notifications',
   '/settings/audit': 'Activity log',

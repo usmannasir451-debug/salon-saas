@@ -11,7 +11,8 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { PageLoader } from '@/components/brand/BrandLoader'
 import { ReceiptPanel } from '@/components/receipt/ReceiptPanel'
-import { formatInvoiceNo, saleError } from '@/lib/checkout/sale'
+import { formatInvoiceNo, PREPAID_METHOD, saleError } from '@/lib/checkout/sale'
+import { ONLINE_PAYMENTS } from '@/components/Sidebar'
 import { formatMoney } from '@/lib/region'
 import { nowInZone } from '@/lib/calendar'
 import { csvBlob, download, xlsxBlob } from '@/lib/xlsx'
@@ -84,7 +85,7 @@ export default function OrdersPage() {
       const d = typeof bd.data === 'string' ? bd.data : nowInZone(zone).date
       setToday(d); setFrom(d); setTo(d)
       const pm = (Array.isArray(p.data?.payment_methods) ? p.data?.payment_methods : [{ value: 'cash', label: 'Cash' }, { value: 'card', label: 'Card' }]) as { value: string; label: string }[]
-      setMethods([...pm.map((m) => ({ value: m.value, label: m.label })), { value: 'gift_card', label: 'Gift card' }, { value: 'wallet', label: 'Wallet' }])
+      setMethods([...pm.map((m) => ({ value: m.value, label: m.label })), { value: 'gift_card', label: 'Gift card' }, { value: 'wallet', label: 'Wallet' }, ...(ONLINE_PAYMENTS ? [{ value: PREPAID_METHOD, label: 'Paid online' }] : [])])
       setStaff((st.data ?? []) as Opt[]); setServices((sv.data ?? []) as Opt[]); setBranches((br.data ?? []) as Opt[])
     })()
   }, [ownerId, sb])

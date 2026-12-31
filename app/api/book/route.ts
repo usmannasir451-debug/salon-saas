@@ -1,15 +1,18 @@
 import { NextResponse } from 'next/server'
 import { createClient as createSbClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { BOOKING_ERRORS, bookingErrorMessage, formatDateLong, formatPrice, formatTime } from '@/lib/booking'
-import { sendEmail, emailLayout, detailsTable, escapeHtml } from '@/lib/email'
-import { siteUrl } from '@/lib/site'
-import { formsBlock, manageButton, waitingForms } from '@/lib/reminders'
+import { BOOKING_ERRORS, bookingErrorMessage } from '@/lib/booking'
+import { sendBookingEmails } from '@/lib/booking-emails'
+import { waitingForms } from '@/lib/reminders'
+import { paymentsConfigured, stripeLive } from '@/lib/stripe/api'
+import { visitorHash } from '@/lib/stripe/core'
+import { closeSessions, openCheckout, type Hold } from '@/lib/stripe/payments'
 
 /**
  * POST — create an online booking. The booking itself is created by the
  * booking_create database function (validates, locks, re-checks the slot);
- * this route adds the confirmation emails.
+ * this route adds the confirmation emails. At a salon that asks for a deposit the booking is only held
+ * (booking_hold) and the client is sent to Stripe's page to pay.
  */
 export async function POST(request: Request) {
   const b = (await request.json().catch(() => ({}))) as Record<string, unknown>
@@ -44,21 +47,36 @@ export async function POST(request: Request) {
   }
 
   const anon = createSbClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
-  const { data, error } = await anon.rpc('booking_create', {
-    p_slug: str('slug', 60),
-    p_branch_id: uuid.test(str('branchId')) ? str('branchId') : null,
-    p_service_ids: serviceIds,
-    p_staff_id: uuid.test(str('staffId')) ? str('staffId') : null,
-    p_date: str('date'),
-    p_time: str('time'),
-    p_name: str('name', 120),
-    p_phone: str('phone', 30),
-    p_email: str('email', 254),
-    p_notes: str('notes', 1000),
-    ...(answers ? { p_answers: answers } : {}),
-    ...(staffIds ? { p_staff_ids: staffIds } : {}),
-    ...(b.policyOk === true ? { p_policy_ok: true } : {}),
-  })
+  const uid = (k: string) => (uuid.test(str(k)) ? str(k) : null)
+  // does this salon ask for a deposit? (missing before the 31 Dec database update: no)
+  const { data: deposit } = await anon.rpc('booking_deposit_info', { p_slug: str('slug', 60) })
+  const held = !!deposit && paymentsConfigured()
+  if (deposit && !held) {
+    console.error('[api/book] this salon asks for deposits but Stripe is not set up')
+    return NextResponse.json({ error: bookingErrorMessage('PAYMENT_UNAVAILABLE'), code: 'PAYMENT_UNAVAILABLE' }, { status: 503 })
+  }
+
+  const { data, error } = held
+    ? await createAdminClient().rpc('booking_hold', { p: {
+        slug: str('slug', 60), branch_id: uid('branchId'), service_ids: serviceIds, staff_id: uid('staffId'), date: str('date'), time: str('time'),
+        name: str('name', 120), phone: str('phone', 30), email: str('email', 254), notes: str('notes', 1000), answers, staff_ids: staffIds, policy_ok: b.policyOk === true,
+        ip_hash: visitorHash(process.env.STRIPE_WEBHOOK_SECRET!, request.headers.get('x-forwarded-for')?.split(',')[0].trim() || 'unknown'), livemode: stripeLive(),
+      } })
+    : await anon.rpc('booking_create', {
+        p_slug: str('slug', 60),
+        p_branch_id: uid('branchId'),
+        p_service_ids: serviceIds,
+        p_staff_id: uid('staffId'),
+        p_date: str('date'),
+        p_time: str('time'),
+        p_name: str('name', 120),
+        p_phone: str('phone', 30),
+        p_email: str('email', 254),
+        p_notes: str('notes', 1000),
+        ...(answers ? { p_answers: answers } : {}),
+        ...(staffIds ? { p_staff_ids: staffIds } : {}),
+        ...(b.policyOk === true ? { p_policy_ok: true } : {}),
+      })
 
   if (error) {
     const code = Object.keys(BOOKING_ERRORS).find((k) => error.message.includes(k)) ?? 'UNKNOWN'
@@ -70,7 +88,8 @@ export async function POST(request: Request) {
   }
 
   const booking = data as { id: string; status: string; staff_name: string | null; services: string; date: string; time: string; owner_id: string
-    total?: number | null; customizations?: { question: string; answer: string }[] | null }
+    total?: number | null; customizations?: { question: string; answer: string }[] | null
+    manage_token?: string; payment?: Hold; old_sessions?: string[] }
 
   // the client's private link to confirm, move or cancel
   let manageToken: string | null = null
@@ -84,54 +103,27 @@ export async function POST(request: Request) {
     try { await createAdminClient().rpc('booking_marketing_yes', { p_token: manageToken }) } catch { /* the booking matters more */ }
   }
 
+  // money first: the time is held while the client pays on Stripe's page. The emails follow once it is paid.
+  if (booking.payment && booking.manage_token) {
+    const admin = createAdminClient()
+    if (booking.old_sessions?.length) await closeSessions(booking.old_sessions)
+    const { data: biz } = await admin.from('profiles').select('salon_name').eq('id', booking.owner_id).single()
+    const url = await openCheckout(admin, booking.payment, { salon: biz?.salon_name ?? 'your salon', services: booking.services, total: Number(booking.total ?? 0), email: str('email', 254) || null, manageToken: booking.manage_token })
+    if (!url) {
+      await admin.rpc('online_payment_release', { p_id: booking.payment.id, p_note: 'The payment page could not be opened' })
+      return NextResponse.json({ error: bookingErrorMessage('PAYMENT_UNAVAILABLE'), code: 'PAYMENT_UNAVAILABLE' }, { status: 503 })
+    }
+    return NextResponse.json({ pay_url: url })
+  }
+
   // consultation or consent forms this booking needs
   const forms = await waitingForms(anon, manageToken)
 
   // Emails (best effort — the booking is already saved)
   try {
-    const admin = createAdminClient()
-    const { data: biz } = await admin
-      .from('profiles')
-      .select('email, salon_name, salon_phone, salon_address, locale, time_format, salon_currency, salon_logo_url')
-      .eq('id', booking.owner_id)
-      .single()
-    const when = `${formatDateLong(booking.date, biz?.locale ?? 'en-US')} at ${formatTime(booking.time, (biz?.time_format as '12h' | '24h') ?? '12h')}`
-    const name = biz?.salon_name ?? 'the salon'
-    const email = str('email', 254)
-    const total = booking.total != null && Number(booking.total) > 0 ? formatPrice(Number(booking.total), biz?.salon_currency ?? 'USD', biz?.locale ?? 'en-US') : null
-    const options = (booking.customizations ?? []).map((c) => `${c.question}: ${c.answer}`).join('; ') || null
-    const brand = { name, logo: biz?.salon_logo_url ?? null }
-
-    const jobs: Promise<unknown>[] = []
-    if (email) {
-      jobs.push(sendEmail({
-        to: email,
-        fromName: name,
-        subject: booking.status === 'confirmed' ? `Booking confirmed — ${name}, ${when}` : `Booking request received — ${name}`,
-        replyTo: biz?.email ?? undefined,
-        html: emailLayout(
-          booking.status === 'confirmed' ? 'Your appointment is confirmed' : 'We’ve received your booking request',
-          `<p>Hi ${escapeHtml(str('name', 120).split(' ')[0])},</p>
-           <p>${booking.status === 'confirmed' ? `You’re booked at <strong>${escapeHtml(name)}</strong>.` : `${escapeHtml(name)} will confirm your appointment shortly.`}</p>
-           ${detailsTable([['When', when], ['Services', booking.services], ['Options', options], ['With', booking.staff_name], ['Price', total], ['Where', biz?.salon_address], ['Phone', biz?.salon_phone]])}
-           ${formsBlock(forms, manageToken)}
-           ${manageToken ? manageButton(manageToken) : ''}
-           <p style="font-size:13px;color:#6c6b86;margin-top:16px">${manageToken ? 'Or reply' : 'Need to change or cancel? Reply'} to this email or call ${escapeHtml(biz?.salon_phone ?? 'the salon')}.</p>`,
-          brand,
-        ),
-      }))
-    }
-    if (biz?.email) {
-      jobs.push(sendEmail({
-        to: biz.email,
-        subject: `${booking.status === 'confirmed' ? 'New online booking' : 'Booking request to confirm'}: ${str('name', 120)}, ${when}`,
-        replyTo: email || undefined,
-        html: emailLayout(booking.status === 'confirmed' ? 'New online booking' : 'Online booking waiting for your confirmation',
-          `${detailsTable([['Client', str('name', 120)], ['Phone', str('phone', 30)], ['Email', email], ['When', when], ['Services', booking.services], ['Options', options], ['With', booking.staff_name], ['Price', total], ['Notes', str('notes', 1000)]])}
-           <p style="margin-top:16px"><a href="${siteUrl()}/appointments" style="color:#3c3591">Open appointments →</a></p>`),
-      }))
-    }
-    await Promise.allSettled(jobs)
+    await sendBookingEmails(createAdminClient(), {
+      ...booking, name: str('name', 120), phone: str('phone', 30), email: str('email', 254) || null, notes: str('notes', 1000) || null, total: booking.total ?? null, manageToken, forms,
+    })
   } catch (e) {
     console.error('[api/book] email failed', e)
   }

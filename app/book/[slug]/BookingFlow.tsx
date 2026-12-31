@@ -3,12 +3,13 @@
 import { WaitlistJoin } from './WaitlistJoin'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
-import { ArrowLeft, Check, CalendarPlus, Clock, Loader2, MapPin, Phone, User, Users } from 'lucide-react'
+import { ArrowLeft, Check, CalendarPlus, Clock, Loader2, Lock, MapPin, Phone, User, Users } from 'lucide-react'
 import {
   addDays, addTime, BOOKING_ERRORS, bookingErrorMessage, buildIcs, formatPrice, hoursFor, staffDoesOnline, weekdayOf,
   type BookingPageData, type BookingResult, type BookingStaff, type PlanPart,
 } from '@/lib/booking'
 import { choiceExtra, priceRange, questionsFor, quoteOptions, unitPrice, type BookingAnswers, type PricingSetup } from '@/lib/pricing'
+import { depositFor } from '@/lib/deposits'
 import { StaffAvatar } from '@/components/StaffAvatar'
 import { LanguageSwitch } from '@/components/LanguageSwitch'
 import { clientText, type ClientLang } from '@/lib/client-i18n'
@@ -27,7 +28,9 @@ function initials(name: string): string {
 // One SnipForce identity on every booking page (salons no longer pick a brand colour)
 const BRAND = '#3c3591'
 
-export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', canSwitch = false }: { slug: string; data: BookingPageData; initialBranchId?: string | null; lang?: ClientLang; canSwitch?: boolean }) {
+export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', canSwitch = false, app = false, me = null, again = null }: { slug: string; data: BookingPageData; initialBranchId?: string | null; lang?: ClientLang; canSwitch?: boolean
+  /** the salon has the client app; who is signed in to it on this phone; a past visit to book again */
+  app?: boolean; me?: { name: string; phone: string; email: string | null } | null; again?: { serviceIds: string[]; staffId: string | null } | null }) {
   const L = useMemo(() => clientText(lang), [lang])
   const { t } = L
   const { business, branches, services, staff, hours } = data
@@ -40,10 +43,18 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
   }), [business.level_pricing, data.level_prices, data.questions, staff])
   const money = (n: number) => formatPrice(n, business.currency, L.locale(business.locale))
   const brand = BRAND
-  const [step, setStep] = useState<Step>('services')
   const [branchId, setBranchId] = useState<string | null>((initialBranchId && branches.some((b) => b.id === initialBranchId) ? initialBranchId : null) ?? branches[0]?.id ?? null)
-  const [serviceIds, setServiceIds] = useState<string[]>([])
-  const [staffId, setStaffId] = useState<string | null>(null) // null = anyone (one person for everything)
+  // booking a past visit again: straight to the times, unless something still has to be answered or chosen
+  const [preset] = useState(() => {
+    const ids = [...new Set(again?.serviceIds ?? [])].filter((id) => services.some((s) => s.id === id))
+    const choice = business.staff_choice ?? 'optional'
+    const who = choice === 'hidden' ? null : staff.find((p) => p.id === again?.staffId && ids.every((sid) => staffDoesOnline(p, sid, branchId)))?.id ?? null
+    const step: Step = !ids.length || (data.questions ?? []).some((q) => q.required && ids.includes(q.service_id)) ? 'services' : who || choice === 'hidden' ? 'time' : 'staff'
+    return { ids, who, step }
+  })
+  const [step, setStep] = useState<Step>(preset.step)
+  const [serviceIds, setServiceIds] = useState<string[]>(preset.ids)
+  const [staffId, setStaffId] = useState<string | null>(preset.who) // null = anyone (one person for everything)
   // a person per service (when nobody does them all, or the client wants to choose each)
   const [perService, setPerService] = useState(false)
   const [staffBySvc, setStaffBySvc] = useState<Record<string, string | null>>({})
@@ -54,7 +65,7 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
   const [slotsError, setSlotsError] = useState(false)
   const [time, setTime] = useState<Slot | null>(null)
   const [answers, setAnswers] = useState<BookingAnswers>({})
-  const [form, setForm] = useState({ name: '', phone: '', email: '', notes: '', website: '' })
+  const [form, setForm] = useState({ name: me?.name ?? '', phone: me?.phone ?? '', email: me?.email ?? '', notes: '', website: '' })
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<BookingResult | null>(null)
@@ -91,6 +102,8 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
   const totalPrice = chosen.reduce((a, s) => a + servicePrice(s), 0) + optionsPrice
   const totalMax = chosen.reduce((a, s) => a + serviceMax(s), 0) + optionsPrice
   const totalLabel = totalMax > totalPrice ? `${money(totalPrice)} – ${money(totalMax)}` : money(totalPrice)
+  // paid on Stripe's page when booking; the database works out the same amount from the salon's prices
+  const payNow = depositFor(data.deposit, totalPrice)
   const staffTotal = (id: string) => chosen.reduce((a, s) => a + unitPrice(setup, s, id), 0) + optionsPrice
   const branch = branches.find((b) => b.id === branchId) ?? null
   const nameOf = (id: string | null | undefined) => (id ? staff.find((s) => s.id === id)?.name ?? null : null)
@@ -155,6 +168,14 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
     setServiceIds((ids) => (ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]))
   }
 
+  // on the way to the payment page the button stays busy; coming back with the browser's Back button frees it
+  const leaving = useRef(false)
+  useEffect(() => {
+    const back = () => { leaving.current = false; setSubmitting(false) }
+    window.addEventListener('pageshow', back)
+    return () => window.removeEventListener('pageshow', back)
+  }, [])
+
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     if (!time || !date) return
@@ -169,6 +190,12 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
           answers: Object.fromEntries(serviceIds.filter((id) => answers[id]).map((id) => [id, answers[id]])) }),
       })
       const json = await res.json()
+      if (res.ok && json.pay_url) {
+        leaving.current = true
+        // Stripe's page can't be shown inside another website, so a booking page embedded there leaves the frame
+        try { (window.top ?? window).location.href = json.pay_url } catch { window.location.href = json.pay_url }
+        return
+      }
       if (!res.ok) {
         setError(t(BOOKING_ERRORS[json.code as string] ?? json.error ?? bookingErrorMessage(null)))
         if (json.code === 'SLOT_TAKEN') { setStep('time'); setTime(null) }
@@ -181,7 +208,7 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
     } catch {
       setError(t('Network error — please check your connection and try again.'))
     } finally {
-      setSubmitting(false)
+      if (!leaving.current) setSubmitting(false)
     }
   }
 
@@ -267,6 +294,7 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
 
           {step === 'services' && (
             <section>
+              {me && <a href={`/my/${slug}`} className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900"><ArrowLeft className="h-4 w-4 rtl:-scale-x-100" /> {t('Back to my visits')}</a>}
               <h1 className="text-xl font-bold text-gray-900">{t('Choose your services')}</h1>
               {business.note && <p dir="auto" className="mt-2 rounded-lg bg-white p-3 text-sm text-gray-600 ring-1 ring-gray-200">{business.note}</p>}
               {branches.length > 1 && (
@@ -503,7 +531,7 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
                 {[
                   { k: 'name', label: t('Full name'), type: 'text', auto: 'name', req: true },
                   { k: 'phone', label: t('Mobile number'), type: 'tel', auto: 'tel', req: true },
-                  { k: 'email', label: business.require_email ? t('Email') : t('Email (for your confirmation)'), type: 'email', auto: 'email', req: business.require_email },
+                  { k: 'email', label: business.require_email || payNow > 0 ? t('Email') : t('Email (for your confirmation)'), type: 'email', auto: 'email', req: business.require_email || payNow > 0 },
                 ].map((f) => (
                   <div key={f.k}>
                     <label htmlFor={f.k} className="mb-1.5 block text-sm font-medium text-gray-700">{f.label}</label>
@@ -539,11 +567,21 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
                     <span>{t('Email me offers and news from {salon}. You can unsubscribe at any time.', { salon: business.name })}</span>
                   </label>
                 )}
+                {payNow > 0 && data.deposit && (
+                  <div className="rounded-lg border border-gray-200 bg-gray-50 p-3 text-sm">
+                    <div className="flex justify-between gap-3 font-semibold text-gray-900"><span>{t('Pay now')}</span><span>{money(payNow)}</span></div>
+                    {totalPrice > payNow && <div className="mt-1 flex justify-between gap-3 text-gray-600"><span>{t('Pay at the salon')}</span><span>{money(totalPrice - payNow)}</span></div>}
+                    <p className="mt-2 text-[13px] leading-snug text-gray-600">{data.deposit.refund_hours > 0
+                      ? t('Cancel at least {hours} before your visit and you get this money back. After that the salon keeps it.', { hours: L.hours(data.deposit.refund_hours) })
+                      : t('Cancel before your visit starts and you get this money back.')}</p>
+                    <p className="mt-1.5 flex items-center gap-1.5 text-[13px] text-gray-600"><Lock className="h-3.5 w-3.5 shrink-0" /> {t('You pay by card on Stripe’s secure page. The salon never sees your card number.')}</p>
+                  </div>
+                )}
                 <button disabled={submitting || (!!business.policy && !policyOk)} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg text-base font-semibold text-white disabled:opacity-60" style={{ background: brand }}>
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {business.auto_confirm ? t('Confirm booking') : t('Request booking')}
+                  {payNow > 0 ? t('Continue to payment') : business.auto_confirm ? t('Confirm booking') : t('Request booking')}
                 </button>
-                <p className="text-xs text-gray-500">{business.auto_confirm ? t('Your appointment is confirmed straight away.') : t('{salon} will confirm your request.', { salon: business.name })} {t('Your details are only shared with {salon}.', { salon: business.name })}</p>
+                <p className="text-xs text-gray-500">{payNow > 0 ? (business.auto_confirm ? t('Your appointment is confirmed as soon as you’ve paid.') : t('{salon} will confirm your request. If they can’t, you get all your money back.', { salon: business.name })) : business.auto_confirm ? t('Your appointment is confirmed straight away.') : t('{salon} will confirm your request.', { salon: business.name })} {t('Your details are only shared with {salon}.', { salon: business.name })}</p>
               </form>
             </section>
           )}
@@ -574,6 +612,7 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
                 {result.manage_url && <a href={result.manage_url} className="inline-flex h-11 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800">{t('Change or cancel')}</a>}
                 <button onClick={() => { setStep('services'); setServiceIds([]); setAnswers({}); setTime(null); setDate(null); setResult(null); setStaffBySvc({}); setPerService(false); setPolicyOk(false) }} className="h-11 rounded-lg px-4 text-sm font-semibold" style={{ color: brand }}>{t('Book another appointment')}</button>
               </div>
+              {app && <a href={`/my/${slug}`} className="mt-5 inline-block text-sm font-semibold" style={{ color: brand }}>{me ? t('Back to my visits') : t('See all your visits and bookings in one place')}</a>}
               {business.phone && <p className="mt-6 text-sm text-gray-500">{t('Need to change something? Call')} <a dir="ltr" href={`tel:${business.phone}`} className="font-medium text-gray-800 underline">{business.phone}</a></p>}
             </section>
           )}

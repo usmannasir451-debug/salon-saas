@@ -56,6 +56,9 @@ export type SaleResult = {
   created_at: string
 }
 
+/** Money the client already paid online for the booking (see 20261231k_online_payments.sql). */
+export const PREPAID_METHOD = 'prepaid_online'
+
 export const formatInvoiceNo = (n: number | null | undefined) => (n ? `INV-${String(n).padStart(6, '0')}` : '')
 
 const MESSAGES: Record<string, string> = {
@@ -110,6 +113,7 @@ const MESSAGES: Record<string, string> = {
   APPOINTMENT_ALREADY_BILLED: 'This appointment has already been checked out. Open it from Orders to view or refund the sale.',
   APPOINTMENT_CANCELLED: 'This appointment was cancelled, so it can’t be checked out. Re-book it first.',
   LOYALTY_DIRECT_EDIT: 'Loyalty points can only change through checkout or a refund.',
+  PREPAID_NOT_FOUND: 'The online payment for this booking changed. Refresh the page and try again.',
   ACCOUNT_INACTIVE: 'This account is paused, so new sales can’t be taken. Contact support to restore access.',
 }
 

@@ -9,11 +9,13 @@ import { useUserContext } from '@/components/RoleContext'
 import { WalletCard } from '@/components/wallet/WalletCard'
 import { MarketingConsent } from '@/components/campaigns/MarketingConsent'
 import { ClientFormsCard } from '@/components/forms/ClientFormsCard'
+import { ClientAppCard } from '@/components/clients/ClientAppCard'
 import { useCurrency } from '@/hooks/useCurrency'
 import { regionFor } from '@/lib/region'
 import { nowInZone } from '@/lib/calendar'
 import { formatTime } from '@/lib/booking'
 import { phoneKey } from '@/lib/phone'
+import { methodWords } from '@/lib/checkout/split'
 import { daysBetween, readableDate, segmentsFor, whatsappUrl, type ClientRow } from '@/lib/clients'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -266,7 +268,7 @@ export default function ClientProfilePage() {
                           </div>
                           <p className="text-[12.5px] text-gray-500">
                             {fmtDate(h.d)}{h.staff ? ` · with ${h.staff}` : ''}{h.branch ? ` · ${h.branch}` : ''}
-                            {h.kind === 'sale' && h.method ? ` · ${h.method === 'split' ? 'split payment' : h.method.replace('_', ' ')}` : ''}
+                            {h.kind === 'sale' && h.method ? ` · ${h.method === 'split' ? 'split payment' : methodWords(h.method)}` : ''}
                             {missed ? ` · ${h.status === 'no_show' ? 'No-show' : 'Cancelled'}` : ''}
                           </p>
                           {h.notes && <p className="mt-1 text-[12.5px] text-gray-600 italic">“{h.notes}”</p>}
@@ -340,6 +342,7 @@ export default function ClientProfilePage() {
         {/* Side */}
         <div className="space-y-5">
           <ClientFormsCard phone={s.phone} name={s.name} locale={locale} />
+          <ClientAppCard phone={s.phone} name={s.name} prefix={prefix} locale={locale} />
           <WalletCard phone={s.phone} name={s.name} money={(n) => formatAmount(n)} locale={locale} />
           <div className="rounded-2xl bg-card p-4 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
             <p className="text-[15px] font-semibold text-gray-900">Notes & preferences</p>

@@ -11,7 +11,7 @@ import { createClient } from '@/lib/supabase/client'
 import { pageAll } from '@/lib/supabase/pageAll'
 import { resolveLayout, SIZE_CLASS } from '@/lib/dashboard-layout'
 import { CustomizeDashboard, type LayoutData } from '@/components/dashboard/CustomizeDashboard'
-import { loadSplits, shareByMethod, type SplitLine } from '@/lib/checkout/split'
+import { loadSplits, methodWords, shareByMethod, type SplitLine } from '@/lib/checkout/split'
 import { useUserContext } from '@/components/RoleContext'
 import { usePhonePrefix } from '@/hooks/usePhonePrefix'
 import { whatsappUrl as whatsappLinkFor } from '@/lib/clients'
@@ -905,7 +905,7 @@ export default function DashboardPage() {
     })
     return Array.from(map.entries())
       .map(([method, amount]) => ({
-        method: method.charAt(0).toUpperCase() + method.slice(1).replace(/_/g, ' '),
+        method: methodWords(method).replace(/^./, (c) => c.toUpperCase()),
         amount,
       }))
       .filter(e => e.amount > 0)

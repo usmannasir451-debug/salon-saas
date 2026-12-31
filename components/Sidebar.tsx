@@ -10,7 +10,7 @@ import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
 import type { UserRole } from '@/lib/types'
 import { ROLE_LABELS, ROLE_NAV } from '@/lib/roles'
-import {
+import { CreditCard,
   LayoutDashboard, CalendarDays, CalendarRange, Scissors, Users, LogOut, Menu, X, UserSearch, Building2,
   UserCog, Settings, Zap, Receipt, Package, Wallet, BarChart2, TrendingUp, Star, Sun, Moon,
   ClipboardList, Crown, LifeBuoy, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, Banknote, ListOrdered, Smartphone, Search, ChevronRight, FileSignature, Megaphone } from 'lucide-react'
@@ -51,7 +51,7 @@ const MODULE_HREFS: Record<string, string[]> = {
   dashboard: ['/dashboard'],
   appointments: ['/appointments'],
   calendar: ['/calendar'],
-  walkin: ['/walkin', '/gift-cards', '/orders', '/shifts'],
+  walkin: ['/walkin', '/gift-cards', '/orders', '/payments', '/shifts'],
   queue: ['/queue'],
   services: ['/services'],
   staff: ['/staff'],
@@ -69,6 +69,9 @@ const MODULE_HREFS: Record<string, string[]> = {
   memberships: ['/memberships'],
 }
 
+/** Set once the platform's Stripe account is connected (SETUP.md §43); before that nothing about it is shown. */
+export const ONLINE_PAYMENTS = process.env.NEXT_PUBLIC_ONLINE_PAYMENTS === '1'
+
 export type NavItem = { href: string; label: string; icon: React.ElementType; group: string }
 
 // `group` = the sidebar section (and the breadcrumb in the top bar). 'Main' items are always-visible links.
@@ -80,6 +83,7 @@ export const allNavItems: NavItem[] = [
   { href: '/queue', label: 'Queue', icon: ListOrdered, group: 'Walk-ins' },
   { href: '/my-queue', label: 'My queue', icon: Smartphone, group: 'Walk-ins' },
   { href: '/orders', label: 'Orders', icon: ReceiptText, group: 'Sales' },
+  { href: '/payments', label: 'Online payments', icon: CreditCard, group: 'Sales' },
   { href: '/shifts', label: 'Shifts', icon: Banknote, group: 'Sales' },
   { href: '/gift-cards', label: 'Gift cards', icon: Gift, group: 'Sales' },
   { href: '/clients', label: 'Clients', icon: UserSearch, group: 'Clients' },
@@ -144,7 +148,7 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
     if (allowedPaths.some((p) => p === '/appointments' || p === '/calendar' || p === '/queue')) allowedPaths.push('/my-queue')
     // orders and gift cards are their own permissions; older lists without them keep what checkout gave
     const detailed = permSet.has('v2') || permSet.has('orders') || permSet.has('gift_cards')
-    if (permSet.has('orders') || (!detailed && allowedPaths.includes('/walkin'))) allowedPaths.push('/orders')
+    if (permSet.has('orders') || (!detailed && allowedPaths.includes('/walkin'))) allowedPaths.push('/orders', '/payments')
     if (permSet.has('gift_cards') || (!detailed && allowedPaths.includes('/walkin'))) allowedPaths.push('/gift-cards')
   } else {
     allowedPaths = ROLE_NAV[role]
@@ -155,6 +159,7 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
   }
   // pages of features the salon switched off (Settings → Features)
   if (features?.gift_cards === false) allowedPaths = allowedPaths.filter((p) => p !== '/gift-cards')
+  if (!ONLINE_PAYMENTS) allowedPaths = allowedPaths.filter((p) => p !== '/payments')
   if (features?.forms === false) allowedPaths = allowedPaths.filter((p) => p !== '/forms')
   if (features?.campaigns === false) allowedPaths = allowedPaths.filter((p) => p !== '/campaigns')
   if (features?.shifts !== true) allowedPaths = allowedPaths.filter((p) => p !== '/shifts')

@@ -1,7 +1,9 @@
-import { NextResponse } from 'next/server'
+import { after, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { sendConfirmedEmail, waitingForms } from '@/lib/reminders'
 import { phoneKey } from '@/lib/phone'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { pushConfirmed } from '@/lib/client-app/notify'
 
 /**
  * POST { id } — called after a team member confirms a pending appointment.
@@ -23,6 +25,9 @@ export async function POST(request: Request) {
     .maybeSingle()
   if (!a) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   if (a.status !== 'confirmed') return NextResponse.json({ skipped: 'not confirmed' })
+
+  // a notification on their phone, if they use the salon's app
+  after(() => pushConfirmed(createAdminClient(), a.id))
 
   // client email: on the appointment, or on the client profile with the same phone
   let email = (a.client_email as string | null) ?? null

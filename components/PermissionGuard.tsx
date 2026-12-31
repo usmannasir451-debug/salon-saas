@@ -107,7 +107,7 @@ export function PermissionGuard({ children }: { children: React.ReactNode }) {
       if (allowed.some((p) => p === '/appointments' || p === '/calendar' || p === '/queue')) allowed.push('/my-queue')
       // orders and gift cards are their own permissions; older lists without them keep what checkout gave
       const detailed = permSet.has('v2') || permSet.has('orders') || permSet.has('gift_cards')
-      if (permSet.has('orders') || (!detailed && allowed.includes('/walkin'))) allowed.push('/orders')
+      if (permSet.has('orders') || (!detailed && allowed.includes('/walkin'))) allowed.push('/orders', '/payments')
       if (permSet.has('gift_cards') || (!detailed && allowed.includes('/walkin'))) allowed.push('/gift-cards')
     } else {
       allowed = (ROLE_NAV[role] ?? []).filter(

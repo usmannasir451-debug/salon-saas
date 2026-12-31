@@ -24,7 +24,8 @@ import { HoldCartDialog, HeldCartsDialog, type HeldCart } from '@/components/che
 import { TopUpDialog } from '@/components/wallet/TopUpDialog'
 import { OpenShiftDialog } from '@/components/shifts/ShiftDialogs'
 import type { ShiftCurrent } from '@/lib/shifts'
-import { completeSale, formatInvoiceNo, saleError, type SalePayload, type SaleResult } from '@/lib/checkout/sale'
+import { methodWords } from '@/lib/checkout/split'
+import { completeSale, formatInvoiceNo, PREPAID_METHOD, saleError, type SalePayload, type SaleResult } from '@/lib/checkout/sale'
 import Link from 'next/link'
 import { useFeatures } from '@/lib/features'
 import { can } from '@/lib/permissions'
@@ -191,7 +192,7 @@ function ReceiptView({ receipt: r, currency, salonName }: { receipt: ReceiptData
           ))}
         </div>
       )}
-      {lines.length === 0 && hasSale && row('Paid by', r.method.replace(/_/g, ' '), 'mt-1 capitalize')}
+      {lines.length === 0 && hasSale && row('Paid by', methodWords(r.method), 'mt-1 capitalize')}
       {r.cards.length > 0 && (
         <p className="mt-3 text-[11px] leading-snug text-gray-500">Gift card balances can be used on any future visit. Keep the code safe — it works like cash.</p>
       )}
@@ -348,6 +349,14 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
   const [reprintLoading, setReprintLoading] = useState<string | null>(null)
   const [ordersDate, setOrdersDate] = useState(() => format(new Date(), 'yyyy-MM-dd'))
   const [linkedAppointmentId, setLinkedAppointmentId] = useState('')
+  const [prepaidLeft, setPrepaidLeft] = useState(0)
+  useEffect(() => {
+    setPrepaidLeft(0)
+    if (!linkedAppointmentId) return
+    let live = true
+    createClient().rpc('appointment_prepaid', { p_appointment: linkedAppointmentId }).then(({ data }) => { if (live) setPrepaidLeft(Number((data as { left?: number } | null)?.left ?? 0)) })
+    return () => { live = false }
+  }, [linkedAppointmentId])
   const [noAccess, setNoAccess] = useState(false)
   // embedded: a sale was completed; once its receipt (and any invoice or feedback window) is closed, hand back
   const [saleDone, setSaleDone] = useState(false)
@@ -774,7 +783,7 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
     if (!v) return '—'
     if (v === 'split') return 'Split payment'
     if (v === 'gift_card') return 'Gift card'
-    return paymentMethodConfig.find((pm) => pm.value === v)?.label ?? v.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+    return paymentMethodConfig.find((pm) => pm.value === v)?.label ?? methodWords(v).replace(/^./, (c) => c.toUpperCase())
   }
 
   function clearOrder() {
@@ -934,14 +943,17 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
   const cardsTax = Math.round(cartCards.reduce((t, c) => t + c.tax, 0) * 100) / 100
   const pkgsValue = Math.round(cartPkgs.reduce((t, c) => t + c.price, 0) * 100) / 100
   const pkgsTax = Math.round(cartPkgs.reduce((t, c) => t + c.tax, 0) * 100) / 100
-  const amountDue = Math.round((total - giftPart + tipAmount + cardsValue + pkgsValue + (taxIncl ? 0 : cardsTax + pkgsTax)) * 100) / 100
+  const fullDue = Math.round((total - giftPart + tipAmount + cardsValue + pkgsValue + (taxIncl ? 0 : cardsTax + pkgsTax)) * 100) / 100
+  const saleItemCount = Object.keys(serviceQuantities).length + Object.keys(productQuantities).length + (selectedDealId ? 1 : 0)
+  // what the client already paid online for this booking; the database checks it again
+  const prepaidPart = saleItemCount > 0 && linkedAppointmentId ? Math.round(Math.max(0, Math.min(prepaidLeft, total - giftPart + tipAmount)) * 100) / 100 : 0
+  const amountDue = Math.round((fullDue - prepaidPart) * 100) / 100
 
   const loyaltyEarned = useMemo(() => {
     if (!loyaltyEnabled) return 0
     return Math.round((preTaxTotal * loyaltyEarnPct) / 100)
   }, [loyaltyEnabled, preTaxTotal, loyaltyEarnPct])
 
-  const saleItemCount = Object.keys(serviceQuantities).length + Object.keys(productQuantities).length + (selectedDealId ? 1 : 0)
   const orderItemCount = saleItemCount + cartCards.length + cartPkgs.length
 
   // Category chips: only categories that have services; 'Other' for services without one
@@ -1054,7 +1066,10 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
       new_packages: cartPkgs.map((c) => ({ kind: c.kind, id: c.id, price: c.price, tax: c.tax })),
       new_cards: cartCards.map((c) => ({ amount: c.amount, tax: c.tax, code: c.code, buyer_name: c.buyerName, buyer_phone: c.buyerPhone, recipient_name: c.recipientName, expires: c.expires })),
       // fully paid by gift card: no money payment
-      payments: method === 'gift_card' ? [] : split ? split.lines : [{ method, amount: amountDue }],
+      payments: [
+        ...(prepaidPart > 0 ? [{ method: PREPAID_METHOD, amount: prepaidPart }] : []),
+        ...(method === 'gift_card' || (prepaidPart > 0 && amountDue <= 0) ? [] : split ? split.lines : [{ method, amount: amountDue }]),
+      ],
       tendered: split?.tendered ?? null,
       change_to_wallet: !!split?.keepChange,
     }
@@ -1583,7 +1598,12 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
             <button type="button" onClick={() => setSellPkgOpen(true)} className="flex items-center gap-1.5 text-xs font-medium text-primary hover:underline">
               <Package className="w-3.5 h-3.5" /> Sell a package or membership
             </button>
-            {(tipAmount > 0 || giftCard || cartCards.length > 0 || cartPkgs.length > 0) && (
+            {prepaidPart > 0 && (
+              <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-2.5 py-1.5 text-sm text-emerald-800">
+                <span className="flex items-center gap-1.5"><CreditCard className="w-3.5 h-3.5" /> Already paid online</span><span>−{formatCurrency(prepaidPart, currency)}</span>
+              </div>
+            )}
+            {(tipAmount > 0 || prepaidPart > 0 || giftCard || cartCards.length > 0 || cartPkgs.length > 0) && (
               <div className="flex justify-between items-center border-t border-dashed border-gray-200 pt-2">
                 <span className="text-sm font-semibold text-gray-900">To pay now</span>
                 <span className="text-lg font-bold text-gray-900">{formatCurrency(amountDue, currency)}</span>
@@ -1606,10 +1626,10 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
         )}
 
         {/* Payment buttons */}
-        {giftCard && amountDue <= 0 ? (
+        {(giftCard || prepaidPart > 0) && amountDue <= 0 ? (
           <button type="button" disabled={submitting || orderItemCount === 0 || needShift} onClick={() => handleComplete('gift_card' as PaymentMethod)}
             className="flex w-full items-center justify-center gap-2 py-3 px-4 rounded-xl text-white font-semibold text-sm bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 shadow-sm">
-            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Gift className="w-4 h-4" />} Complete — paid by gift card
+            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : prepaidPart > 0 ? <CreditCard className="w-4 h-4" /> : <Gift className="w-4 h-4" />} Complete — {prepaidPart > 0 && giftPart > 0 ? 'already paid' : prepaidPart > 0 ? 'already paid online' : 'paid by gift card'}
           </button>
         ) : (
         <div className="grid grid-cols-2 gap-2">
@@ -1647,7 +1667,7 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
         </div>
         )}
 
-        {!(giftCard && amountDue <= 0) && paymentMethodConfig.filter(pm => pm.enabled).length > 0 && (
+        {!((giftCard || prepaidPart > 0) && amountDue <= 0) && paymentMethodConfig.filter(pm => pm.enabled).length > 0 && (
           <button type="button" disabled={submitting || orderItemCount === 0 || needShift} onClick={() => setSplitOpen(true)}
             className="w-full text-center text-xs font-medium text-primary hover:underline disabled:opacity-50 disabled:no-underline">
             Split payment or work out change

@@ -3,6 +3,11 @@ import { createClient as createSbClient } from '@supabase/supabase-js'
 import { sendEmail, emailLayout, escapeHtml, detailsTable } from '@/lib/email'
 import { formatDateLong, formatTime } from '@/lib/booking'
 import { siteUrl } from '@/lib/site'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { formatPrice } from '@/lib/booking'
+import type { BookingPayment } from '@/lib/deposits'
+import { paymentsConfigured } from '@/lib/stripe/api'
+import { closeSessions, runRefunds } from '@/lib/stripe/payments'
 
 /** The client's confirm / cancel / reschedule from their "manage my booking" link. */
 export const runtime = 'nodejs'
@@ -10,7 +15,7 @@ export const runtime = 'nodejs'
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const recent = new Map<string, number[]>()   // 10 actions an hour per link
 
-type Result = { action: string; client_name: string; client_email: string | null; salon_name: string; salon_email: string | null; salon_logo: string | null
+type Result = { action: string; appointment_id: string; owner_id: string; client_name: string; client_email: string | null; salon_name: string; salon_email: string | null; salon_logo: string | null
   old_date: string; old_time: string; date: string; time: string; services: string; locale: string; time_format: '12h' | '24h' }
 
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
@@ -39,6 +44,22 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   }
   const r = data as Result
 
+  // a payment made for this booking: send the refund now, or close the unfinished payment page
+  let refunded: string | null = null, kept: string | null = null
+  if (action === 'cancel' && paymentsConfigured()) {
+    try {
+      const { data: pay } = await sb.rpc('booking_payment', { p_token: token })
+      const p = pay as BookingPayment | null
+      const admin = createAdminClient()
+      if (p && Number(p.refunded) > 0) { refunded = formatPrice(Number(p.refunded), p.currency, r.locale); await runRefunds(admin, r.owner_id) }
+      else if (p?.status === 'paid') kept = formatPrice(Number(p.amount), p.currency, r.locale)
+      else if (p?.status === 'expired') {
+        const { data: s } = await admin.from('online_payments').select('stripe_session').eq('appointment_id', r.appointment_id).eq('status', 'expired')
+        await closeSessions((s ?? []).map((x) => x.stripe_session as string | null))
+      }
+    } catch (e) { console.error('[my-booking] payment', e instanceof Error ? e.message : e) } // the refund stays queued for the next run
+  }
+
   // emails (best effort): the client gets a record, the salon is told
   if (action !== 'confirm') {
     const when = `${formatDateLong(r.date, r.locale)}, ${formatTime(r.time, r.time_format)}`
@@ -53,7 +74,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
         html: emailLayout(action === 'cancel' ? 'Your appointment is cancelled' : 'Your appointment has been moved',
           `<p>Hi ${escapeHtml(r.client_name.split(' ')[0])},</p>
            ${action === 'cancel'
-             ? `<p>Your appointment on <strong>${escapeHtml(before)}</strong> is cancelled. We hope to see you another time.</p>`
+             ? `<p>Your appointment on <strong>${escapeHtml(before)}</strong> is cancelled. We hope to see you another time.</p>${refunded ? `<p>Your online payment of <strong>${escapeHtml(refunded)}</strong> goes back to your card, usually within 5 to 10 days.</p>` : kept ? `<p>The deadline for a refund had passed, so the salon keeps your online payment of ${escapeHtml(kept)}.</p>` : ''}`
              : `${detailsTable([['New time', when], ['Was', before], ['Services', r.services]])}<p><a href="${link}">View or change your appointment</a></p>`}`,
           brand),
       }))
@@ -64,7 +85,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
         subject: action === 'cancel' ? `Cancelled online: ${r.client_name}, ${before}` : `Moved online: ${r.client_name} → ${when}`,
         html: emailLayout(action === 'cancel' ? 'A client cancelled online' : 'A client moved their appointment',
           detailsTable(action === 'cancel'
-            ? [['Client', r.client_name], ['Was booked', before], ['Services', r.services]]
+            ? [['Client', r.client_name], ['Was booked', before], ['Services', r.services], ['Online payment', refunded ? `${refunded} returned to the client` : kept ? `${kept} kept` : null]]
             : [['Client', r.client_name], ['New time', when], ['Was', before], ['Services', r.services]])),
       }))
     }

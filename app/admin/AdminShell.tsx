@@ -4,13 +4,14 @@ import { useEffect, useMemo, useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import {
-  LayoutDashboard, Building2, Inbox, LifeBuoy, Tag, LogOut, Search, Loader2, AlertTriangle,
+  LayoutDashboard, Building2, CreditCard, Inbox, LifeBuoy, Tag, LogOut, Search, Loader2, AlertTriangle,
   CheckCircle2, StickyNote, Send, Menu, X,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { Logo } from '@/components/brand/Logo'
 import type { Plan } from '@/lib/billing/plans'
 import AdminDashboard from './AdminDashboard'
+import { PaymentsTab } from './PaymentsTab'
 import { updateLead } from './actions'
 import {
   getTicketThread, replyTicket, addTicketNote, updateTicket, savePlan, assignManualPlan,
@@ -31,6 +32,7 @@ export type AdminData = {
 const TABS = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
   { key: 'businesses', label: 'Businesses', icon: Building2 },
+  { key: 'payments', label: 'Online payments', icon: CreditCard },
   { key: 'leads', label: 'Leads & demos', icon: Inbox },
   { key: 'support', label: 'Support', icon: LifeBuoy },
   { key: 'plans', label: 'Plans', icon: Tag },
@@ -208,6 +210,7 @@ export default function AdminShell({ data, initialTab, initialTicketId }: { data
             </div>
           )}
 
+          {tab === 'payments' && <PaymentsTab />}
           {tab === 'leads' && <LeadsTab leads={data.leads} />}
           {tab === 'support' && <SupportTab tickets={data.tickets} bizById={bizById} initialTicketId={initialTicketId} onChanged={() => router.refresh()} />}
           {tab === 'plans' && <PlansTab plans={data.plans} onChanged={() => router.refresh()} />}

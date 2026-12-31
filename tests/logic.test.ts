@@ -6,7 +6,12 @@ import * as TX from '../lib/texts/core'
 import { textProblem } from '../lib/texts/words'
 import { countedUrl } from '../lib/analytics'
 import * as I18N from '../lib/client-i18n'
+import * as APP from '../lib/client-app/core'
+import { encryptPush, vapidHeader } from '../lib/client-app/webpush'
+import { codeEmail } from '../lib/client-app/email'
 import { BOOKING_ERRORS } from '../lib/booking'
+import { depositFor, type DepositInfo } from '../lib/deposits'
+import * as ST from '../lib/stripe/core'
 import { mapRows, parseCsv, toCsv, headerKey } from '../lib/import/spec'
 import { readXlsx, excelDate } from '../lib/import/xlsx-read'
 import { stockText, changeFactor, unitFactor, perBuy, buyUnit } from '../lib/inventory'
@@ -1005,10 +1010,44 @@ async function main() {
       assert.deepEqual(loose, [], f)
     }
     for (const c of ['FORM_NOT_FOUND', 'FORM_CHANGED', 'ALREADY_SIGNED', 'ANSWER_REQUIRED', 'INVALID_ANSWERS', 'NAME_REQUIRED', 'SIGNATURE_REQUIRED', 'INVALID_SIGNATURE', '']) keys.add(FM.formError(c))
-    assert.ok(keys.size > 140, String(keys.size))
+    for (const v of fs.readFileSync('app/my/[slug]/ClientApp.tsx', 'utf8').match(/const WALLET[^\n]*/)![0].matchAll(/: '([^']+)'/g)) keys.add(v[1])
+    assert.ok(keys.size > 240, String(keys.size))
     assert.deepEqual([...keys].filter((k) => !I18N.AR[k]), [])
     const blanks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join()
     for (const [en, ar] of Object.entries(I18N.AR)) { assert.equal(blanks(ar), blanks(en), en); assert.ok(/[\u0600-\u06ff]/.test(ar), en) }
+  })
+  await t('client app: notifications are encrypted exactly as the standard says (RFC 8291 example)', () => {
+    const b = (s: string) => Buffer.from(s, 'base64url')
+    const out = encryptPush('When I grow up, I want to be a watermelon', { p256dh: 'BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4', auth: 'BTBZMqHH6r4Tts7J_aSIgg' },
+      { salt: b('DGv6ra1nlYgDCS1FRnbzlw'), privateKey: b('yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw') })
+    assert.equal(out.toString('base64url'), 'DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN')
+  })
+  await t('client app: the sender’s signature can be checked by the push service', () => {
+    const k = crypto.createECDH('prime256v1'); k.generateKeys()
+    const h = vapidHeader('https://web.push.apple.com/abc', k.getPublicKey('base64url'), k.getPrivateKey('base64url'), 'mailto:a@b.co', 0)
+    const [, head, body, sig] = h.match(/^vapid t=([^.]+)\.([^.]+)\.([^,]+), k=/)!
+    const pub = k.getPublicKey(), key = crypto.createPublicKey({ format: 'jwk', key: { kty: 'EC', crv: 'P-256', x: pub.subarray(1, 33).toString('base64url'), y: pub.subarray(33).toString('base64url') } })
+    assert.ok(crypto.verify('sha256', Buffer.from(`${head}.${body}`), { key, dsaEncoding: 'ieee-p1363' }, Buffer.from(sig, 'base64url')))
+    assert.deepEqual(JSON.parse(Buffer.from(body, 'base64url').toString()), { aud: 'https://web.push.apple.com', exp: 43200, sub: 'mailto:a@b.co' })
+  })
+  await t('client app: notifications can’t be pointed at other servers', () => {
+    for (const u of ['https://fcm.googleapis.com/fcm/send/x', 'https://web.push.apple.com/x', 'https://updates.push.services.mozilla.com/wpush/v2/x', 'https://db5p.notify.windows.com/w/?token=x']) assert.ok(APP.pushEndpointOk(u), u)
+    for (const u of ['http://fcm.googleapis.com/x', 'https://fcm.googleapis.com.evil.co/x', 'https://evil.co/fcm.googleapis.com', 'https://169.254.169.254/x', 'https://fcm.googleapis.com:8080/x', 'https://a@fcm.googleapis.com/x', 'https://evilpush.apple.com/x', '', null, 5]) assert.ok(!APP.pushEndpointOk(u), String(u))
+  })
+  await t('client app: codes, tokens and links', () => {
+    for (let i = 0; i < 200; i++) assert.match(APP.newCode(), /^\d{6}$/)
+    const tok = APP.newToken(); assert.ok(APP.isToken(tok)); assert.ok(!APP.isToken(tok + 'x')); assert.ok(!APP.isToken(''))
+    const h = APP.hashCode('glow', 'A@x.co ', '123 456', 's')
+    assert.equal(h, APP.hashCode('glow', 'a@x.co', '123456', 's'))
+    for (const other of [APP.hashCode('other', 'a@x.co', '123456', 's'), APP.hashCode('glow', 'b@x.co', '123456', 's'), APP.hashCode('glow', 'a@x.co', '123456', 't'), APP.hashCode('glow', 'a@x.co', '123457', 's')]) assert.notEqual(h, other)
+    assert.equal(APP.cleanSlug(' Glow-1 '), 'glow-1'); for (const s of ['../x', 'a', 'a b', 'a;b', '-ab', '']) assert.equal(APP.cleanSlug(s), null)
+    assert.equal(APP.againUrl('glow', { again: ['1', '2'], staff_id: '3', branch_id: null }), '/book/glow?services=1%2C2&staff=3')
+    assert.equal(APP.deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), 'iPhone'); assert.equal(APP.deviceName(null), 'Browser')
+  })
+  await t('client app: the code email, in both languages, safe with odd salon names', () => {
+    const en = codeEmail('012345', '<b>Glow & Co</b>', null, 'en'); assert.equal(en.subject, '012345 is your code for <b>Glow & Co</b>')
+    assert.ok(en.html.includes('012345') && en.html.includes('&lt;b&gt;Glow &amp; Co') && !en.html.includes('<b>Glow'))
+    const ar = codeEmail('012345', 'Glow', null, 'ar'); assert.ok(ar.html.includes('dir="rtl"') && /رمز/.test(ar.subject))
   })
   await t('arabic: counts, times and dates read naturally; English is unchanged', () => {
     const ar = I18N.clientText('ar'), en = I18N.clientText('en')
@@ -1033,6 +1072,51 @@ async function main() {
     assert.equal(countedUrl(`${s}/demo?email=a@b.co#x`), `${s}/demo`)
     for (const p of ['/my-booking/abc', '/form/abc', '/r/abc', '/q/abc', '/book/glow', '/dashboard', '/clients/123', '/login', '/unsubscribe/offers/abc', '/features/a/b']) assert.equal(countedUrl(s + p), null, p)
     assert.equal(countedUrl('not a url'), null)
+  })
+
+  console.log('\nonline payments')
+  await t('deposit: the amount shown is the amount charged (same rules as the database)', () => {
+    const d = (o: Partial<DepositInfo> = {}): DepositInfo => ({ kind: 'percent', value: 25, refund_hours: 24, max: 100, minimum: 0.3, decimals: 2, ...o })
+    assert.equal(depositFor(d(), 120), 30)
+    assert.equal(depositFor(d({ value: 33 }), 9.99), 3.3)
+    assert.equal(depositFor(d({ value: 100 }), 80), 80)
+    assert.equal(depositFor(d({ value: 100 }), 500), 100)              // never above the salon's limit
+    assert.equal(depositFor(d({ kind: 'fixed', value: 50 }), 40), 40)  // never above the price
+    assert.equal(depositFor(d({ value: 1 }), 5), 0.3)                  // Stripe's smallest amount
+    assert.equal(depositFor(d(), 0), 0)
+    assert.equal(depositFor(d(), 0.2), 0)
+    assert.equal(depositFor(d({ decimals: 0, minimum: 80, max: 20000, value: 20 }), 5503), 1101)
+    assert.equal(depositFor(null, 100), 0)
+  })
+  await t('stripe: amounts in the smallest unit, for currencies with 0, 2 and 3 decimals', () => {
+    assert.equal(ST.toMinor(19.99, 'GBP'), 1999)
+    assert.equal(ST.toMinor(1.005 * 100, 'eur'), 10050)
+    assert.equal(ST.toMinor(5000, 'JPY'), 5000)
+    assert.equal(ST.toMinor(5, 'ISK'), 500)
+    assert.equal(ST.toMinor(1.23, 'KWD'), 1230)
+    for (const c of ['GBP', 'JPY', 'KWD', 'ISK', 'PKR']) assert.equal(ST.fromMinor(ST.toMinor(125, c), c), 125)
+  })
+  await t('stripe: nested values the way its API reads them', () => {
+    assert.equal(decodeURIComponent(ST.formEncode({ mode: 'payment', a: { b: ['x', { c: 1 }] }, skip: undefined, none: null }).toString()), 'mode=payment&a[b][0]=x&a[b][1][c]=1')
+  })
+  await t('stripe: only its own, fresh, unchanged messages are read', () => {
+    const now = 1_798_000_000, body = '{"id":"evt_1"}', secret = 'whsec_abc'
+    const sig = (b: string, at: number, s = secret) => crypto.createHmac('sha256', s).update(`${at}.${b}`).digest('hex')
+    assert.ok(ST.stripeSignatureOk(secret, body, `t=${now},v1=${sig(body, now)}`, now))
+    assert.ok(ST.stripeSignatureOk(secret, body, `t=${now},v1=${'0'.repeat(64)},v1=${sig(body, now)},v0=x,destination=we_1`, now)) // two secrets while changing one
+    assert.ok(!ST.stripeSignatureOk(secret, body + ' ', `t=${now},v1=${sig(body, now)}`, now))
+    assert.ok(!ST.stripeSignatureOk(secret, body, `t=${now},v1=${sig(body, now, 'other')}`, now))
+    assert.ok(!ST.stripeSignatureOk(secret, body, `t=${now - 301},v1=${sig(body, now - 301)}`, now))   // an old message sent again
+    assert.ok(!ST.stripeSignatureOk(secret, body, `t=${now},v0=${sig(body, now)}`, now))
+    assert.ok(!ST.stripeSignatureOk('', body, `t=${now},v1=${sig(body, now, '')}`, now))
+    for (const h of [null, '', 't=,v1=', 'garbage', `t=${now}`]) assert.ok(!ST.stripeSignatureOk(secret, body, h, now))
+  })
+  await t('stripe: a salon name that is safe on a bank statement', () => {
+    assert.equal(ST.statementSuffix('Glów & Co. *Beauty*'), 'Glow & Co. Bea')
+    assert.equal(ST.statementSuffix('صالون'), undefined)
+    assert.equal(ST.statementSuffix('123'), undefined)
+    assert.ok(ST.isLiveKey('rk_live_x') && !ST.isLiveKey('rk_test_x'))
+    assert.notEqual(ST.visitorHash('k', '1.2.3.4'), ST.visitorHash('k', '1.2.3.5'))
   })
 
   console.log(`\n${passed} passed`)

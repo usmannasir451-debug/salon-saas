@@ -3,11 +3,16 @@ import { cache } from 'react'
 import Link from 'next/link'
 import { createClient as createSbClient } from '@supabase/supabase-js'
 import type { BookingPageData } from '@/lib/booking'
+import type { DepositInfo } from '@/lib/deposits'
 import { clientLang } from '@/lib/client-lang'
 import { clientText } from '@/lib/client-i18n'
+import { cleanSlug } from '@/lib/client-app/core'
+import { appBrand, appMe } from '@/lib/client-app/server'
 import BookingFlow from './BookingFlow'
 
 export const dynamic = 'force-dynamic'
+
+const numbers = (d: DepositInfo): DepositInfo => ({ ...d, value: Number(d.value), max: Number(d.max), minimum: Number(d.minimum) })
 
 const load = cache(async (slug: string): Promise<BookingPageData | null> => {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL
@@ -22,7 +27,8 @@ const load = cache(async (slug: string): Promise<BookingPageData | null> => {
   const page = (data as BookingPageData | null) ?? null
   if (page) {
     // missing before the 31 Dec database update: just no note
-    const [{ data: tax }, { data: ask }, { data: texts }] = await Promise.all([sb.rpc('booking_tax_note', { p_slug: slug }), sb.rpc('booking_marketing_ask', { p_slug: slug }), sb.rpc('booking_texts_on', { p_slug: slug })])
+    const [{ data: tax }, { data: ask }, { data: texts }, { data: deposit }] = await Promise.all([sb.rpc('booking_tax_note', { p_slug: slug }), sb.rpc('booking_marketing_ask', { p_slug: slug }), sb.rpc('booking_texts_on', { p_slug: slug }), sb.rpc('booking_deposit_info', { p_slug: slug })])
+    page.deposit = deposit ? numbers(deposit as DepositInfo) : null
     page.business.ask_marketing = ask === true
     page.business.texts = texts === 'sms' || texts === 'whatsapp' ? texts : null
     page.business.tax_note = (tax as { label?: string } | null)?.label ?? null
@@ -41,10 +47,12 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   }
 }
 
-export default async function BookPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ lang?: string; location?: string }> }) {
+export default async function BookPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ lang?: string; location?: string; services?: string; staff?: string }> }) {
   const { slug } = await params
-  const { lang: asked, location } = await searchParams
-  const [data, lang] = await Promise.all([load(slug), clientLang(asked)])
+  const { lang: asked, location, services, staff } = await searchParams
+  const [data, lang, app] = await Promise.all([load(slug), clientLang(asked), appBrand(cleanSlug(slug))])
+  // signed in to the salon's app on this phone: no need to type their details again
+  const me = app ? await appMe(app.slug) : null
   const { t, dir } = clientText(lang)
 
   if (!data) {
@@ -70,5 +78,6 @@ export default async function BookPage({ params, searchParams }: { params: Promi
     )
   }
 
-  return <BookingFlow slug={slug} data={data} lang={lang} canSwitch initialBranchId={typeof location === 'string' ? location : null} />
+  return <BookingFlow slug={slug} data={data} lang={lang} canSwitch initialBranchId={typeof location === 'string' ? location : null}
+    app={!!app} me={me} again={typeof services === 'string' ? { serviceIds: services.split(',').slice(0, 10), staffId: typeof staff === 'string' ? staff : null } : null} />
 }

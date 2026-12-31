@@ -3,6 +3,7 @@
  * Data comes from the booking_page / booking_slots / booking_create RPCs
  * (see supabase/migrations/20261129_online_booking.sql).
  */
+import type { DepositInfo } from './deposits'
 export type BookingBusiness = {
   name: string
   logo: string | null
@@ -59,6 +60,8 @@ export type BookingPageData = {
   staff: BookingStaff[]
   hours: BookingHours[]
   categories?: { id: string; name: string }[]
+  /** the salon asks for money when booking online (null = no) */
+  deposit?: DepositInfo | null
   level_prices?: { service_id: string; level_id: string; price: number }[]
   questions?: { id: string; service_id: string; label: string; kind: 'single' | 'multi'; required: boolean;
     choices: { id: string; label: string; price_delta: number; duration_delta: number }[] }[]
@@ -92,6 +95,9 @@ export const BOOKING_ERRORS: Record<string, string> = {
   OPTIONS_REQUIRED: 'Please answer the questions for your services.',
   STAFF_REQUIRED: 'Please choose a team member for each service.',
   POLICY_REQUIRED: 'Please accept the booking policy to continue.',
+  DEPOSIT_REQUIRED: 'This business now asks for a deposit. Please refresh the page and try again.',
+  PAYMENT_BLOCKED: 'Too many cards were declined. Please contact the business to book.',
+  PAYMENT_UNAVAILABLE: 'The payment page couldn’t be opened. Please try again in a few minutes or contact the business.',
 }
 
 export function bookingErrorMessage(raw: string | undefined | null): string {

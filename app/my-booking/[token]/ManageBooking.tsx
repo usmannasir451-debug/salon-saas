@@ -7,6 +7,7 @@ import { formatPrice } from '@/lib/booking'
 import { LanguageSwitch } from '@/components/LanguageSwitch'
 import { clientText, type ClientLang } from '@/lib/client-i18n'
 import { formPath } from '@/lib/forms'
+import type { BookingPayment } from '@/lib/deposits'
 
 export type ManageData = {
   business: { name: string; logo: string | null; color: string | null; phone: string | null; address: string | null; currency: string; locale: string
@@ -27,10 +28,11 @@ const ERR: Record<string, string> = {
 
 export type BookingForm = { name: string; status: 'pending' | 'signed'; token: string | null }
 
-export default function ManageBooking({ token, initial, forms = [], lang }: { token: string; initial: ManageData; forms?: BookingForm[]; lang: ClientLang }) {
+export default function ManageBooking({ token, initial, forms = [], payment = null, justPaid = false, lang, appSlug = null }: { token: string; initial: ManageData; forms?: BookingForm[]; payment?: BookingPayment | null; justPaid?: boolean; lang: ClientLang; appSlug?: string | null }) {
   const L = clientText(lang)
   const { t } = L
   const [d, setD] = useState(initial)
+  const [pay, setPay] = useState(payment)
   const [mode, setMode] = useState<'view' | 'move' | 'cancel'>('view')
   const [busy, setBusy] = useState(false)
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null)
@@ -41,6 +43,8 @@ export default function ManageBooking({ token, initial, forms = [], lang }: { to
   const brand = b.color || '#3c3591'
   const cancelled = a.status === 'cancelled' || a.status === 'no_show'
   const done = a.status === 'completed'
+  const unpaid = pay?.status === 'waiting'
+  const cash = (n: number) => formatPrice(Number(n), pay?.currency ?? b.currency, L.locale(b.locale))
 
   const days = useMemo(() => Array.from({ length: Math.min(b.max_days || 60, 60) + 1 }, (_, i) => addDays(b.today, i)), [b.today, b.max_days])
 
@@ -63,6 +67,7 @@ export default function ManageBooking({ token, initial, forms = [], lang }: { to
     if (!r.ok) { setMsg({ ok: false, text: t(ERR[j.code] ?? j.error ?? 'Something went wrong. Please try again.') }); return }
     const fresh = await sb().rpc('manage_booking', { p_token: token })
     if (fresh.data) setD(fresh.data as ManageData)
+    if (pay) { const p = await sb().rpc('booking_payment', { p_token: token }); if (p.data) setPay(p.data as BookingPayment) }
     setMode('view'); setDate(null)
     setMsg({ ok: true, text: action === 'confirm' ? t('Thanks — the salon knows you’re coming.') : action === 'cancel' ? t('Your appointment is cancelled.') : t('Your appointment has been moved.') })
   }
@@ -87,16 +92,49 @@ export default function ManageBooking({ token, initial, forms = [], lang }: { to
             <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Length')}</dt><dd className="font-medium text-gray-900">{L.duration(a.duration)}</dd></div>
             {a.staff && <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('With')}</dt><dd className="font-medium text-gray-900">{a.staff}</dd></div>}
             {a.total != null && Number(a.total) > 0 && <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Price')}</dt><dd className="font-medium text-gray-900">{formatPrice(Number(a.total), b.currency, L.locale(b.locale))}</dd></div>}
+            {pay && (pay.status === 'paid' || pay.status === 'refunded') && <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Paid online')}</dt><dd className="font-medium text-gray-900">{cash(pay.amount)}</dd></div>}
+            {pay?.status === 'paid' && Number(pay.left) > 0 && !cancelled && !done && <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Pay at the salon')}</dt><dd className="font-medium text-gray-900">{cash(pay.left)}</dd></div>}
+            {pay && Number(pay.refunded) > 0 && <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Returned to your card')}</dt><dd className="font-medium text-gray-900">{cash(pay.refunded)}</dd></div>}
             <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Status')}</dt><dd className="font-medium text-gray-900">
-              {cancelled ? t('Cancelled') : done ? t('Completed') : a.status === 'pending' ? t('Waiting for the salon to confirm') : a.confirmed_by_client ? t('Confirmed — see you then') : t('Booked')}
+              {cancelled ? t('Cancelled') : unpaid ? t('Waiting for your payment') : done ? t('Completed') : a.status === 'pending' ? t('Waiting for the salon to confirm') : a.confirmed_by_client ? t('Confirmed — see you then') : t('Booked')}
             </dd></div>
           </dl>
+          {appSlug && <a href={`/my/${appSlug}`} className="mt-4 block text-sm font-semibold" style={{ color: brand }}>{t('See all your visits and bookings in one place')}</a>}
           {(b.address || a.branch) && <p className="mt-4 flex items-start gap-2 text-sm text-gray-600"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />{[a.branch, b.address].filter(Boolean).join(' · ')}</p>}
         </section>
 
         {msg && <p className={`mt-4 rounded-xl p-3 text-sm ${msg.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-red-700'}`}>{msg.text}</p>}
 
-        {!cancelled && !done && forms.length > 0 && (
+        {justPaid && pay?.status === 'paid' && !cancelled && !msg && (
+          <p role="status" className="mt-4 rounded-xl bg-emerald-50 p-3 text-sm text-emerald-900">{a.status === 'pending' ? t('Payment received. The salon will confirm your appointment. If they can’t, you get all your money back.') : t('Payment received. You’re booked!')}</p>
+        )}
+        {unpaid && !cancelled && (
+          <section className="mt-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200">
+            {pay?.pay_url ? (
+              <>
+                <p className="font-semibold text-gray-900">{t('Pay {amount} to complete your booking', { amount: cash(pay.amount) })}</p>
+                <p className="mt-1 text-sm text-gray-500">{t('We’re holding this time for you for 30 minutes. You pay by card on Stripe’s secure page.')}</p>
+                <a href={pay.pay_url} className="mt-4 flex h-11 items-center justify-center rounded-xl text-sm font-semibold text-white" style={{ background: brand }}>{t('Pay now')}</a>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold text-gray-900">{t('We’re checking your payment')}</p>
+                <p className="mt-1 text-sm text-gray-500">{t('This can take a minute. If you’ve paid, you don’t need to do anything.')}</p>
+                <button onClick={() => window.location.reload()} className="mt-4 h-10 w-full rounded-lg border border-gray-300 text-sm font-medium">{t('Check again')}</button>
+              </>
+            )}
+          </section>
+        )}
+        {pay?.status === 'expired' && cancelled && (
+          <section className="mt-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200">
+            <p className="font-semibold text-gray-900">{t('This booking wasn’t paid, so the time was given back')}</p>
+            <p className="mt-1 text-sm text-gray-500">{t('You haven’t been charged.')}</p>
+            {b.slug && <a href={`/book/${b.slug}`} className="mt-4 flex h-11 items-center justify-center rounded-xl text-sm font-semibold text-white" style={{ background: brand }}>{t('Book another time')}</a>}
+          </section>
+        )}
+        {pay && Number(pay.refunded) > 0 && <p className="mt-4 rounded-xl bg-white p-3 text-sm text-gray-600 ring-1 ring-gray-200">{t('Your bank usually shows the returned money within 5 to 10 days.')}</p>}
+
+        {!cancelled && !done && !unpaid && forms.length > 0 && (
           <section className="mt-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200">
             <p className="font-semibold text-gray-900">{forms.some((f) => f.status === 'pending') ? t('Please fill in before your visit') : t('Your forms are done')}</p>
             <ul className="mt-3 divide-y divide-gray-100">
@@ -114,12 +152,12 @@ export default function ManageBooking({ token, initial, forms = [], lang }: { to
 
         {!cancelled && !done && mode === 'view' && (
           <div className="mt-4 grid gap-2">
-            {!a.confirmed_by_client && (
+            {!a.confirmed_by_client && !unpaid && (
               <button onClick={() => act('confirm')} disabled={busy} className="flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold text-white disabled:opacity-60" style={{ background: brand }}>
                 {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} {t('I’ll be there')}
               </button>
             )}
-            {d.can_reschedule && (
+            {d.can_reschedule && !unpaid && (
               <button onClick={() => { setMode('move'); setMsg(null) }} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white text-sm font-semibold text-gray-800">
                 <CalendarClock className="h-4 w-4" /> {t('Change date or time')}
               </button>
@@ -141,6 +179,7 @@ export default function ManageBooking({ token, initial, forms = [], lang }: { to
           <div className="mt-4 rounded-2xl bg-white p-5 ring-1 ring-gray-200">
             <p className="font-semibold text-gray-900">{t('Cancel this appointment?')}</p>
             <p className="mt-1 text-sm text-gray-500">{when}. {t('This can’t be undone online.')}</p>
+            {pay?.status === 'paid' && <p className={`mt-2 text-sm ${pay.refundable ? 'text-emerald-800' : 'text-red-700'}`}>{pay.refundable ? t('{amount} goes back to your card.', { amount: cash(pay.amount - pay.refunded) }) : t('It’s too late for a refund: the salon keeps the {amount} you paid online.', { amount: cash(pay.amount - pay.refunded) })}</p>}
             <div className="mt-4 grid grid-cols-2 gap-2">
               <button onClick={() => setMode('view')} className="h-10 rounded-lg border border-gray-300 text-sm font-medium">{t('Keep it')}</button>
               <button onClick={() => act('cancel')} disabled={busy} className="flex h-10 items-center justify-center gap-2 rounded-lg bg-red-600 text-sm font-semibold text-white disabled:opacity-60">

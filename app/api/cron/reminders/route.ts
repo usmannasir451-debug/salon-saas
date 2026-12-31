@@ -4,12 +4,16 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { sendReminderEmail, waitingForms, type AppointmentEmailData } from '@/lib/reminders'
 import { emailConfigured } from '@/lib/email'
 import { runTexts, textsConfigured } from '@/lib/texts/run'
+import { runPush } from '@/lib/client-app/notify'
+import { pushConfig } from '@/lib/client-app/webpush'
+import { runPayments } from '@/lib/stripe/payments'
+import { paymentsConfigured } from '@/lib/stripe/api'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /**
- * Sends appointment reminders, by email and then by text. Called every 15 minutes by Supabase pg_cron
+ * Gives unpaid online bookings back and sends waiting refunds, then sends appointment reminders: phone notifications, then emails, then texts. Called every 15 minutes by Supabase pg_cron
  * (see SETUP.md §7) with `Authorization: Bearer <CRON_SECRET>`.
  * claim_due_reminders() marks appointments as sent atomically; if an email
  * fails we clear the mark so the next run retries it.
@@ -26,15 +30,20 @@ function authorized(request: Request): boolean {
 async function run(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
   const texts = textsConfigured()
-  if (!emailConfigured() && !texts.sms && !texts.whatsapp) return NextResponse.json({ error: 'Email is not configured' }, { status: 503 })
+  if (!emailConfigured() && !texts.sms && !texts.whatsapp && !pushConfig() && !paymentsConfigured()) return NextResponse.json({ error: 'Email is not configured' }, { status: 503 })
 
   const admin = createAdminClient()
+  // unpaid times go back first, so nobody is reminded of a booking that was never paid; also sends waiting refunds
+  const payments = await runPayments(admin)
+  // phone notifications first: they're quick, and a slow email run can't hold them back
+  const push = await runPush(admin)
+  if (push.error) console.error('[cron/reminders] notifications', push.error)
   const email = emailConfigured() ? await runEmails(admin) : null
   // texts still go out when the emails couldn't, and the other way round
   const text = await runTexts(admin)
   if (text.error) console.error('[cron/reminders] texts', text.error)
-  if (email && 'error' in email) return NextResponse.json({ ...email, texts: text }, { status: 500 })
-  return NextResponse.json({ ...email, texts: text })
+  if (email && 'error' in email) return NextResponse.json({ ...email, texts: text, push, payments }, { status: 500 })
+  return NextResponse.json({ ...email, texts: text, push, payments })
 }
 
 async function runEmails(admin: ReturnType<typeof createAdminClient>) {
