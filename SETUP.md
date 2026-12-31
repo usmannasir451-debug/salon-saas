@@ -355,3 +355,10 @@ select cron.schedule(
 - Stripe code, the webhook, the billing pages and the daily billing-sync job are gone. Existing data (plans, subscriptions, invoices tables) is kept untouched.
 - You can delete `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_AUTOMATIC_TAX` from Vercel, and the webhook endpoint in Stripe. **Cancel any live subscriptions in the Stripe dashboard** — removing the code does not stop Stripe charging.
 
+
+## 35. Booking website builder (1 Jan 2027)
+
+1. **Database:** open `supabase/migrations/20270101a_booking_website.sql`, copy everything, paste into the SQL Editor and Run (after the 20261231d file). It also creates the `booking-site` picture storage folder. Nothing changes for any salon until it publishes a design; booking links, bookings, services, staff and reminders are untouched.
+2. **Design:** Settings → **Booking website** (also in the left menu under Business). Pick a style, add your logo, banner and gallery photos, colours, fonts, sections and contact details. Changes save as a draft automatically; clients see them only after **Publish**.
+3. **Share:** Booking website → Share: copy the link, download the QR code (PNG or SVG), share on WhatsApp/Facebook. Changing the link name keeps the old link working (it forwards to the new one).
+4. **Online booking must be on** (Settings → Online booking) for clients to open the website.

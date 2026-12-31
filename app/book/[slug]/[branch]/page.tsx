@@ -4,6 +4,8 @@ import Link from 'next/link'
 import { createClient as createSbClient } from '@supabase/supabase-js'
 import type { CheckinPageData } from '@/lib/queue'
 import CheckinFlow from './CheckinFlow'
+import '../../booking-site.css'
+import '../../site-fonts.css'
 
 export const dynamic = 'force-dynamic'
 

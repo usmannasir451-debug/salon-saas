@@ -11,6 +11,7 @@ import {
 } from '@/lib/queue'
 import { TicketShare } from '@/components/queue/TicketShare'
 import BookingFlow from '../BookingFlow'
+import { contrast, resolveSite } from '@/lib/booking-site'
 import { StaffAvatar } from '@/components/StaffAvatar'
 
 const BRAND = '#3c3591'
@@ -28,7 +29,8 @@ const dot: Record<string, string> = { now: '#16a34a', soon: '#d97706', busy: '#d
 
 export default function CheckinFlow({ slug, branchSlug, data, kiosk }: { slug: string; branchSlug: string; data: CheckinPageData; kiosk: boolean }) {
   const { business, queue } = data
-  const brand = BRAND
+  // the salon's own colour from its booking website (when it reads well on white), else SnipForce purple
+  const brand = (() => { const p = resolveSite(data.site?.config ?? null, business).colors.primary; return contrast(p, '#ffffff') >= 3 ? p : BRAND })()
   const money = (n: number) => formatPrice(n, business.currency, business.locale)
   const showPrices = business.show_prices !== false
   const showDurations = business.show_durations !== false

@@ -7,7 +7,7 @@ const APP_ROUTES = [
   '/dashboard', '/appointments', '/calendar', '/walkin', '/services', '/staff',
   '/clients', '/branches', '/team', '/settings', '/expenses', '/inventory',
   '/payroll', '/reports', '/reviews', '/export', '/onboarding', '/suspended',
-  '/memberships', '/support', '/gift-cards', '/orders', '/shifts', '/print', '/queue', '/my-queue',
+  '/memberships', '/support', '/gift-cards', '/orders', '/shifts', '/print', '/queue', '/my-queue', '/booking-preview',
 ]
 // Pages a blocked or not-yet-onboarded owner can still reach
 const ALWAYS_ALLOWED = ['/support', '/suspended', '/onboarding', '/export']

@@ -19,6 +19,8 @@ import { staffDoes, staffDoesAll, firstMissing, planBlocks, addMinutes, eligibil
 import { sessionsOf, dayProblem, sessionsLabel, calendarWindows, sameEveryDay, openLength, type DayHours } from '../lib/hours'
 import { formatWait, minutesToTime, shortName, maskPhone, queueErrorMessage, doesAll, trackUrl, checkinUrl, groupTickets, whereLabel, displayUrl, pct, formatMinutes, type BoardTicket } from '../lib/queue'
 
+import * as BS from '../lib/booking-site'
+
 let passed = 0
 async function t(name: string, fn: () => void | Promise<void>) {
   try { await fn(); passed++; console.log('  ✓', name) } catch (e) { console.log('  ✗', name); throw e }
@@ -784,6 +786,67 @@ async function main() {
     assert.deepEqual(AP.deductionRows(base).map((r) => r.amount), [300, 5000])
     const comm = { ...base, pay_type: 'commission', base_pay: 0, attendance_deduction: 0, service_commission: 556, commission_clawback: -400, bonuses: 0, deductions: 0, advances: 0 } as import('../lib/ap').PayItem
     assert.deepEqual(AP.earningsRows(comm).map((r) => r.label), ['Service commission', 'Commission on refunded sales'])
+  })
+
+
+  console.log('booking website')
+  const biz = { name: 'Glow Studio', logo: null, phone: '0300 1234567', address: 'MM Alam Road' }
+  await t('no design = the default (Modern) preset, salon name and phone filled in', () => {
+    const s = BS.resolveSite(null, biz)
+    assert.equal(s.preset, 'modern'); assert.equal(s.theme, 'light'); assert.equal(s.content.name, 'Glow Studio')
+    assert.equal(s.contact.phone, '0300 1234567'); assert.equal(s.colors.primary, '#3c3591'); assert.equal(s.content.cta, 'Book now')
+    assert.deepEqual(s.layout.sections.map((x) => x.key), ['booking', 'about', 'team', 'offers', 'gallery', 'contact'])
+  })
+  await t('preset → theme palette → own overrides', () => {
+    const s = BS.resolveSite({ preset: 'luxury', theme: 'light', colors: { primary: '#AA0000' } }, biz)
+    assert.equal(s.colors.background, BS.PRESETS.luxury.light.background); assert.equal(s.colors.primary, '#aa0000')
+    assert.equal(s.colors.button, '#aa0000', 'button follows primary'); assert.equal(s.colors.buttonText, '#ffffff')
+    assert.equal(s.typography.heading, 'cormorant-garamond')
+  })
+  await t('bad values fall back safely (colours, fonts, enums, numbers)', () => {
+    const s = BS.resolveSite({ preset: 'nope' as BS.PresetKey, colors: { primary: 'red;x' }, typography: { heading: 'comic' as BS.FontKey }, style: { radius: 999, card: 'x' as BS.CardStyle } }, biz)
+    assert.equal(s.preset, 'modern'); assert.equal(s.colors.primary, '#3c3591'); assert.equal(s.typography.heading, 'manrope')
+    assert.equal(s.style.radius, 28); assert.equal(s.style.card, 'bordered')
+  })
+  await t('unsafe links and pictures are dropped', () => {
+    const s = BS.resolveSite({ content: { hero: 'javascript:alert(1)', gallery: [{ url: 'data:image/png;base64,xx' }, { url: 'https://a.co/x.jpg', caption: 'ok' }] },
+      contact: { instagram: 'javascript:alert(1)', facebook: 'http://fb.com/x', website: 'https://salon.pk', whatsapp: 'call me', email: 'a@b.co' } }, biz)
+    assert.equal(s.content.hero, null); assert.deepEqual(s.content.gallery, [{ url: 'https://a.co/x.jpg', caption: 'ok' }])
+    assert.equal(s.contact.instagram, undefined); assert.equal(s.contact.facebook, undefined); assert.equal(s.contact.website, 'https://salon.pk/')
+    assert.equal(s.contact.whatsapp, undefined); assert.equal(s.contact.email, 'a@b.co')
+  })
+  await t('sections keep their order, unknown/duplicates dropped, missing ones added', () => {
+    const out = BS.normalizeSections([{ key: 'gallery', on: false }, { key: 'x' }, { key: 'booking', on: true }, { key: 'gallery', on: true }])
+    assert.deepEqual(out.slice(0, 2), [{ key: 'gallery', on: false }, { key: 'booking', on: true }])
+    assert.equal(out.length, 6)
+  })
+  await t('contrast helpers and readable button text', () => {
+    assert.ok(BS.contrast('#000000', '#ffffff') > 20); assert.equal(BS.readableOn('#ffd23f'), '#111111'); assert.equal(BS.readableOn('#1f3d36'), '#ffffff')
+    assert.equal(BS.mix('#000000', '#ffffff', 0.5), '#808080')
+    const warn = BS.contrastWarnings(BS.resolveSite({ colors: { text: '#f7f7fa' } }, biz))
+    assert.ok(warn.some((w) => w.includes('background')))
+    assert.deepEqual(BS.contrastWarnings(BS.resolveSite(null, biz)), [], 'every preset reads well out of the box')
+    for (const k of BS.PRESET_KEYS) for (const th of ['light', 'dark'] as const) assert.deepEqual(BS.contrastWarnings(BS.resolveSite({ preset: k, theme: th }, biz)), [], `${k}/${th}`)
+  })
+  await t('applying a preset keeps words, pictures, contact and section order', () => {
+    const cfg: BS.SiteConfig = { preset: 'modern', colors: { primary: '#123456' }, content: { tagline: 'Hi' }, contact: { phone: '0300' }, layout: { hero: 'banner', sections: [{ key: 'gallery', on: true }] } }
+    const next = BS.applyPreset(cfg, 'bold')
+    assert.deepEqual(next, { preset: 'bold', content: { tagline: 'Hi' }, contact: { phone: '0300' }, seo: undefined, layout: { sections: [{ key: 'gallery', on: true }] } })
+  })
+  await t('compactConfig drops empty values', () => {
+    assert.deepEqual(BS.compactConfig({ a: '', b: { c: null, d: [] as string[] }, e: { f: 'x' }, g: {} }), { b: { d: [] }, e: { f: 'x' } })
+  })
+  await t('WhatsApp numbers: local, + and 00 forms', () => {
+    assert.equal(BS.whatsappDigits('0300 123 4567', '92'), '923001234567'); assert.equal(BS.whatsappDigits('+92 300 1234567'), '923001234567')
+    assert.equal(BS.whatsappDigits('0092 300 1234567'), '923001234567'); assert.equal(BS.whatsappDigits(''), null)
+  })
+  await t('CSS variables carry the design (pill buttons, bold cards)', () => {
+    const v = BS.siteCssVars(BS.resolveSite({ preset: 'bold' }, biz))
+    assert.equal(v['--bs-radius-btn'], '999px'); assert.equal(v['--bs-card-border-width'], '2px'); assert.ok(v['--bs-heading'].includes('Space Grotesk'))
+  })
+  await t('database error codes → friendly text', () => {
+    assert.match(BS.siteErrorMessage('ERROR: INVALID_IMAGE'), /picture/); assert.match(BS.siteErrorMessage('SLUG_TAKEN'), /taken/)
+    assert.match(BS.siteErrorMessage('Could not find the function public.booking_site_save'), /database update/)
   })
 
   console.log(`\n${passed} passed`)

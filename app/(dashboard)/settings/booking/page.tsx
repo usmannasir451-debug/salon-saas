@@ -138,7 +138,7 @@ export default function BookingSettingsPage() {
     }).eq('id', ownerId)
     if (error) {
       setSaving(false)
-      toast.error(error.message.includes('booking_slug_key') ? 'That link is already taken — try another.' : error.message)
+      toast.error(error.message.includes('booking_slug_key') || error.message.includes('SLUG_TAKEN') ? 'That link is already taken — try another.' : error.message)
       return
     }
 
@@ -203,8 +203,12 @@ export default function BookingSettingsPage() {
             {s.booking_enabled && <a href={link} target="_blank" rel="noreferrer" className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-gray-200 px-3 text-sm font-medium hover:bg-gray-50"><ExternalLink className="h-4 w-4" /> Open</a>}
           </div>
           {!slugOk && <p className="mt-1 text-xs text-red-600">Use 3–40 lowercase letters, numbers or dashes{RESERVED_SLUGS.has(s.booking_slug) ? ' (this name is reserved)' : ''}.</p>}
-          <p className="mt-2 text-xs text-gray-500">Add it to your Instagram bio, Google Business profile, WhatsApp status and website. Save first if you changed it.</p>
+          <p className="mt-2 text-xs text-gray-500">Add it to your Instagram bio, Google Business profile, WhatsApp status and website. Save first if you changed it. Old links keep working after a change.</p>
         </div>
+        <Link href="/settings/booking-site" className="mt-4 flex items-center justify-between gap-3 rounded-lg bg-primary/5 px-4 py-3 text-sm hover:bg-primary/10">
+          <span><span className="font-semibold text-gray-900">Design your booking website</span><span className="block text-gray-500">Logo, photos, colours, fonts, QR code and sharing</span></span>
+          <span className="font-semibold text-primary">Customise →</span>
+        </Link>
       </section>
 
       {/* Rules */}

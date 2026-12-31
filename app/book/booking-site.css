@@ -1,0 +1,84 @@
+/* Salon booking website. Every colour, font and shape comes from the --bs-* variables
+   (lib/booking-site.ts → siteCssVars), so one stylesheet serves every salon's design. */
+
+.bs-root {
+  background: var(--bs-bg);
+  color: var(--bs-text);
+  font-family: var(--bs-body);
+  font-size: calc(16px * var(--bs-scale, 1));
+  -webkit-font-smoothing: antialiased;
+}
+.bs-root ::selection { background: var(--bs-primary-soft); }
+
+.bs-h {
+  font-family: var(--bs-heading);
+  font-weight: var(--bs-heading-weight, 700);
+  text-transform: var(--bs-heading-transform, none);
+  letter-spacing: var(--bs-heading-tracking, -0.01em);
+  color: var(--bs-text);
+  line-height: 1.12;
+}
+
+.bs-card {
+  background: var(--bs-surface);
+  border: var(--bs-card-border-width, 1px) solid var(--bs-card-border);
+  border-radius: var(--bs-radius);
+  box-shadow: var(--bs-shadow);
+}
+
+.bs-btn {
+  background: var(--bs-button);
+  color: var(--bs-on-button);
+  border: 1.5px solid var(--bs-button);
+  border-radius: var(--bs-radius-btn);
+  transition: transform .15s ease, filter .15s ease, background .15s ease, color .15s ease;
+}
+.bs-btn:hover:not(:disabled) { filter: brightness(1.07); }
+.bs-btn:active:not(:disabled) { transform: translateY(1px); }
+[data-btn='outline'] .bs-btn { background: transparent; color: var(--bs-button); }
+[data-btn='outline'] .bs-btn:hover:not(:disabled) { background: var(--bs-button); color: var(--bs-on-button); filter: none; }
+[data-btn='outline'] .bs-btn-solid { background: var(--bs-button); color: var(--bs-on-button); }
+.bs-btn:focus-visible, .bs-btn-ghost:focus-visible, .bs-flow button:focus-visible, .bs-root a:focus-visible {
+  outline: 2px solid var(--bs-primary);
+  outline-offset: 2px;
+}
+
+.bs-btn-ghost {
+  border: 1.5px solid var(--bs-border-strong);
+  border-radius: var(--bs-radius-btn);
+  color: var(--bs-text);
+  background: transparent;
+  transition: background .15s ease, border-color .15s ease;
+}
+.bs-btn-ghost:hover { background: var(--bs-subtle); }
+
+.bs-input {
+  background: var(--bs-surface);
+  color: var(--bs-text);
+  border: 1px solid var(--bs-border-strong);
+  border-radius: var(--bs-radius-sm);
+  outline: none;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.bs-input::placeholder { color: var(--bs-muted); opacity: .8; }
+.bs-input:focus { border-color: var(--bs-primary); box-shadow: 0 0 0 3px var(--bs-ring); }
+
+.bs-flow input[type='checkbox'] { accent-color: var(--bs-primary); }
+
+.bs-img { border-radius: var(--bs-img-radius); object-fit: cover; }
+.bs-arch { border-radius: 999px 999px var(--bs-img-radius) var(--bs-img-radius); }
+
+.bs-eyebrow {
+  font-size: .78em;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--bs-primary);
+  font-weight: 600;
+}
+
+@keyframes bs-rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.bs-rise { animation: bs-rise .7s cubic-bezier(.2,.7,.2,1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .bs-rise { animation: none; }
+  .bs-btn, .bs-btn-ghost, .bs-input { transition: none; }
+}

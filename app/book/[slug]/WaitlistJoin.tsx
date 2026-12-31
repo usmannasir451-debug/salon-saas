@@ -47,18 +47,18 @@ export function WaitlistJoin(props: { slug: string; branchId: string | null; ser
   )
 
   if (!open) return (
-    <button type="button" onClick={() => setOpen(true)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border bg-white p-3 text-sm font-medium"
+    <button type="button" onClick={() => setOpen(true)} className="mt-3 flex w-full items-center justify-center gap-2 rounded-[var(--bs-radius)] border bg-[var(--bs-surface)] p-3 text-sm font-medium"
       style={{ borderColor: props.brand, color: props.brand }}>
       <BellPlus className="h-4 w-4" /> Join the waitlist for this day
     </button>
   )
 
-  const input = 'h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm outline-none focus:border-gray-500'
+  const input = 'bs-input h-10 w-full px-3 text-sm'
   return (
-    <form onSubmit={submit} className="mt-3 space-y-3 rounded-xl border border-gray-200 bg-white p-4">
-      <p className="text-sm font-semibold text-gray-900">Join the waitlist</p>
+    <form onSubmit={submit} className="mt-3 space-y-3 bs-card p-4">
+      <p className="text-sm font-semibold text-[var(--bs-text)]">Join the waitlist</p>
       <div className="grid gap-2 sm:grid-cols-2">
-        <label className="text-sm text-gray-700">Dates
+        <label className="text-sm text-[var(--bs-text)]">Dates
           <select value={span} onChange={(e) => setSpan(Number(e.target.value))} className={`${input} mt-1`}>
             <option value={0}>Only this day</option>
             <option value={2}>This day + 2 days</option>
@@ -66,7 +66,7 @@ export function WaitlistJoin(props: { slug: string; branchId: string | null; ser
             <option value={13}>Within 2 weeks</option>
           </select>
         </label>
-        <label className="text-sm text-gray-700">Time of day
+        <label className="text-sm text-[var(--bs-text)]">Time of day
           <select value={tod} onChange={(e) => setTod(e.target.value as typeof tod)} className={`${input} mt-1`}>
             <option value="any">Any time</option><option value="morning">Morning</option><option value="afternoon">Afternoon</option><option value="evening">Evening</option>
           </select>
@@ -77,7 +77,7 @@ export function WaitlistJoin(props: { slug: string; branchId: string | null; ser
         <input maxLength={500} placeholder="Anything we should know? (optional)" value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} className={`${input} sm:col-span-2`} />
       </div>
       {error && <p className="text-sm text-red-600">{error}</p>}
-      <button disabled={busy} className="flex h-10 w-full items-center justify-center gap-2 rounded-lg text-sm font-semibold text-white disabled:opacity-60" style={{ background: props.brand }}>
+      <button disabled={busy} className="bs-btn flex h-10 w-full items-center justify-center gap-2 text-sm font-semibold disabled:opacity-60">
         {busy && <Loader2 className="h-4 w-4 animate-spin" />} Add me to the waitlist
       </button>
     </form>
