@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { sendConfirmedEmail } from '@/lib/reminders'
+import { sendConfirmedEmail, waitingForms } from '@/lib/reminders'
+import { phoneKey } from '@/lib/phone'
 
 /**
  * POST { id } — called after a team member confirms a pending appointment.
@@ -26,9 +27,9 @@ export async function POST(request: Request) {
   // client email: on the appointment, or on the client profile with the same phone
   let email = (a.client_email as string | null) ?? null
   if (!email && a.client_phone) {
-    const digits = String(a.client_phone).replace(/\D/g, '')
+    const key = phoneKey(a.client_phone)
     const { data: clients } = await supabase.from('clients').select('phone, email').eq('user_id', a.user_id).not('email', 'is', null)
-    email = clients?.find((c) => String(c.phone ?? '').replace(/\D/g, '') === digits && c.email)?.email ?? null
+    email = clients?.find((c) => key && phoneKey(c.phone) === key && c.email)?.email ?? null
   }
   if (!email) return NextResponse.json({ skipped: 'no email' })
 
@@ -63,6 +64,7 @@ export async function POST(request: Request) {
     booking_slug: p?.booking_enabled ? p?.booking_slug : null,
     salon_logo_url: p?.salon_logo_url ?? null,
     manage_token: (a as { manage_token?: string | null }).manage_token ?? null,
+    forms: await waitingForms(supabase, (a as { manage_token?: string | null }).manage_token),
   })
   return NextResponse.json(res.error ? { emailed: false, error: res.error } : { emailed: true })
 }

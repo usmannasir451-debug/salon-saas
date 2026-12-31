@@ -107,7 +107,7 @@ export default function HomePage() {
         href="/features/calendar" cta="Explore the calendar" visual={<CalendarDemo />} />
 
       <Chapter id="online-booking" flip kicker="Online booking" title="Clients book themselves, around the clock"
-        body="Your own booking page, in your logo and colour, showing only times that are genuinely free. Clients choose their services and team member, and the booking lands on your calendar — nothing to re-type."
+        body="Your own booking page, with your logo and name, showing only times that are genuinely free. Clients choose their services and team member, and the booking lands on your calendar — nothing to re-type."
         points={['Real availability from hours and the calendar', 'Several services with different team members in one visit', 'Confirm automatically or approve each booking']}
         href="/features/online-booking" cta="Explore online booking" visual={<ProductPreview kind="booking" />} />
 
@@ -210,7 +210,7 @@ export default function HomePage() {
           <div>
             <SectionHeading eyebrow="Growing businesses" title="From one chair to many locations" intro="Add locations as you grow. Owners see everything; each person only sees the locations they’re given. Every location has its own calendar, queue, team and reports." />
             <div className="mt-8 grid gap-4 sm:grid-cols-2">
-              {[['Roles you control', 'Built-in roles or your own, with page-by-page permissions.'], ['Your brand', 'Your logo and colour across the booking page and the app.']].map(([t, b]) => (
+              {[['Roles you control', 'Built-in roles or your own, with page-by-page permissions.'], ['Your brand', 'Your logo on the booking page, receipts, client emails and in the app.']].map(([t, b]) => (
                 <div key={t} className="rounded-xl border border-sf-line p-4"><p className="font-semibold text-sf-ink">{t}</p><p className="mt-1 text-sm text-sf-muted">{b}</p></div>
               ))}
             </div>

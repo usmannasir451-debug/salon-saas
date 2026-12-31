@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { createClient as createSbClient } from '@supabase/supabase-js'
-import ManageBooking, { type ManageData } from './ManageBooking'
+import ManageBooking, { type BookingForm, type ManageData } from './ManageBooking'
 
 export const dynamic = 'force-dynamic'
 export const metadata: Metadata = { title: { absolute: 'Your appointment' }, robots: { index: false, follow: false } }
@@ -10,11 +10,13 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 export default async function MyBookingPage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params
   let data: ManageData | null = null
+  let forms: BookingForm[] = []
   if (uuid.test(token) && process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY) {
     const sb = createSbClient(process.env.NEXT_PUBLIC_SUPABASE_URL, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY, { auth: { persistSession: false } })
     const { data: d, error } = await sb.rpc('manage_booking', { p_token: token })
     if (error) console.error('[my-booking]', error.message)
     data = (d as ManageData | null) ?? null
+    if (data) forms = ((await sb.rpc('manage_booking_forms', { p_token: token })).data as BookingForm[] | null) ?? []
   }
   if (!data) {
     return (
@@ -26,5 +28,5 @@ export default async function MyBookingPage({ params }: { params: Promise<{ toke
       </main>
     )
   }
-  return <ManageBooking token={token} initial={data} />
+  return <ManageBooking token={token} initial={data} forms={forms} />
 }

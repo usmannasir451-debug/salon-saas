@@ -1,7 +1,8 @@
 'use client'
 
 import Link from 'next/link'
-import { supportedCurrencies, supportedTimeZones } from '@/lib/region'
+import { formatMoney, supportedCurrencies, supportedTimeZones } from '@/lib/region'
+import { taxOn } from '@/lib/checkout/tax'
 import { useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
@@ -142,6 +143,8 @@ export default function SettingsPage() {
   const [giftTaxAtSale, setGiftTaxAtSale] = useState<boolean | null>(null)
   // Separate service / product tax (21 Dec update); null = not available yet → single rate below
   const [taxes, setTaxes] = useState<{ serviceOn: boolean; serviceRate: string; productOn: boolean; productRate: string } | null>(null)
+  // Whether listed prices include tax, and what it's called on receipts (null = database before the 31 Dec update)
+  const [taxMode, setTaxMode] = useState<{ inclusive: boolean; label: string; number: string } | null>(null)
   // Manual discount limits per role (%): null = not loaded
   const [discLimits, setDiscLimits] = useState<{ manager: string; cashier: string } | null>(null)
 
@@ -153,6 +156,11 @@ export default function SettingsPage() {
       .then(({ data, error }) => {
         const d = data as { service_tax_enabled: boolean | null; service_tax_rate: number | null; product_tax_enabled: boolean | null; product_tax_rate: number | null } | null
         setTaxes(error || !d ? null : { serviceOn: !!d.service_tax_enabled, serviceRate: String(Number(d.service_tax_rate ?? 0)), productOn: !!d.product_tax_enabled, productRate: String(Number(d.product_tax_rate ?? 0)) })
+      })
+    supabase.from('profiles').select('tax_inclusive, tax_label, tax_number').eq('id', ownerId).single()
+      .then(({ data, error }) => {
+        const d = data as { tax_inclusive: boolean | null; tax_label: string | null; tax_number: string | null } | null
+        setTaxMode(error || !d ? null : { inclusive: !!d.tax_inclusive, label: d.tax_label ?? '', number: d.tax_number ?? '' })
       })
     // business day and monthly costs (null = database before the 20261230a update: section hidden)
     supabase.from('profiles').select('day_ends_at, expense_spread, expense_categories').eq('id', ownerId).single()
@@ -261,6 +269,12 @@ export default function SettingsPage() {
       }).eq('id', ownerId)
       if (tErr) toast.error(`Tax settings weren’t saved: ${tErr.message}`)
     }
+    if (!error && taxMode) {
+      const { error: mErr } = await supabase.from('profiles').update({
+        tax_inclusive: taxMode.inclusive, tax_label: taxMode.label.trim() || 'Tax', tax_number: taxMode.number.trim() || null,
+      }).eq('id', ownerId)
+      if (mErr) toast.error(`How prices include tax wasn’t saved: ${mErr.message}`)
+    }
     if (!error && discLimits) {
       const clamp = (v: string) => Math.min(100, Math.max(0, Math.round(Number(v) || 0)))
       const { error: dErr } = await supabase.from('profiles').update({ max_discount_manager: clamp(discLimits.manager), max_discount_cashier: clamp(discLimits.cashier) }).eq('id', ownerId)
@@ -283,7 +297,7 @@ export default function SettingsPage() {
         actor_role: role,
         action: 'update_settings',
         entity_type: 'settings',
-        details: { salon_name: form.salon_name.trim(), ...(taxes ? { service_tax: taxes.serviceOn ? taxes.serviceRate : 'off', product_tax: taxes.productOn ? taxes.productRate : 'off' } : { tax_percentage: form.tax_percentage }), ...(discLimits ? { max_discount_manager: discLimits.manager, max_discount_cashier: discLimits.cashier } : {}) },
+        details: { salon_name: form.salon_name.trim(), ...(taxes ? { service_tax: taxes.serviceOn ? taxes.serviceRate : 'off', product_tax: taxes.productOn ? taxes.productRate : 'off' } : { tax_percentage: form.tax_percentage }), ...(taxMode ? { prices_include_tax: taxMode.inclusive, tax_number: taxMode.number.trim() || null } : {}), ...(discLimits ? { max_discount_manager: discLimits.manager, max_discount_cashier: discLimits.cashier } : {}) },
       }).then(() => {})
       router.refresh()
     }
@@ -686,12 +700,44 @@ export default function SettingsPage() {
             </div>
             </>
             )}
+            {taxMode && (
+              <>
+                <fieldset className="space-y-2 rounded-xl border border-gray-100 p-3">
+                  <legend className="px-1 text-sm font-medium text-gray-800">Your prices</legend>
+                  {([
+                    [false, 'Tax is added on top', 'The client pays the listed price plus tax. Usual in the US and Canada.'],
+                    [true, 'Prices already include tax', 'The client pays exactly the listed price, and the receipt shows the tax inside it. Usual in the UK, Europe, the Gulf and Australia.'],
+                  ] as const).map(([v, label, hint]) => (
+                    <label key={String(v)} className="flex cursor-pointer items-start gap-2.5">
+                      <input type="radio" name="tax_mode" className="mt-1 accent-primary" checked={taxMode.inclusive === v} onChange={() => setTaxMode({ ...taxMode, inclusive: v })} />
+                      <span><span className="block text-sm text-gray-800">{label}</span><span className="block text-xs text-gray-500">{hint}</span></span>
+                    </label>
+                  ))}
+                  {taxes?.serviceOn && Number(taxes.serviceRate) > 0 && (() => {
+                    const rate = Number(taxes.serviceRate), tax = taxOn(100, rate, taxMode.inclusive)
+                    const m = (x: number) => formatMoney(x, form.salon_currency || 'USD')
+                    return <p className="rounded-lg bg-gray-50 px-3 py-2 text-xs text-gray-600">Example: a service listed at {m(100)} → the client pays <b className="font-semibold text-gray-900">{m(taxMode.inclusive ? 100 : 100 + tax)}</b>, of which {m(tax)} is tax and {m(taxMode.inclusive ? 100 - tax : 100)} is your sales.</p>
+                  })()}
+                  <p className="text-xs text-gray-400">This doesn’t change the prices on your menu, so check them after switching. Past sales and receipts stay as they were. Reports and commission always use the amount without tax.</p>
+                </fieldset>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <Label htmlFor="tax_label">Tax name on receipts</Label>
+                    <Input id="tax_label" value={taxMode.label} maxLength={20} placeholder="VAT, GST, Sales tax…" className="mt-1.5 h-10" onChange={(e) => setTaxMode({ ...taxMode, label: e.target.value })} />
+                  </div>
+                  <div>
+                    <Label htmlFor="tax_number">Tax registration number</Label>
+                    <Input id="tax_number" value={taxMode.number} maxLength={40} placeholder="Optional, printed on receipts" className="mt-1.5 h-10" onChange={(e) => setTaxMode({ ...taxMode, number: e.target.value })} />
+                  </div>
+                </div>
+              </>
+            )}
             {giftTaxAtSale !== null && (
               <fieldset className="space-y-2 rounded-xl border border-gray-100 p-3">
                 <legend className="px-1 text-sm font-medium text-gray-800">Tax on gift cards</legend>
                 {([
                   [false, 'When the card is spent (most common)', 'No tax when a gift card is sold. The services and products it pays for are taxed as usual.'],
-                  [true, 'When the card is sold', 'Tax is added on top of the card value when it’s sold. Later, the part of a bill paid with a gift card isn’t taxed again.'],
+                  [true, 'When the card is sold', `${taxMode?.inclusive ? 'The card’s value includes the tax, which is reported when it’s sold.' : 'Tax is added on top of the card value when it’s sold.'} Later, the part of a bill paid with a gift card isn’t taxed again.`],
                 ] as const).map(([v, label, hint]) => (
                   <label key={String(v)} className="flex cursor-pointer items-start gap-2.5">
                     <input type="radio" name="gift_tax" className="mt-1 accent-primary" checked={giftTaxAtSale === v} onChange={() => setGiftTaxAtSale(v)} />

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { can } from '@/lib/permissions'
 import { format, addDays, addMonths, addQuarters, addYears } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
+import { lookupPhoneClient } from '@/lib/client-lookup'
 import { useUserContext } from '@/components/RoleContext'
 import { useCurrency } from '@/hooks/useCurrency'
 import { toast } from 'sonner'
@@ -321,23 +322,7 @@ export default function MembershipsPage() {
     }
   }
 
-  async function lookupPhoneInfo(phone: string): Promise<PhoneInfo | null> {
-    if (phone.replace(/\D/g, '').length < 7) return null
-    const supabase = createClient()
-    const [clientRes, loyaltyRes, membershipRes] = await Promise.all([
-      supabase.from('appointments').select('client_name').eq('user_id', ownerId).eq('client_phone', phone).limit(1).maybeSingle(),
-      supabase.from('loyalty_transactions').select('amount, transaction_type').eq('user_id', ownerId).eq('client_phone', phone),
-      supabase.from('client_memberships').select('membership_plans(name)').eq('owner_id', ownerId).eq('client_phone', phone).eq('status', 'active'),
-    ])
-    if (!clientRes.data) return null
-    const countRes = await supabase.from('appointments').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('client_phone', phone)
-    const pts = (loyaltyRes.data ?? []).reduce((sum, t) => t.transaction_type === 'earned' ? sum + t.amount : sum - t.amount, 0)
-    const activeMems = (membershipRes.data ?? []).map(m => {
-      const mp = m.membership_plans as { name?: string } | null
-      return mp?.name ?? ''
-    }).filter(Boolean)
-    return { name: clientRes.data.client_name, totalVisits: countRes.count ?? 0, loyaltyPoints: Math.max(0, pts), activeMemberships: activeMems }
-  }
+  const lookupPhoneInfo = (phone: string): Promise<PhoneInfo | null> => lookupPhoneClient(createClient(), phone)
 
   function handleMemberPhoneChange(phone: string) {
     setAssignMemberForm(f => ({ ...f, client_phone: phone }))
@@ -1485,7 +1470,7 @@ export default function MembershipsPage() {
                 <Input
                   value={assignMemberForm.client_phone}
                   onChange={e => handleMemberPhoneChange(e.target.value)}
-                  placeholder="+92 300 0000000"
+                  placeholder="Phone number"
                   required
                   className="pl-8"
                 />
@@ -1577,7 +1562,7 @@ export default function MembershipsPage() {
                 <Input
                   value={assignPkgForm.client_phone}
                   onChange={e => handlePkgPhoneChange(e.target.value)}
-                  placeholder="+92 300 0000000"
+                  placeholder="Phone number"
                   required
                   className="pl-8"
                 />

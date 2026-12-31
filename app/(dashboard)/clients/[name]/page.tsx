@@ -7,10 +7,13 @@ import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
 import { WalletCard } from '@/components/wallet/WalletCard'
+import { MarketingConsent } from '@/components/campaigns/MarketingConsent'
+import { ClientFormsCard } from '@/components/forms/ClientFormsCard'
 import { useCurrency } from '@/hooks/useCurrency'
 import { regionFor } from '@/lib/region'
 import { nowInZone } from '@/lib/calendar'
 import { formatTime } from '@/lib/booking'
+import { phoneKey } from '@/lib/phone'
 import { daysBetween, readableDate, segmentsFor, whatsappUrl, type ClientRow } from '@/lib/clients'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -79,8 +82,7 @@ export default function ClientProfilePage() {
       ])
       const phone = c.data?.[0]?.phone ?? a.data?.[0]?.client_phone
       if (!phone) { setMissing(true); setLoading(false); return }
-      const d = phone.replace(/\D/g, '')
-      key = d.length >= 10 ? d.slice(-10) : d
+      key = phoneKey(phone) ?? phone
       router.replace(`/clients/${key}`)
     }
     const [p, prof, svc] = await Promise.all([
@@ -337,6 +339,7 @@ export default function ClientProfilePage() {
 
         {/* Side */}
         <div className="space-y-5">
+          <ClientFormsCard phone={s.phone} name={s.name} locale={locale} />
           <WalletCard phone={s.phone} name={s.name} money={(n) => formatAmount(n)} locale={locale} />
           <div className="rounded-2xl bg-card p-4 shadow-sf-card ring-1 ring-[#e6e5ef] dark:ring-white/8">
             <p className="text-[15px] font-semibold text-gray-900">Notes & preferences</p>
@@ -348,6 +351,7 @@ export default function ClientProfilePage() {
                 <div className="space-y-1"><Label htmlFor="cp-b" className="text-xs">Birthday</Label><Input id="cp-b" type="date" value={details.birthday} onChange={(e) => setDetails({ ...details, birthday: e.target.value })} /></div>
                 <div className="space-y-1"><Label htmlFor="cp-e" className="text-xs">Email</Label><Input id="cp-e" type="email" value={details.email} onChange={(e) => setDetails({ ...details, email: e.target.value })} /></div>
               </div>
+              <MarketingConsent key={data.summary.email ?? ''} phone={s.phone} locale={locale} />
               <Button size="sm" onClick={saveDetails} disabled={saving} className="w-full gap-1.5">{saving ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save</Button>
             </div>
           </div>

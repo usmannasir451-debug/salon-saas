@@ -18,7 +18,7 @@ import { RedeemGiftCardDialog, SellGiftCardDialog, type AppliedGiftCard, type Ca
 import { SellPackageDialog, type CartPackage } from '@/components/checkout/SellPackageDialog'
 import { paymentLines } from '@/components/InvoiceModal'
 import { ReceiptPanel } from '@/components/receipt/ReceiptPanel'
-import { effectiveRates, splitTax, taxLabel, type TaxRates } from '@/lib/checkout/tax'
+import { effectiveRates, splitTax, taxLabel, taxName, taxOn, type TaxRates } from '@/lib/checkout/tax'
 import { SplitPaymentDialog, type PaymentLine } from '@/components/checkout/SplitPaymentDialog'
 import { HoldCartDialog, HeldCartsDialog, type HeldCart } from '@/components/checkout/HeldCarts'
 import { TopUpDialog } from '@/components/wallet/TopUpDialog'
@@ -122,7 +122,7 @@ function shiftDate(dateStr: string, days: number) {
 type ReceiptData = {
   walkInId: string | null; transactionId: string | null; invoiceNo: number | null; createdAt: string; clientName: string | null; clientPhone: string | null; staffName: string | null
   items: string[]; subtotal: number; discount: number; loyalty: number; taxPct: number; tax: number; total: number
-  serviceTax?: number; productTax?: number; rates?: TaxRates
+  serviceTax?: number; productTax?: number; rates?: TaxRates; taxInclusive?: boolean; taxLabelText?: string | null
   giftUsed: number; giftCode: string | null; tip: number; cards: { code: string; amount: number; tax: number }[]; method: string
 }
 
@@ -136,7 +136,7 @@ function invoiceTaxPct(r: ReceiptData): number | undefined {
 
 function receiptInvoiceData(r: ReceiptData) {
   return {
-    invoiceNo: r.invoiceNo, total: r.total, subtotal: r.subtotal, taxAmount: r.tax, taxPercentage: invoiceTaxPct(r), tipAmount: r.tip || undefined,
+    invoiceNo: r.invoiceNo, total: r.total, subtotal: r.subtotal, taxAmount: r.tax, taxInclusive: r.taxInclusive, taxPercentage: invoiceTaxPct(r), tipAmount: r.tip || undefined,
     giftCardAmount: r.giftUsed || undefined, giftCardCode: r.giftCode ?? undefined, giftCardsSold: r.cards, paymentMethod: r.method,
     date: r.createdAt.slice(0, 10),
   }
@@ -169,8 +169,8 @@ function ReceiptView({ receipt: r, currency, salonName }: { receipt: ReceiptData
             {r.discount > 0 && row('Discount', `-${formatCurrency(r.discount, currency)}`, 'text-green-600')}
             {r.loyalty > 0 && row('Loyalty redeemed', `-${formatCurrency(r.loyalty, currency)}`, 'text-purple-600')}
             {r.rates && (r.serviceTax ?? 0) + (r.productTax ?? 0) > 0 ? <>
-              {(r.serviceTax ?? 0) > 0 && row(taxLabel('service', r.rates.service), formatCurrency(r.serviceTax ?? 0, currency))}
-              {(r.productTax ?? 0) > 0 && row(taxLabel('product', r.rates.product), formatCurrency(r.productTax ?? 0, currency))}
+              {(r.serviceTax ?? 0) > 0 && row(taxLabel('service', r.rates.service, { name: r.taxLabelText, inclusive: r.taxInclusive }), formatCurrency(r.serviceTax ?? 0, currency))}
+              {(r.productTax ?? 0) > 0 && row(taxLabel('product', r.rates.product, { name: r.taxLabelText, inclusive: r.taxInclusive }), formatCurrency(r.productTax ?? 0, currency))}
             </> : r.tax > 0 && row(`Tax (${r.taxPct}%)`, formatCurrency(r.tax, currency))}
             <div className="flex justify-between font-bold text-base border-t border-gray-200 pt-1 mt-1">
               <span>{lines.length ? 'BILL TOTAL' : 'TOTAL'}</span><span>{formatCurrency(r.total, currency)}</span>
@@ -250,6 +250,8 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
   const [salonAddress, setSalonAddress] = useState('')
   const [taxPercentage, setTaxPercentage] = useState(0)   // service tax in force (gift cards use it)
   const [taxRates, setTaxRates] = useState<TaxRates>({ service: 0, product: 0 })
+  const [taxIncl, setTaxIncl] = useState(false)   // listed prices already include tax
+  const [taxLabelText, setTaxLabelText] = useState<string | null>(null)   // VAT, GST…
   const [ratesReady, setRatesReady] = useState(false)
   const [loyaltyEnabled, setLoyaltyEnabled] = useState(false)
   const [loyaltyEarnPct, setLoyaltyEarnPct] = useState(10)
@@ -446,8 +448,16 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
     setSalonName(profileRes.data?.salon_name ?? '')
     setSalonAddress(profileRes.data?.salon_address ?? '')
     setTaxPercentage(profileRes.data?.tax_percentage ?? 0)
-    supabase.from('profiles').select('service_tax_enabled, service_tax_rate, product_tax_enabled, product_tax_rate').eq('id', ownerId).single()
-      .then(({ data, error }) => { setTaxRates(effectiveRates(error || !data ? { tax_percentage: profileRes.data?.tax_percentage ?? 0 } : data as Parameters<typeof effectiveRates>[0])); setRatesReady(true) })
+    // tax_number only exists after the 31 Dec update: before it, tax is always added on top
+    void Promise.all([
+      supabase.from('profiles').select('service_tax_enabled, service_tax_rate, product_tax_enabled, product_tax_rate').eq('id', ownerId).single(),
+      supabase.from('profiles').select('tax_inclusive, tax_label, tax_number').eq('id', ownerId).single(),
+    ]).then(([rates, mode]) => {
+      const m = mode.error ? null : mode.data as { tax_inclusive?: boolean | null; tax_label?: string | null } | null
+      setTaxIncl(!!m?.tax_inclusive); setTaxLabelText(m?.tax_label ?? null)
+      setTaxRates(effectiveRates(rates.error || !rates.data ? { tax_percentage: profileRes.data?.tax_percentage ?? 0 } : rates.data as Parameters<typeof effectiveRates>[0]))
+      setRatesReady(true)
+    })
     supabase.from('profiles').select('gift_card_tax_at_sale').eq('id', ownerId).single()
       .then(({ data, error }) => setGiftTaxAtSale(!error && !!(data as { gift_card_tax_at_sale?: boolean } | null)?.gift_card_tax_at_sale))
     supabase.from('profiles').select('client_email_mode').eq('id', ownerId).single()
@@ -492,14 +502,14 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
       const item = data as { id: string; name: string; price: number } | null
       if (!item) { toast.error('That package isn’t available any more'); return }
       const price = Number(item.price)
-      setCartPkgs((prev) => [...prev, { key: `${kind}:${id}:${Date.now()}`, kind, id, name: item.name, price, tax: Math.round(price * taxRates.service) / 100, detail: kind === 'membership' ? 'Membership' : 'Package' }])
+      setCartPkgs((prev) => [...prev, { key: `${kind}:${id}:${Date.now()}`, kind, id, name: item.name, price, tax: taxOn(price, taxRates.service, taxIncl), detail: kind === 'membership' ? 'Membership' : 'Package' }])
       setActiveMainTab('pos')
     })
     const phone = q.get('phone'); const name = q.get('name')
     if (name) setClientName(name)
     if (phone) { setClientPhone(phone); void lookupClientRef.current?.(phone) }
     window.history.replaceState(null, '', '/walkin')
-  }, [ownerId, ratesReady, taxRates.service])
+  }, [ownerId, ratesReady, taxRates.service, taxIncl])
   const lookupClientRef = useRef<((phone: string) => Promise<void>) | null>(null)
 
   const lookupClient = useCallback(async (phone: string) => {
@@ -903,25 +913,28 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
   }, [activeMemberships, balanceUse, totalBeforeBalance])
 
   const preTaxTotal = Math.max(totalBeforeBalance - balanceUseAmount, 0)
-  // Tax is added at checkout so the amount collected, the stored sale and the receipt all match.
+  // Tax is worked out at checkout so the amount collected, the stored sale and the receipt all match:
+  // added on top, or found inside the price when the salon's prices already include it.
   // A gift card that was taxed when it was SOLD pays for services tax-free (that part was already taxed).
-  const giftPreTax = giftCard?.taxedAtSale ? Math.min(giftCard.amount, preTaxTotal) : 0
+  // With tax-inclusive prices the bill doesn't change; the database leaves that share out of the tax reports.
+  const paysTaxFree = (c: { taxedAtSale?: boolean; taxIncluded?: boolean } | null) => !!c?.taxedAtSale && !c.taxIncluded && !taxIncl
+  const giftPreTax = giftCard && paysTaxFree(giftCard) ? Math.min(giftCard.amount, preTaxTotal) : 0
   // services and products are taxed at their own rates (Settings → Tax)
-  const taxInput = { services: serviceSubtotal, products: productSubtotal, memberDiscount: memberDiscountAmount, rates: taxRates }
+  const taxInput = { services: serviceSubtotal, products: productSubtotal, memberDiscount: memberDiscountAmount, rates: taxRates, inclusive: taxIncl }
   const lessBeforeTax = Math.max(discountAmount - memberDiscountAmount, 0) + loyaltyRedeemAmount + balanceUseAmount
   const taxSplit = splitTax({ ...taxInput, otherDeductions: lessBeforeTax + giftPreTax })
   const taxAmount = taxSplit.tax
-  const total = Math.round((preTaxTotal + taxAmount) * 100) / 100
+  const total = Math.round((preTaxTotal + (taxIncl ? 0 : taxAmount)) * 100) / 100
   // the most a gift card can pay: the bill (not the tip, not new gift cards); before tax if the card was taxed at sale
-  const giftCoverable = (taxedAtSale: boolean) => taxedAtSale ? preTaxTotal
+  const giftCoverable = (c: { taxedAtSale?: boolean; taxIncluded?: boolean } | null) => taxIncl || paysTaxFree(c) ? Math.round(preTaxTotal * 100) / 100
     : Math.round((preTaxTotal + splitTax({ ...taxInput, otherDeductions: lessBeforeTax }).tax) * 100) / 100
-  const giftPart = giftCard ? Math.min(giftCard.amount, giftCoverable(!!giftCard.taxedAtSale)) : 0
+  const giftPart = giftCard ? Math.min(giftCard.amount, giftCoverable(giftCard)) : 0
   // gift cards bought now are paid on top of the bill and are not sales
   const cardsValue = Math.round(cartCards.reduce((t, c) => t + c.amount, 0) * 100) / 100
   const cardsTax = Math.round(cartCards.reduce((t, c) => t + c.tax, 0) * 100) / 100
   const pkgsValue = Math.round(cartPkgs.reduce((t, c) => t + c.price, 0) * 100) / 100
   const pkgsTax = Math.round(cartPkgs.reduce((t, c) => t + c.tax, 0) * 100) / 100
-  const amountDue = Math.round((total - giftPart + tipAmount + cardsValue + cardsTax + pkgsValue + pkgsTax) * 100) / 100
+  const amountDue = Math.round((total - giftPart + tipAmount + cardsValue + pkgsValue + (taxIncl ? 0 : cardsTax + pkgsTax)) * 100) / 100
 
   const loyaltyEarned = useMemo(() => {
     if (!loyaltyEnabled) return 0
@@ -1025,7 +1038,8 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
       loyalty_redeemed: loyaltyEnabled && clientPhone.trim() ? loyaltyRedeemAmount : 0,
       loyalty_earned: loyaltyEnabled && clientPhone.trim() ? loyaltyEarned : 0,
       tax_amount: hasSale ? taxAmount : 0,
-      tax_split: hasSale ? { service_tax: taxSplit.serviceTax, product_tax: taxSplit.productTax, service_rate: taxRates.service, product_rate: taxRates.product } : null,
+      tax_split: hasSale ? { service_tax: taxSplit.serviceTax, product_tax: taxSplit.productTax, service_rate: taxRates.service, product_rate: taxRates.product, inclusive: taxIncl } : null,
+      tax_inclusive: taxIncl,
       total: hasSale ? total : 0,
       tip_amount: hasSale ? tipAmount : 0,
       services: hasSale ? serviceLines : [],
@@ -1075,9 +1089,9 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
       staffName: hasSale ? staffList.find((x) => x.id === staffId)?.name ?? null : null, items: hasSale ? svcNames : [],
       subtotal: hasSale ? subtotal : 0, discount: hasSale ? discountAmount : 0, loyalty: hasSale ? loyaltyRedeemAmount : 0,
       taxPct: taxPercentage, tax: hasSale ? taxAmount : 0, total: hasSale ? total : 0,
-      serviceTax: hasSale ? taxSplit.serviceTax : 0, productTax: hasSale ? taxSplit.productTax : 0, rates: taxRates,
+      serviceTax: hasSale ? taxSplit.serviceTax : 0, productTax: hasSale ? taxSplit.productTax : 0, rates: taxRates, taxInclusive: taxIncl, taxLabelText,
       giftUsed: hasSale ? giftPart : 0, giftCode: hasSale ? giftCard?.code ?? null : null, tip: hasSale ? tipAmount : 0,
-      cards: result.cards, method: result.payment_method,
+      cards: taxIncl ? result.cards.map((c) => ({ ...c, tax: 0 })) : result.cards, method: result.payment_method,
     })
     // review request waits until the receipt is closed (and only if the salon uses it)
     if (hasSale && staffId && reviewPrompt && result.walk_in_id) {
@@ -1113,6 +1127,18 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
   if (noAccess) {
     return <div className="p-8 text-center text-sm text-gray-500">You don’t have access to checkout. Ask the salon owner to turn on Checkout for you.</div>
   }
+
+  // tax lines: above the total when added to it, below when it's already inside the prices
+  const taxRows = (['service', 'product'] as const).map((k) => {
+    const amount = k === 'service' ? taxSplit.serviceTax : taxSplit.productTax
+    return amount > 0 ? (
+      <div key={k} className="flex justify-between text-sm text-gray-500">
+        <span>{taxLabel(k, taxRates[k], { name: taxLabelText, inclusive: taxIncl })}</span>
+        <span>{formatCurrency(amount, currency)}</span>
+      </div>
+    ) : null
+  })
+  const extraTaxLabel = taxIncl ? `Includes ${taxName(taxLabelText) ?? 'tax'}` : taxName(taxLabelText) ?? 'Tax'
 
   // ──────────────── Order Panel Content ────────────────
   // Rendered by calling it (not as <OrderPanel />): a component declared inside the page would be
@@ -1494,24 +1520,14 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
             <span>-{formatCurrency(Math.round((discountAmount - memberDiscountAmount) * 100) / 100, currency)}</span>
           </div>
         )}
-        {taxSplit.serviceTax > 0 && (
-          <div className="flex justify-between text-sm text-gray-500">
-            <span>{taxLabel('service', taxRates.service)}</span>
-            <span>{formatCurrency(taxSplit.serviceTax, currency)}</span>
-          </div>
-        )}
-        {taxSplit.productTax > 0 && (
-          <div className="flex justify-between text-sm text-gray-500">
-            <span>{taxLabel('product', taxRates.product)}</span>
-            <span>{formatCurrency(taxSplit.productTax, currency)}</span>
-          </div>
-        )}
+        {!taxIncl && taxRows}
 
         {/* Total */}
         <div className="flex justify-between items-center py-2 border-t border-gray-100">
           <span className="text-base font-bold text-gray-900">{cartCards.length || cartPkgs.length || giftCard || tipAmount > 0 ? 'Bill total' : 'Total'}</span>
           <span className="text-2xl font-black text-primary">{formatCurrency(total, currency)}</span>
         </div>
+        {taxIncl && taxRows}
         </>)}
 
         {/* Tip + gift card */}
@@ -1540,13 +1556,13 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
               <div className="flex justify-between text-sm text-gray-600"><span>Gift card{cartCards.length > 1 ? `s (${cartCards.length})` : ''} bought</span><span>+{formatCurrency(cardsValue, currency)}</span></div>
             )}
             {cardsTax > 0 && (
-              <div className="flex justify-between text-sm text-gray-600"><span>Tax on gift cards</span><span>+{formatCurrency(cardsTax, currency)}</span></div>
+              <div className="flex justify-between text-sm text-gray-600"><span>{extraTaxLabel} on gift cards</span><span>{taxIncl ? '' : '+'}{formatCurrency(cardsTax, currency)}</span></div>
             )}
             {pkgsValue > 0 && (
               <div className="flex justify-between text-sm text-gray-600"><span>{cartPkgs.length > 1 ? `Packages (${cartPkgs.length})` : cartPkgs[0]?.kind === 'membership' ? 'Membership' : 'Package'} bought</span><span>+{formatCurrency(pkgsValue, currency)}</span></div>
             )}
             {pkgsTax > 0 && (
-              <div className="flex justify-between text-sm text-gray-600"><span>Tax on packages ({taxRates.service}%)</span><span>+{formatCurrency(pkgsTax, currency)}</span></div>
+              <div className="flex justify-between text-sm text-gray-600"><span>{extraTaxLabel} on packages ({taxRates.service}%)</span><span>{taxIncl ? '' : '+'}{formatCurrency(pkgsTax, currency)}</span></div>
             )}
             {saleItemCount > 0 && features.gift_cards && (giftCard ? (
               <div className="flex items-center justify-between rounded-lg bg-emerald-50 px-2.5 py-1.5 text-sm text-emerald-800">
@@ -2318,7 +2334,7 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
 
       <OpenShiftDialog open={openShiftDlg} onOpenChange={setOpenShiftDlg} branchId={branchId || null} currency={currency}
         branchName={branches.length > 1 ? branches.find((b) => b.id === branchId)?.name ?? null : null} onOpened={(c) => setShiftState(c)} />
-      <SellPackageDialog open={sellPkgOpen} onOpenChange={setSellPkgOpen} ownerId={ownerId ?? ''} serviceRate={taxRates.service}
+      <SellPackageDialog open={sellPkgOpen} onOpenChange={setSellPkgOpen} ownerId={ownerId ?? ''} serviceRate={taxRates.service} taxInclusive={taxIncl}
         money={(n) => formatCurrency(n, currency)}
         onAdd={(item) => { setCartPkgs((prev) => [...prev, item]); toast.success(`${item.name} added — paid with this order`) }} />
       <SplitPaymentDialog open={splitOpen} onOpenChange={setSplitOpen} amountDue={amountDue} submitting={submitting}
@@ -2337,7 +2353,7 @@ export function CheckoutScreen({ embedded = false, prefill = null, onDone }: {
       <SellGiftCardDialog open={sellGiftOpen} onOpenChange={setSellGiftOpen} branchId={branchId || null} money={(n) => formatCurrency(n, currency)}
         methods={paymentMethodConfig.filter((pm) => pm.enabled).map((pm) => ({ value: pm.value, label: pm.label }))}
         defaults={{ name: clientName || undefined, phone: clientPhone || undefined }}
-        saleTaxPct={giftTaxAtSale ? taxPercentage : 0} takenCodes={cartCards.map((c) => c.code).filter(Boolean)}
+        saleTaxPct={giftTaxAtSale ? taxPercentage : 0} taxInclusive={taxIncl} takenCodes={cartCards.map((c) => c.code).filter(Boolean)}
         onAddToCart={(c) => setCartCards((prev) => [...prev, c])} />
       <Dialog open={tipDialog} onOpenChange={setTipDialog}>
         <DialogContent className="sm:max-w-xs">

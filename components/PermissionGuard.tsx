@@ -17,6 +17,8 @@ const PERM_TO_HREF: Record<string, string> = {
   performance: '/staff/performance',
   reviews: '/reviews',
   clients: '/clients',
+  forms: '/forms',
+  campaigns: '/campaigns',
   inventory: '/inventory',
   expenses: '/expenses',
   payroll: '/payroll',

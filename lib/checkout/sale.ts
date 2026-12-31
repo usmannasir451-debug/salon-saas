@@ -21,7 +21,9 @@ export type SalePayload = {
   loyalty_earned: number
   tax_amount: number
   /** the tax split and the rates it was worked out at (checked by the database, 21 Dec update) */
-  tax_split?: { service_tax: number; product_tax: number; service_rate: number; product_rate: number } | null
+  tax_split?: { service_tax: number; product_tax: number; service_rate: number; product_rate: number; inclusive?: boolean } | null
+  /** the prices sent already include tax; refused if the salon's setting is different (31 Dec update) */
+  tax_inclusive?: boolean
   total: number
   tip_amount: number
   services: { service_id: string; price: number | null; options: unknown[] | null }[]
@@ -103,7 +105,7 @@ const MESSAGES: Record<string, string> = {
   INVALID_KIND: 'Unknown cash movement',
   PRODUCT_NOT_FOUND: 'One of the products no longer exists. Refresh the page and try again.',
   INVALID_DISCOUNT: 'That discount is more than the bill. Lower it and try again.',
-  TAX_SETTINGS_CHANGED: 'Tax rates were changed in Settings. Refresh the page and try again.',
+  TAX_SETTINGS_CHANGED: 'Tax settings were changed. Refresh the page and try again.',
   INVALID_TAX: 'The tax on this sale doesn’t add up. Refresh the page and try again.',
   APPOINTMENT_ALREADY_BILLED: 'This appointment has already been checked out. Open it from Orders to view or refund the sale.',
   APPOINTMENT_CANCELLED: 'This appointment was cancelled, so it can’t be checked out. Re-book it first.',

@@ -1,11 +1,6 @@
 // Client directory helpers — pure functions, unit-tested in tests/logic.test.ts
 
-/** Same rule as public.phone_key(): digits only, last 10 digits. */
-export function phoneKey(p: string | null | undefined): string | null {
-  const d = (p ?? '').replace(/\D/g, '')
-  if (!d) return null
-  return d.length >= 10 ? d.slice(-10) : d
-}
+export { phoneKey } from './phone'
 
 /**
  * WhatsApp link for any country. International numbers (+ or 00) are used as-is;

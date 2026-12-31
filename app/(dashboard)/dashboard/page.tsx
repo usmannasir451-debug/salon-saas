@@ -19,6 +19,7 @@ import { useCurrency } from '@/hooks/useCurrency'
 import { loadInsights } from '@/lib/insights-load'
 import { SetupChecklist } from '@/components/dashboard/SetupChecklist'
 import type { Insight } from '@/lib/insights'
+import { phoneKey } from '@/lib/phone'
 import { formatMoney } from '@/lib/region'
 import { nowInZone, zoneDayRange, zoneParts } from '@/lib/calendar'
 import type { Branch } from '@/lib/types'
@@ -91,7 +92,7 @@ type WalkInServiceRow = {
 type MembershipTxRow = { amount: number; created_at: string; business_date?: string | null }
 type ExpenseRow = { amount: number; branch_id: string | null; category?: string | null; approval_status?: string | null }
 
-const phoneDigits = (p?: string | null) => (p ?? '').replace(/\D/g, '').slice(-10)
+const phoneDigits = (p?: string | null) => phoneKey(p) ?? ''
 /** Value of an appointment that was NOT charged through checkout (checked-out visits are counted via their sale). */
 const apptValue = (a: AppRow) => a.billed ? 0 : Number(a.total_amount ?? a.services?.price ?? 0)
 /** A sale's value after discounts, excluding tax — matches the Sales and P&L reports. */
@@ -781,7 +782,7 @@ export default function DashboardPage() {
     const serviceSales  = rpt ? rpt.services : Math.max(0, netRevenue - memTx.reduce((s, t) => s + Number(t.amount ?? 0), 0) - productSales)
 
     // Paying clients in the period: paid checkouts + completed appointments paid without a checkout (no cancelled or no-show bookings).
-    // Phones are compared by their last 10 digits so 0300…, +92300… and spaced numbers are one client.
+    // Phones are compared by national number (lib/phone.ts) so 0300…, +92300… and spaced numbers are one client.
     const phones = new Set<string>()
     // (an appointment paid at checkout is counted through its sale, on the day it was paid, like its revenue)
     const unbilled = completed.filter(a => !a.billed)

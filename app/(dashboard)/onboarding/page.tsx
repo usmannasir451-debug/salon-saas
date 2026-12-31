@@ -36,7 +36,7 @@ export default function OnboardingPage() {
 
   const [biz, setBiz] = useState({
     salon_name: '', business_type: 'salon', country: 'US', salon_currency: 'USD', salon_timezone: 'UTC',
-    salon_phone: '', salon_address: '', tax_percentage: '0',
+    salon_phone: '', salon_address: '', tax_percentage: '0', tax_inclusive: regionFor('US').taxInclusive,
   })
   const [locations, setLocations] = useState<Loc[]>([{ name: 'Main location', address: '', phone: '' }])
   const [services, setServices] = useState<Svc[]>([])
@@ -59,6 +59,7 @@ export default function OnboardingPage() {
           salon_currency: d.salon_currency ?? regionFor(d.country).currency,
           salon_timezone: d.salon_timezone ?? regionFor(d.country).timezone,
           salon_phone: d.salon_phone ?? '', salon_address: d.salon_address ?? '', tax_percentage: String(d.tax_percentage ?? 0),
+          tax_inclusive: regionFor(d.country).taxInclusive,
         })
         setLimits({ branches: d.max_branches, staff: d.max_staff })
         setServices(templatesFor(d.business_type ?? 'salon', d.salon_currency ?? 'USD').map((t) => ({ ...t, include: true })))
@@ -72,7 +73,7 @@ export default function OnboardingPage() {
 
   function changeCountry(code: string) {
     const r = regionFor(code)
-    setBiz((b) => ({ ...b, country: code, salon_currency: r.currency, salon_timezone: r.timezone }))
+    setBiz((b) => ({ ...b, country: code, salon_currency: r.currency, salon_timezone: r.timezone, tax_inclusive: r.taxInclusive }))
     setServices((prev) => (existingServiceCount === 0 && prev.length ? templatesFor(biz.business_type, r.currency).map((x) => ({ ...x, include: true })) : prev))
   }
 
@@ -91,6 +92,12 @@ export default function OnboardingPage() {
       locale: r.locale, date_format: r.dateFormat, time_format: r.timeFormat, week_starts_on: r.weekStartsOn, tax_label: r.taxLabel,
     }).eq('id', ownerId)
     if (error) { toast.error(error.message); return false }
+    // needs the 31 Dec database update (tax_number arrives with it); before that tax is always added on top
+    const { error: old } = await supabase.from('profiles').select('tax_number').eq('id', ownerId).single()
+    if (!old) {
+      const { error: tErr } = await supabase.from('profiles').update({ tax_inclusive: Number(biz.tax_percentage) > 0 && biz.tax_inclusive }).eq('id', ownerId)
+      if (tErr) { toast.error(tErr.message); return false }
+    }
     return true
   }
 
@@ -214,6 +221,13 @@ export default function OnboardingPage() {
               </select></div>
             <div><label className={lbl} htmlFor="ph">Business phone <span className="text-gray-400">(optional)</span></label><input id="ph" className={inp} value={biz.salon_phone} onChange={(e) => setBiz({ ...biz, salon_phone: e.target.value })} /></div>
             <div><label className={lbl} htmlFor="tax">Tax rate % <span className="text-gray-400">(0 if none)</span></label><input id="tax" type="number" min="0" step="0.01" className={inp} value={biz.tax_percentage} onChange={(e) => setBiz({ ...biz, tax_percentage: e.target.value })} /></div>
+            {Number(biz.tax_percentage) > 0 && (
+              <div className="sm:col-span-2"><label className={lbl} htmlFor="taxmode">How do your prices show tax?</label>
+                <select id="taxmode" className={inp} value={biz.tax_inclusive ? 'in' : 'on'} onChange={(e) => setBiz({ ...biz, tax_inclusive: e.target.value === 'in' })}>
+                  <option value="in">My prices already include tax</option>
+                  <option value="on">Tax is added on top at checkout</option>
+                </select></div>
+            )}
           </div>
         )}
 

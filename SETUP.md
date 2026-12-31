@@ -37,6 +37,8 @@ In the Supabase SQL Editor, open `supabase/migrations/20261129_online_booking.sq
 | `ADMIN_EMAILS` | yes | Your admin login email(s), comma-separated. Replaces `NEXT_PUBLIC_ADMIN_EMAIL` (still honoured as a fallback) |
 | `RESEND_API_KEY` | for email | Resend → API Keys |
 | `EMAIL_FROM` | optional | Default `SnipForce <hello@snip-force.com>` — the domain must be verified in Resend |
+| `CAMPAIGN_EMAIL_FROM` | optional | Separate sender for salons’ marketing emails, see section 38 |
+| `CAMPAIGN_DAILY_MAX` | optional | Most campaign emails per day for all salons together. Default 1000. Set it below your Resend plan’s limit |
 | `SUPPORT_EMAIL` | optional | Default `hello@snip-force.com` — reply-to address on support emails |
 | `SALES_NOTIFY_EMAIL` | optional | Where demo requests / signups are sent (default: `SUPPORT_EMAIL`) |
 | `SUPPORT_NOTIFY_EMAIL` | optional | Where new-ticket alerts are sent (default: `SUPPORT_EMAIL`) |
@@ -355,3 +357,38 @@ select cron.schedule(
 - Stripe code, the webhook, the billing pages and the daily billing-sync job are gone. Existing data (plans, subscriptions, invoices tables) is kept untouched.
 - You can delete `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_AUTOMATIC_TAX` from Vercel, and the webhook endpoint in Stripe. **Cancel any live subscriptions in the Stripe dashboard** — removing the code does not stop Stripe charging.
 
+## 35. One phone rule for every country (31 Dec 2026)
+
+1. **Back up first:** Supabase → Database → Backups (or export the `clients` table). This update changes how clients are recognised.
+2. **Database:** open `supabase/migrations/20261231e_phone_identity.sql`, copy everything, paste into the SQL Editor and Run (after the 20261231d file). Run it when the salon is closed: it rebuilds three indexes.
+3. **Deploy straight after:** push to GitHub as usual. The app and the database must use the same rule.
+4. **Merge duplicates:** if Clients shows "saved more than once", open **Review and merge**. Only the owner, or someone with every location and permission to delete clients, sees it. Wallet money and points are added together; it can't be undone.
+5. **Run the same file once more** after merging. It then adds the rule that stops duplicates coming back.
+
+> **Sections 35 to 38 are one release.** Run the four database files in this order, `20261231e` → `20261231f` → `20261231g` → `20261231h`, then deploy straight after. Each can be run again safely.
+
+## 36. Prices that include tax (31 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261231f_tax_inclusive.sql`, copy everything, paste into the SQL Editor and Run (after the 20261231e file).
+2. **Nothing changes until you switch it on.** Settings → Tax Settings → **Prices already include tax**. Also there: the tax name shown on receipts (VAT, GST…) and your tax registration number.
+3. **Switch when the till is quiet.** A checkout that was already open asks to be reloaded, so no sale is saved with the wrong tax. Past sales never change.
+4. **Check:** sell one item priced 115 with 15% tax included. The client pays 115, the receipt shows 15 tax, and the sales report shows 100 in sales.
+5. Receipts now use your tax name everywhere, for example “VAT on services (15%)” where they used to say “Service tax (15%)”.
+
+## 37. Consultation and consent forms (31 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261231g_consent_forms.sql`, copy everything, paste into the SQL Editor and Run (after the 20261231f file).
+2. **Make a form:** Clients → Forms → start from an example or a blank one, then choose which services need it and how often. **Have your insurer or lawyer check the wording.** The examples are not legal or medical advice.
+3. **Permissions:** existing roles don’t get this automatically, except supervisors. Team → Users & roles → edit the role → **See and send clients’ forms**. It includes health answers, so give it only to people who need them.
+4. **How clients get them:** the link is in the booking confirmation, the reminder and their manage-booking page. For anyone else, open the booking or the client’s profile and choose to fill it in on your tablet or send the link.
+5. **Turn it off:** Settings → Features → Consultation and consent forms.
+
+## 38. Email campaigns (31 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261231h_campaigns.sql`, copy everything, paste into the SQL Editor and Run (after the 20261231g file).
+2. **No new scheduled job.** Campaigns are sent by the business-emails job set up in section 26 (`/api/cron/notifications`, every 15 minutes). If your daily report emails arrive, it works.
+3. **Set the daily ceiling in Vercel before the first campaign:** `CAMPAIGN_DAILY_MAX` = the most campaign emails per day for all salons together (1000 if you don’t set it). Keep it well below your Resend plan’s limit, or campaigns can use up the allowance that booking confirmations and reminders need. The free Resend plan allows 100 emails a day in total, so use about 50 there. `0` stops all campaigns.
+4. **Recommended:** `CAMPAIGN_EMAIL_FROM`, an address on a separate subdomain verified in Resend, such as `Offers <hello@news.snip-force.com>`. If a client marks an offer as spam, booking emails aren’t affected.
+5. **Each salon needs an address** in Settings before it can send. It’s printed at the bottom of every campaign email.
+6. **Who gets them:** only clients who agreed. That is nobody on day one. Clients agree by ticking a box when booking online, or you record it on their profile. The owner can include clients who were never asked (Campaigns → Who may be emailed), if the law where they trade allows it. Clients who said no or unsubscribed are never emailed.
+7. **Limits:** 5,000 campaign emails per salon in any 30 days. Birthday and win-back emails go out once a day, between 9:00 and 20:00 salon time.

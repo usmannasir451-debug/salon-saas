@@ -33,6 +33,10 @@ export type BookingBusiness = {
   /** terms clients must accept to book (null = none) */
   policy?: string | null
   notes_enabled?: boolean
+  /** "VAT" when the listed prices include it (31 Dec update); null = nothing to say */
+  tax_note?: string | null
+  /** ask whether the client wants offers and news by email (the salon uses campaigns) */
+  ask_marketing?: boolean
 }
 export type BookingService = { id: string; name: string; duration: number; price: number; description?: string | null; category_id?: string | null }
 export type BookingStaff = {
@@ -57,7 +61,7 @@ export type BookingPageData = {
   questions?: { id: string; service_id: string; label: string; kind: 'single' | 'multi'; required: boolean;
     choices: { id: string; label: string; price_delta: number; duration_delta: number }[] }[]
 }
-export type BookingResult = { id: string; status: 'confirmed' | 'pending'; staff_name: string | null; services: string; date: string; time: string; total?: number | null; manage_url?: string | null }
+export type BookingResult = { id: string; status: 'confirmed' | 'pending'; staff_name: string | null; services: string; date: string; time: string; total?: number | null; manage_url?: string | null; forms?: string[] }
 
 /** One person's part of a booking: their services, starting `offset` minutes after the booking starts. */
 export type PlanPart = { staff_id: string; service_ids: string[]; offset: number; duration: number }

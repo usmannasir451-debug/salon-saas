@@ -4,7 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { BOOKING_ERRORS, bookingErrorMessage, formatDateLong, formatPrice, formatTime } from '@/lib/booking'
 import { sendEmail, emailLayout, detailsTable, escapeHtml } from '@/lib/email'
 import { siteUrl } from '@/lib/site'
-import { manageButton } from '@/lib/reminders'
+import { formsBlock, manageButton, waitingForms } from '@/lib/reminders'
 
 /**
  * POST — create an online booking. The booking itself is created by the
@@ -79,6 +79,14 @@ export async function POST(request: Request) {
     manageToken = (t as { manage_token?: string | null } | null)?.manage_token ?? null
   } catch { /* column missing before the 4 Dec update */ }
 
+  // the client asked for offers and news by email
+  if (b.marketing === true && manageToken) {
+    try { await createAdminClient().rpc('booking_marketing_yes', { p_token: manageToken }) } catch { /* the booking matters more */ }
+  }
+
+  // consultation or consent forms this booking needs
+  const forms = await waitingForms(anon, manageToken)
+
   // Emails (best effort — the booking is already saved)
   try {
     const admin = createAdminClient()
@@ -106,6 +114,7 @@ export async function POST(request: Request) {
           `<p>Hi ${escapeHtml(str('name', 120).split(' ')[0])},</p>
            <p>${booking.status === 'confirmed' ? `You’re booked at <strong>${escapeHtml(name)}</strong>.` : `${escapeHtml(name)} will confirm your appointment shortly.`}</p>
            ${detailsTable([['When', when], ['Services', booking.services], ['Options', options], ['With', booking.staff_name], ['Price', total], ['Where', biz?.salon_address], ['Phone', biz?.salon_phone]])}
+           ${formsBlock(forms, manageToken)}
            ${manageToken ? manageButton(manageToken) : ''}
            <p style="font-size:13px;color:#6c6b86;margin-top:16px">${manageToken ? 'Or reply' : 'Need to change or cancel? Reply'} to this email or call ${escapeHtml(biz?.salon_phone ?? 'the salon')}.</p>`,
           brand,
@@ -127,5 +136,5 @@ export async function POST(request: Request) {
     console.error('[api/book] email failed', e)
   }
 
-  return NextResponse.json({ booking: { id: booking.id, status: booking.status, staff_name: booking.staff_name, services: booking.services, date: booking.date, time: booking.time, total: booking.total ?? null, manage_url: manageToken ? `/my-booking/${manageToken}` : null } })
+  return NextResponse.json({ booking: { id: booking.id, status: booking.status, staff_name: booking.staff_name, services: booking.services, date: booking.date, time: booking.time, total: booking.total ?? null, manage_url: manageToken ? `/my-booking/${manageToken}` : null, forms: forms.map((f) => f.name) } })
 }

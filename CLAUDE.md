@@ -787,3 +787,33 @@ Migration `20261130_insights_staff_pricing.sql` (after f; idempotent). Tests: `t
 - Rail sidebar: links and section buttons are fixed 36px squares centred in the 64px rail (section buttons used to sit left-aligned), lighter active shadow, bottom fade on the scrolling menu.
 - Homepage leads with the core: split hero (headline + tilted calendar + live queue card), jump bar of 8 core areas, chapters Appointments (animated drag demo, `CalendarDemo.tsx`), Online booking, Walk-in queue (dark band, interactive 4-step `QueueDemo.tsx`), Checkout, Clients, then Insights (count-up numbers), Staff, Inventory, locations, industries, setup, FAQ. Motion helpers in `components/marketing/Motion.tsx` (Reveal, CountUp); keyframes at the end of globals.css; all respect reduced motion.
 - Settings-level details (late hours, staff photos) are deliberately NOT marketed as features.
+
+## 44. PHONE IDENTITY IN EVERY COUNTRY (31 Dec 2026) — migration 20261231e_phone_identity.sql
+- **Signup, trial, pricing page and Stripe were removed on 27 Dec 2026** (SETUP.md §34): §12 Billing, §19 and the pricing notes above describe code that is no longer in the repo.
+- **One rule:** `public.phone_key()` = national number (no country code, no leading 0; Arabic digits accepted; null when there are no digits). TypeScript mirror: `lib/phone.ts` `phoneKey`. Change both together. Never compare phones with `slice(-10)`, raw digits or `.eq('client_phone', …)`. Postgres regex takes the longest alternative and JavaScript the first, so keep the country-code alternatives mutually exclusive.
+- Known limit: the country is not part of the key, so the same national number in two countries counts as one client.
+- Changing the rule means rebuilding `idx_*_phonekey` and `clients_owner_phonekey_unique` (the migration does both; the unique index is only created once no duplicates are left).
+- `booking_create`, `claim_due_reminders` and `complete_sale` were patched in place to use it.
+- **Duplicates:** `client_duplicates()` / `client_merge(keep, remove)` (needs `clients_delete` and all locations; same key only). Wallet moves through `wallet_post` so the ledger balances; audited as `clients_merged`. UI: `components/clients/DuplicateClients.tsx`. Never merge automatically.
+- `lib/client-lookup.ts` `lookupPhoneClient` is the phone lookup for the appointment and membership dialogs.
+
+## 45. TAX-INCLUSIVE PRICES (31 Dec 2026) — migration 20261231f_tax_inclusive.sql
+- `profiles.tax_inclusive` (default off), `tax_label`, `tax_number`. **An inclusive sale is stored BEFORE tax**, exactly like an exclusive one, so reports, P&L and commission need no special case. What the client saw is kept separately: `walk_ins.listed`, `listed_price` + `tax_divisor` on service lines, `listed_unit_price` on product lines. Never add tax-inclusive branches to reports.
+- Triggers convert lines on insert (`trg_a_line_before_tax`, must run before the pricing triggers, hence the `a`), and `walk_in_tax_apply` checks the figures. Browser and database disagreeing → `TAX_SETTINGS_CHANGED`, nothing saved. Mirror: `lib/checkout/tax.ts`; change both together.
+- Gift cards: `gift_cards.tax_included`, `walk_ins.tax_prepaid`, so a card taxed when sold isn't taxed again.
+- `booking_tax_note(slug)` gives the wording on the public pages. Renewals use `renewal_tax`.
+- The unique rule that blocked the same service twice in one bill was dropped.
+
+## 46. CONSULTATION AND CONSENT FORMS (31 Dec 2026) — migration 20261231g_consent_forms.sql
+- `form_templates` (questions in `fields`; `applies` manual | services | all; `repeat_rule` once | visit | months; version goes up when the content changes) and `client_forms` (token link; pending | signed | void | skipped). **A signed form is frozen** with its own copy of the questions (`trg_client_form_lock`); editing a template never changes signed ones. No direct table access, only functions.
+- Needed forms are created when a booking is first looked at (`booking_forms`), not by a trigger on appointments. A function can't see rows it just created in the same statement: fetch the ids first, then query.
+- **Health data:** permission `forms` (see/send) and `forms_manage` (edit, withdraw); erasing is owner only (`form_erase`). "Own appointments" people see only their own clients' forms; location rules apply. Answers must never go into emails, notifications or the audit log.
+- Public page `/form/[token]`, print `/print/form/[id]`, `/api/form/[token]`, `/api/forms/send`. UI: `/forms`, `components/forms/*`; pure logic `lib/forms.ts`. Links are included in the booking confirmation, reminders and the manage-booking page. Feature switch `forms`.
+
+## 47. EMAIL CAMPAIGNS (31 Dec 2026) — migration 20261231h_campaigns.sql
+- **Consent:** `clients.marketing_consent` (yes | no | null = never asked) changes only through functions; direct edits are ignored by `trg_client_consent_guard`. `marketing_optouts` (salon + email) outlives deleting, re-importing or merging the client. A client who unsubscribed can agree again but can't be set back to "not asked" (`CLIENT_UNSUBSCRIBED`). Audience rule `opted_in` (default) or `not_opted_out`, owner only.
+- `campaigns` (broadcast | birthday | win_back, one automatic of each kind per salon) and `campaign_sends` (own queue, not `email_outbox`; unique owner + dedupe_key). Permission `campaigns` also needs every location.
+- **Sending:** `lib/campaigns/run.ts` runs last inside `/api/cron/notifications`, after business emails, in batches of 100 through `sendEmailBatch`. An interrupted send is marked failed and **never sent again**. Limits: `campaign_limit()` 5,000 per salon per 30 days, `CAMPAIGN_DAILY_MAX` for the whole platform. `CAMPAIGN_EMAIL_FROM` separates the sender from booking emails (`sendEmail({ marketing: true })`).
+- Groups reuse the Clients page segments (`segmentsFor`); pure logic in `lib/campaigns/core.ts`. "Booked or came in within 30 days" is an observation, don't describe it as caused by the email.
+- Every campaign email has the salon's address (`ADDRESS_REQUIRED`) and an unsubscribe link: `/unsubscribe/offers/[token]` (opening it changes nothing, the button does) and one-click `/api/campaigns/unsubscribe`.
+- UI: `/campaigns`, `components/campaigns/*`; consent on the client profile; an unticked box on the booking page once the salon uses campaigns.

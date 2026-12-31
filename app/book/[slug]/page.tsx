@@ -17,7 +17,14 @@ const load = cache(async (slug: string): Promise<BookingPageData | null> => {
     console.error('[book] booking_page', error.message)
     return null
   }
-  return (data as BookingPageData | null) ?? null
+  const page = (data as BookingPageData | null) ?? null
+  if (page) {
+    // missing before the 31 Dec database update: just no note
+    const [{ data: tax }, { data: ask }] = await Promise.all([sb.rpc('booking_tax_note', { p_slug: slug }), sb.rpc('booking_marketing_ask', { p_slug: slug })])
+    page.business.ask_marketing = ask === true
+    page.business.tax_note = (tax as { label?: string } | null)?.label ?? null
+  }
+  return page
 })
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {

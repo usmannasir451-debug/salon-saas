@@ -8,6 +8,7 @@ import {
   addDays, addTime, bookingErrorMessage, buildIcs, formatDateLong, formatDuration, formatPrice, formatTime, hoursFor, staffDoesOnline, weekdayOf,
   type BookingPageData, type BookingResult, type BookingStaff, type PlanPart,
 } from '@/lib/booking'
+import { formsLine } from '@/lib/forms'
 import { choiceExtra, priceRange, questionsFor, quoteOptions, unitPrice, type BookingAnswers, type PricingSetup } from '@/lib/pricing'
 import { StaffAvatar } from '@/components/StaffAvatar'
 
@@ -44,6 +45,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
   const [perService, setPerService] = useState(false)
   const [staffBySvc, setStaffBySvc] = useState<Record<string, string | null>>({})
   const [policyOk, setPolicyOk] = useState(false)
+  const [marketing, setMarketing] = useState(false)   // never ticked for the client
   const [date, setDate] = useState<string | null>(null)
   const [slots, setSlots] = useState<Slot[] | null>(null)
   const [slotsError, setSlotsError] = useState(false)
@@ -65,6 +67,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
   const totalDuration = Math.max(5, chosen.reduce((a, s) => a + s.duration, 0) + extraMinutes)
   // booking page options (older databases: everything shown, choice optional)
   const showPrices = business.show_prices !== false
+  const taxNote = business.tax_note ? `Prices include ${business.tax_note === 'Tax' ? 'tax' : business.tax_note}` : null
   const showDurations = business.show_durations !== false
   const staffChoice = business.staff_choice ?? 'optional'
   const askStaff = staffChoice !== 'hidden'
@@ -157,7 +160,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
       const res = await fetch('/api/book', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, branchId, serviceIds, date, time: time.slot, ...form, policyOk,
+        body: JSON.stringify({ slug, branchId, serviceIds, date, time: time.slot, ...form, policyOk, marketing: marketing && !!form.email.trim(),
           // the people the chosen time was planned with (so the booking matches what was shown)
           ...(time.plan ? { staffIds: serviceIds.map((sid) => time.plan!.find((part) => part.service_ids.includes(sid))?.staff_id ?? null) } : { staffId: staffId ?? time.staff_id }),
           answers: Object.fromEntries(serviceIds.filter((id) => answers[id]).map((id) => [id, answers[id]])) }),
@@ -278,6 +281,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                   </div>
                 </div>
               )}
+              {showPrices && taxNote && <p className="mt-3 text-xs text-gray-500 lg:hidden">{taxNote}</p>}
               {serviceGroups.map(({ id: gid, name: gname, list }) => (
               <div key={gid || 'all'} className="mt-4">
                 {gname && <h2 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-gray-500">{gname}</h2>}
@@ -522,6 +526,12 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                 )}
                 <div className="flex justify-between rounded-lg bg-gray-50 px-3 py-2.5 text-sm lg:hidden"><span className="text-gray-600">{chosen.length} service{chosen.length > 1 ? 's' : ''}{showDurations ? ` · ${formatDuration(totalDuration)}` : ''}</span>{showPrices && <span className="font-semibold text-gray-900">{totalLabel}</span>}</div>
                 <input tabIndex={-1} aria-hidden="true" autoComplete="off" className="hidden" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
+                {business.ask_marketing && form.email.trim() && (
+                  <label className="flex items-start gap-3 text-sm text-gray-700">
+                    <input type="checkbox" className="mt-0.5 h-4 w-4" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} style={{ accentColor: brand }} />
+                    <span>Email me offers and news from {business.name}. You can unsubscribe at any time.</span>
+                  </label>
+                )}
                 <button disabled={submitting || (!!business.policy && !policyOk)} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg text-base font-semibold text-white disabled:opacity-60" style={{ background: brand }}>
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
                   {business.auto_confirm ? 'Confirm booking' : 'Request booking'}
@@ -545,6 +555,13 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                 {showPrices && result.total != null && Number(result.total) > 0 && <div className="flex justify-between gap-4"><dt className="text-gray-500">Price</dt><dd className="font-medium text-gray-900">{money(Number(result.total))}</dd></div>}
                 {(branch?.address || business.address) && <div className="flex justify-between gap-4"><dt className="text-gray-500">Where</dt><dd className="text-right font-medium text-gray-900">{branch?.name ? `${branch.name} · ` : ''}{branch?.address ?? business.address}</dd></div>}
               </dl>
+              {result.manage_url && !!result.forms?.length && (
+                <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-left text-sm text-amber-950">
+                  <p className="font-semibold">One more thing before your visit</p>
+                  <p className="mt-1">{formsLine(result.forms.map((name) => ({ name })))}</p>
+                  <a href={result.manage_url} className="mt-3 inline-flex h-11 items-center justify-center rounded-lg px-4 font-semibold text-white" style={{ background: brand }}>{result.forms.length === 1 ? 'Fill in the form' : 'Fill in the forms'}</a>
+                </div>
+              )}
               <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
                 <button onClick={downloadIcs} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800"><CalendarPlus className="h-4 w-4" /> Add to calendar</button>
                 {result.manage_url && <a href={result.manage_url} className="inline-flex h-11 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800">Change or cancel</a>}
@@ -579,7 +596,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                 {date && time && <div className="flex items-center gap-2"><CalendarPlus className="h-4 w-4 text-gray-400" /> {formatDateLong(date, business.locale)}, {formatTime(time.slot, business.time_format)}{isLate(time.slot) ? ' (after midnight)' : ''}</div>}
                 {branch && branches.length > 1 && <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-gray-400" /> {branch.name}</div>}
               </dl>
-              {chosen.length > 0 && showPrices && <div className="mt-4 flex justify-between border-t border-gray-100 pt-4 font-semibold text-gray-900"><span>Total</span><span>{totalLabel}</span></div>}
+              {chosen.length > 0 && showPrices && <div className="mt-4 flex justify-between border-t border-gray-100 pt-4 font-semibold text-gray-900"><span>Total{taxNote && <span className="block text-xs font-normal text-gray-500">{taxNote}</span>}</span><span>{totalLabel}</span></div>}
               {step !== 'details' && (
                 <button disabled={!canContinue} onClick={next} className="mt-5 h-11 w-full rounded-lg text-sm font-semibold text-white disabled:opacity-40" style={{ background: brand }}>Continue</button>
               )}

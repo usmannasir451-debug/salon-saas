@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
+import * as FM from '../lib/forms'
+import * as CP from '../lib/campaigns/core'
 import { mapRows, parseCsv, toCsv, headerKey } from '../lib/import/spec'
 import { readXlsx, excelDate } from '../lib/import/xlsx-read'
 import { stockText, changeFactor, unitFactor, perBuy, buyUnit } from '../lib/inventory'
@@ -139,6 +141,26 @@ async function main() {
   await t('phone identity ignores formatting', () => {
     assert.equal(cl.phoneKey('+92 300 1234567'), '3001234567'); assert.equal(cl.phoneKey('0300-1234567'), '3001234567')
     assert.equal(cl.phoneKey('(212) 555-0100'), '2125550100'); assert.equal(cl.phoneKey(''), null)
+  })
+  await t('one client per phone in every country, however it is typed', () => {
+    const same: [string, ...string[]][] = [
+      ['501234567', '050 123 4567', '+971 50 123 4567', '00971501234567', '971501234567', '+966 50 123 4567', '٠٥٠ ١٢٣ ٤٥٦٧'],
+      ['412345678', '0412 345 678', '+61 412 345 678', '61412345678'],
+      ['33123456', '3312 3456', '+974 3312 3456', '97433123456'],
+      ['91234567', '9123 4567', '+65 9123 4567'],
+      ['7911123456', '07911 123456', '+44 7911 123456', '+44 (0)7911 123456', '447911123456'],
+      ['2125550100', '(212) 555-0100', '+1 212 555 0100', '1-212-555-0100'],
+      ['3001234567', '0300 1234567', '+92 300 1234567', '923001234567', '0092 300 1234567'],
+      ['9876543210', '098765 43210', '+91 98765 43210', '919876543210'],
+      ['612345678', '06 12 34 56 78', '+33 6 12 34 56 78', '+31 6 12345678'],
+      ['0000000000', '0000000000'],
+    ]
+    for (const [key, ...forms] of same) for (const f of forms) assert.equal(cl.phoneKey(f), key, f)
+    for (const [key] of same) assert.equal(cl.phoneKey(key), key, `key of a key: ${key}`)
+    assert.equal(cl.phoneKey('+86 138 1234 5678'), cl.phoneKey('138 1234 5678'))
+    assert.equal(cl.phoneKey('+55 11 98765 4321'), cl.phoneKey('011 98765 4321'))
+    assert.notEqual(cl.phoneKey('050 123 4567'), cl.phoneKey('050 123 4568'))
+    assert.equal(cl.phoneKey('no phone'), null)
   })
   await t('WhatsApp uses the salon country code for local numbers', () => {
     assert.equal(cl.whatsappUrl('0300 1234567', '+92'), 'https://wa.me/923001234567')
@@ -513,6 +535,39 @@ async function main() {
       assert.equal(r.tax, 0)
       assert.equal(T.taxLabel('product', 10), 'Product tax (10%)')
     })
+    await t('tax inclusive: found inside the price, never added to it', () => {
+      const r = T.splitTax({ services: 120, products: 0, memberDiscount: 0, otherDeductions: 0, rates: { service: 20, product: 20 }, inclusive: true })
+      assert.deepEqual([r.serviceBase, r.serviceTax, r.tax], [100, 20, 20])
+      // 10% off 120 → 108 paid, 18 of it VAT; a 0% product carries none
+      const d = T.splitTax({ services: 120, products: 50, memberDiscount: 0, otherDeductions: 17, rates: { service: 20, product: 0 }, inclusive: true })
+      assert.deepEqual([d.serviceTax, d.productTax, d.serviceBase + d.serviceTax, d.productBase], [18, 0, 108, 45])
+      assert.equal(T.splitTax({ services: 30, products: 0, memberDiscount: 0, otherDeductions: 99, rates: { service: 5, product: 5 }, inclusive: true }).tax, 0)
+    })
+    await t('tax inclusive: before-tax amounts and tax always add up to the exact price, at every rate', () => {
+      for (const rate of [5, 8.875, 10, 13, 15, 16, 18, 20, 21, 25]) for (let c = 1; c <= 20000; c += 37) {
+        const price = c / 100, tax = T.taxOn(price, rate, true)
+        assert.ok(tax >= 0 && Math.abs(tax * 100 - Math.round(tax * 100)) < 1e-6)
+        assert.ok(Math.abs((price - tax) * (1 + rate / 100) - price) < 0.0076, `${price} @ ${rate}`)
+        const s = T.splitTax({ services: price, products: price * 2, memberDiscount: 0, otherDeductions: price / 3, rates: { service: rate, product: 5 }, inclusive: true })
+        const bill = Math.round((price * 3 - price / 3) * 100) / 100
+        assert.ok(Math.abs(s.serviceBase + s.productBase + s.tax - bill) < 0.0051, `${price} @ ${rate}: ${s.serviceBase + s.productBase + s.tax} vs ${bill}`)
+      }
+    })
+    await t('tax labels: the salon’s own tax name, and "Includes" when it is inside the price', () => {
+      assert.equal(T.taxLabel('service', 20, { name: 'VAT' }), 'VAT on services (20%)')
+      assert.equal(T.taxLabel('service', 20, { name: 'VAT', inclusive: true }), 'Includes VAT on services (20%)')
+      assert.equal(T.taxLabel('product', 5, { name: 'Tax', inclusive: true }), 'Includes product tax (5%)')
+    })
+    await t('receipt: included tax is listed after the total and never changes it; tax on top still comes before it', async () => {
+      const R = await import('../lib/receipt')
+      const base = { kind: 'sale', invoice_no: 1, created_at: '2026-12-31T10:00:00Z', timezone: 'UTC', currency: 'GBP', salon: {}, client: {}, staff: null, lines: [{ kind: 'service', name: 'Cut', qty: 1, unit: 120, amount: 120 }],
+        subtotal: 120, discount: 0, loyalty: 0, tip: 0, gift_card_used: 0, gift_card_code: null, cards_sold: [], payments: [], amount: 120, tendered: null, change: 0, status: 'paid', refund: null, settings: {}, tax_pct: 20, tax_label: 'VAT' }
+      const inc = R.receiptTotals({ ...base, total: 120, tax: 20, service_tax: 20, product_tax: 0, service_tax_rate: 20, product_tax_rate: 20, tax_inclusive: true, tax_number: 'GB123' } as never)
+      assert.deepEqual(inc.map((x) => x.label), ['Subtotal', 'Total', 'Includes VAT on services (20%)'])
+      const add = R.receiptTotals({ ...base, total: 144, tax: 24, service_tax: 24, product_tax: 0, service_tax_rate: 20, product_tax_rate: 20 } as never)
+      assert.deepEqual(add.map((x) => x.label), ['Subtotal', 'VAT on services (20%)', 'Total'])
+      assert.equal(R.taxNumberLine({ ...base, tax_number: 'GB123' } as never), 'VAT no. GB123')
+    })
   }
 
   // ── bulk import: file reading and column mapping ──
@@ -784,6 +839,113 @@ async function main() {
     assert.deepEqual(AP.deductionRows(base).map((r) => r.amount), [300, 5000])
     const comm = { ...base, pay_type: 'commission', base_pay: 0, attendance_deduction: 0, service_commission: 556, commission_clawback: -400, bonuses: 0, deductions: 0, advances: 0 } as import('../lib/ap').PayItem
     assert.deepEqual(AP.earningsRows(comm).map((r) => r.label), ['Service commission', 'Commission on refunded sales'])
+  })
+
+  // ── consultation and consent forms ──
+  await t('every starter form is complete and can be saved once services are chosen', () => {
+    for (const s of FM.STARTERS) {
+      const t2 = { ...s, service_ids: ['x'] }
+      assert.equal(FM.templateProblem(t2), null, s.name)
+      assert.equal(FM.templateProblem({ ...t2, service_ids: [] }), 'Choose the services that need this form')
+      assert.equal(new Set(s.fields.map((f) => f.id)).size, s.fields.length)
+      assert.ok(s.fields.some((f) => f.alert) && s.fields.length <= FM.MAX_FIELDS)
+    }
+  })
+  await t('forms: what stops a form being saved', () => {
+    const base = { name: 'A', fields: [] as FM.FormField[], consent_text: 'I agree', applies: 'manual' as const, service_ids: [], repeat_rule: 'once' as const, valid_months: null }
+    assert.equal(FM.templateProblem(base), null)
+    assert.match(FM.templateProblem({ ...base, name: ' ' })!, /name/)
+    assert.match(FM.templateProblem({ ...base, consent_text: ' ' })!, /question or the text/)
+    assert.match(FM.templateProblem({ ...base, fields: [{ id: 'a', type: 'single', label: 'Skin', options: [' '] }] })!, /Skin/)
+    assert.match(FM.templateProblem({ ...base, fields: [{ id: 'a', type: 'text', label: '' }] })!, /question 1/)
+    assert.match(FM.templateProblem({ ...base, repeat_rule: 'months', valid_months: 0 })!, /months/)
+  })
+  await t('forms: required answers and how answers read', () => {
+    const f: FM.FormField[] = [{ id: 'h', type: 'heading', label: 'H', required: true }, { id: 'a', type: 'yes_no', label: 'A', required: true }, { id: 'b', type: 'multi', label: 'B', required: true, options: ['x', 'y'] },
+      { id: 'c', type: 'text', label: 'C', required: true }, { id: 'd', type: 'date', label: 'D' }]
+    assert.deepEqual(FM.missingAnswers(f, {}), ['a', 'b', 'c'])
+    assert.deepEqual(FM.missingAnswers(f, { a: { yes: false }, b: [], c: '  ' }), ['b', 'c'])
+    assert.deepEqual(FM.missingAnswers(f, { a: { yes: false }, b: ['x'], c: 'ok' }), [])
+    assert.equal(FM.answerText(f[1], { yes: true, details: 'PPD' }), 'Yes: PPD')
+    assert.equal(FM.answerText(f[1], { yes: false }), 'No')
+    assert.equal(FM.answerText(f[1], undefined), '—')
+    assert.equal(FM.answerText(f[2], ['x', 'y']), 'x, y')
+    assert.equal(FM.answerText(f[4], '2026-05-01', () => '1 May 2026'), '1 May 2026')
+  })
+  await t('forms: wording, and messages that say nothing about health', () => {
+    assert.equal(FM.formsLine([]), '')
+    assert.match(FM.formsLine([{ name: 'A' }]), /“A” before your visit/)
+    assert.match(FM.formsLine([{ name: 'A' }, { name: 'B' }]), /these 2 forms.*A, B/)
+    assert.equal(FM.appliesText({ applies: 'services', service_ids: ['1', '2', '3', '4'] }, { 1: 'a', 2: 'b', 3: 'c', 4: 'd' }), 'a, b and 2 more')
+    assert.equal(FM.repeatText({ repeat_rule: 'months', valid_months: 12 }), 'Once a year')
+    assert.equal(FM.formErrorCode('FORM_NOT_FOUND'), 'FORM_NOT_FOUND')
+    assert.equal(FM.formErrorCode('NOT_FOUND'), 'NOT_FOUND')
+    assert.match(FM.formError('Could not find the function public.forms_list in the schema cache'), /database update/)
+    assert.equal(FM.formMessage('Glow', 'Sara', 'Colour', 'https://x/form/1'), 'Hi Sara, please fill in “Colour” before your visit to Glow. It takes a couple of minutes: https://x/form/1')
+  })
+  await t('forms permission: on for new branch managers and stylists, never for cashiers', () => {
+    const p = (n: string) => ROLE_TEMPLATES.find((r) => r.name === n)!.permissions
+    assert.ok(p('Branch manager').includes('forms_manage') && p('Stylist').includes('forms') && !p('Stylist').includes('forms_manage'))
+    assert.ok(!p('Cashier').includes('forms') && !p('Receptionist').includes('forms'))
+    assert.deepEqual(togglePerm([], 'forms_manage', true).sort(), ['forms', 'forms_manage'])
+    assert.deepEqual(togglePerm(['forms', 'forms_manage'], 'forms', false), [])
+  })
+
+  // ── email campaigns ──
+  const person = (over: Partial<CP.CampaignPerson> = {}): CP.CampaignPerson => ({ key: '7911000001', name: 'Sara Khan', phone: '07911000001', email: 'sara@x.co', birthday: null, first_visit: '2026-01-01', last_visit: '2026-10-01', visits: 4, spend: 100,
+    avg_ticket: 25, avg_gap_days: 30, no_shows: 0, upcoming: 0, service_ids: [], membership: null, package: null, consent: 'yes', emailable: true, last_campaign: null, ...over })
+  await t('campaigns: only clients who agreed, unless the owner includes those never asked; never a no', () => {
+    const people = [person(), person({ key: '2', email: 'b@x.co', consent: null }), person({ key: '3', email: 'c@x.co', consent: 'no' }), person({ key: '4', email: null, emailable: false }), person({ key: '5', email: ' SARA@x.co' })]
+    const strict = CP.audienceCount(people, { segment: 'all' }, '2026-12-31', 'opted_in')
+    assert.deepEqual([strict.group, strict.list.length, strict.noEmail, strict.saidNo, strict.notAsked], [5, 1, 1, 1, 1])
+    assert.deepEqual(CP.audienceCount(people, {}, '2026-12-31', 'not_opted_out').list.map((p) => p.key), ['7911000001', '2'])
+  })
+  await t('campaigns: groups follow the Clients page, narrowed by service', () => {
+    const people = [person({ service_ids: ['cut'] }), person({ key: '2', email: 'b@x.co', last_visit: '2026-12-20', service_ids: ['cut'] }), person({ key: '3', email: 'c@x.co', service_ids: [] })]
+    assert.deepEqual(CP.inAudience(people, { segment: 'lapsed' }, '2026-12-31').map((p) => p.key), ['7911000001', '3'])
+    assert.deepEqual(CP.inAudience(people, { segment: 'lapsed', service_id: 'cut' }, '2026-12-31').map((p) => p.key), ['7911000001'])
+  })
+  await t('campaigns: birthdays across the new year, leap days, and up to two days late', () => {
+    assert.equal(CP.birthdayDue('1990-01-02', '2026-12-30', 3), '2027-01-02')
+    assert.equal(CP.birthdayDue('1990-01-02', '2027-01-01', 3), '2027-01-02')
+    assert.equal(CP.birthdayDue('1990-01-02', '2027-01-02', 3), null)
+    assert.equal(CP.birthdayDue('1990-01-02', '2026-12-29', 3), null)
+    assert.equal(CP.birthdayDue('1990-12-31', '2027-01-01', 0), '2026-12-31')
+    assert.equal(CP.birthdayDue('1992-02-29', '2027-02-28', 0), '2027-02-28')
+    assert.equal(CP.birthdayDue('1992-02-29', '2028-02-29', 0), '2028-02-29')
+    assert.equal(CP.birthdayDue('20262-01-01', '2026-01-01', 0), null)
+    const base = { id: 'c', kind: 'birthday' as const, audience: {}, days_before: 3, inactive_days: 60, rule: 'opted_in' as const }
+    const a = CP.peopleFor({ ...base, today: '2026-12-30' }, [person({ birthday: '1990-01-02' })]), b = CP.peopleFor({ ...base, today: '2027-01-01' }, [person({ birthday: '1990-01-02' })])
+    assert.equal(a[0].dedupe, 'b:7911000001:2027')
+    assert.equal(a[0].dedupe, b[0].dedupe)   // the late run can't send a second one
+  })
+  await t('campaigns: win-back once per gap, not years later, not when booked or just emailed', () => {
+    const due = (over: Partial<CP.CampaignPerson>) => CP.winBackDue(person(over), '2026-12-31', 60)
+    assert.equal(due({ last_visit: '2026-11-01' }), true)      // 60 days
+    assert.equal(due({ last_visit: '2026-11-02' }), false)     // 59
+    assert.equal(due({ last_visit: '2026-10-02' }), false)     // 90: outside the window
+    assert.equal(due({ last_visit: '2026-11-01', upcoming: 1 }), false)
+    assert.equal(due({ last_visit: '2026-11-01', last_campaign: '2026-12-28T10:00:00Z' }), false)
+    assert.equal(due({ last_visit: null }), false)
+  })
+  await t('campaign email: names filled in, unsafe text escaped, unsubscribe and address always there', () => {
+    const base = { subject: 'Hi {first_name}', body: 'Hello {First_Name} <b>x</b>\n\nSee https://glow.co/a?b=1&c=2.', book_button: true, name: 'Sara Khan', salon_name: 'Glow & Co', salon_logo: null, salon_address: '1 High St', salon_phone: null, booking_slug: 'glow',
+      unsubscribe_url: 'https://s.co/unsubscribe/offers/t', site: 'https://s.co' }
+    const m = CP.buildCampaignEmail(base)
+    assert.equal(m.subject, 'Hi Sara')
+    assert.ok(m.html.includes('&lt;b&gt;x&lt;/b&gt;') && !m.html.includes('<b>x</b>'))
+    assert.ok(m.html.includes('href="https://glow.co/a?b=1&amp;c=2"'))
+    for (const x of [m.html, m.text]) assert.ok(x.includes('https://s.co/unsubscribe/offers/t') && x.includes('1 High St') && x.includes('https://s.co/book/glow'))
+    assert.ok(!CP.buildCampaignEmail({ ...base, booking_slug: null }).html.includes('Book now'))
+    assert.equal(CP.fillIn('Hi {first_name}', { name: null, salon: 'x' }), 'Hi there')
+    assert.equal(CP.fillIn('{first_name}', { name: '$& $1', salon: 'x' }), '$&')
+  })
+  await t('campaigns: what stops one being saved', () => {
+    for (const k of ['birthday', 'win_back'] as const) assert.equal(CP.draftProblem(CP.STARTER[k]), null)
+    assert.match(CP.draftProblem(CP.STARTER.broadcast)!, /subject/)
+    assert.match(CP.draftProblem({ ...CP.STARTER.birthday, body: 'Hi {name}' })!, /\{name\}/)
+    assert.match(CP.draftProblem({ ...CP.STARTER.win_back, inactive_days: 5 })!, /14/)
+    assert.ok(!ROLE_TEMPLATES.some((r) => r.permissions.includes('campaigns')) && !can({ role: 'manager' }, 'campaigns'))
   })
 
   console.log(`\n${passed} passed`)

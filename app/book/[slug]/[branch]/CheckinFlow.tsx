@@ -235,6 +235,7 @@ export default function CheckinFlow({ slug, branchSlug, data, kiosk }: { slug: s
               })}
               {services.length === 0 && <li className="p-5 text-center text-sm text-gray-500">No services are available for walk-ins here. Please ask at reception.</li>}
             </ul>
+            {showPrices && services.length > 0 && business.tax_note && <p className={`mt-2 text-gray-500 ${k ? 'text-base' : 'text-xs'}`}>Prices include {business.tax_note === 'Tax' ? 'tax' : business.tax_note}</p>}
           </section>
         )}
 

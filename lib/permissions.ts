@@ -29,12 +29,16 @@ export const PERMISSION_GROUPS: Group[] = [
       { key: 'clients_edit', label: 'Add and edit clients', hint: 'Includes importing from Excel' },
       { key: 'clients_delete', label: 'Delete clients', sensitive: true },
     ] },
+    { key: 'forms', label: 'Forms', page: { key: 'forms', label: 'See and send clients’ forms', hint: 'Includes health answers. People who only see their own bookings see only their own clients’ forms', sensitive: true }, actions: [
+      { key: 'forms_manage', label: 'Create and edit forms, mark signed ones as withdrawn' },
+    ] },
     { key: 'memberships', label: 'Memberships & packages', page: { key: 'memberships', label: 'See and sell memberships & packages' }, actions: [
       { key: 'memberships_manage', label: 'Create and edit plans & packages, cancel memberships' },
     ] },
     { key: 'gift_cards', label: 'Gift cards', page: { key: 'gift_cards', label: 'See and sell gift cards' }, actions: [
       { key: 'gift_cards_manage', label: 'Void and reverse gift cards', sensitive: true },
     ] },
+    { key: 'campaigns', label: 'Campaigns', page: { key: 'campaigns', label: 'Send marketing emails to clients', hint: 'Needs access to every location', sensitive: true }, actions: [] },
     { key: 'reviews', label: 'Reviews', page: { key: 'reviews', label: 'See reviews' }, actions: [] },
   ] },
   { group: 'Catalog', modules: [
@@ -110,17 +114,17 @@ export const ROLE_TEMPLATES: { name: string; description: string; permissions: s
     permissions: ['calendar', 'appointments', 'walkin', 'queue', 'orders', 'orders_details', 'clients', 'clients_edit', 'memberships', 'gift_cards', 'reviews'] },
   { name: 'Cashier', description: 'Takes payments. Sees today’s orders, can’t refund.', scope: 'all',
     permissions: ['calendar', 'appointments', 'walkin', 'queue', 'orders', 'clients', 'memberships', 'gift_cards'] },
-  { name: 'Branch manager', description: 'Runs a location: everything except users, settings, billing and payroll.', scope: 'all',
-    permissions: ALL_PERMS.map((p) => p.key).filter((k) => !['clients_delete', 'services_delete', 'attendance_settings', ...PAYROLL_KEYS].includes(k)) },
+  { name: 'Branch manager', description: 'Runs a location: everything except users, settings, campaigns and payroll.', scope: 'all',
+    permissions: ALL_PERMS.map((p) => p.key).filter((k) => !['clients_delete', 'services_delete', 'campaigns', 'attendance_settings', ...PAYROLL_KEYS].includes(k)) },
   { name: 'Payroll officer', description: 'Prepares pay: attendance history, pay runs, adjustments and payslips. Can’t approve or pay.', scope: 'all',
     permissions: ['attendance', 'attendance_reports', 'payroll', 'payroll_generate', 'payroll_adjust', 'payslips', 'payroll_reports'] },
-  { name: 'Stylist', description: 'Sees only the appointments assigned to them.', scope: 'own', permissions: ['calendar', 'appointments'] },
+  { name: 'Stylist', description: 'Sees only the appointments assigned to them, and those clients’ forms.', scope: 'own', permissions: ['calendar', 'appointments', 'forms'] },
 ]
 
 /** Older team members without a permission list: what their fixed role allowed. */
 const LEGACY: Partial<Record<UserRole, string[]>> = {
   // what the database also allows them (ap_can): attendance yes, its settings and all of payroll no
-  manager: ALL_PERMS.map((p) => p.key).filter((k) => k !== 'clients_delete' && k !== 'attendance_settings' && !PAYROLL_KEYS.includes(k)),
+  manager: ALL_PERMS.map((p) => p.key).filter((k) => k !== 'clients_delete' && k !== 'campaigns' && k !== 'forms' && k !== 'forms_manage' && k !== 'attendance_settings' && !PAYROLL_KEYS.includes(k)),
   regional_manager: ['dashboard', 'branches', 'reports_pnl', 'orders', 'orders_details'],
   receptionist: ['appointments', 'calendar', 'walkin', 'queue', 'orders', 'orders_details', 'gift_cards', 'clients', 'clients_edit', 'memberships'],
   cashier: ['appointments', 'calendar', 'walkin', 'queue', 'orders', 'orders_details', 'gift_cards', 'memberships'],

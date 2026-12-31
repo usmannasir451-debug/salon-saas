@@ -126,7 +126,7 @@ export const FEATURES: FeaturePage[] = [
     preview: 'booking',
     sections: [
       { title: 'Only real availability', body: 'Times come from your opening hours and your team’s actual calendar, so clients can never book a slot that is already taken — even if two people try at the same moment.', points: ['Opening hours per location', 'Minimum notice and how far ahead clients can book', 'Slot length you choose'] },
-      { title: 'Your brand, your rules', body: 'The page shows your logo and colour. Confirm bookings automatically or approve each one, choose which services and team members appear, and add a message such as your cancellation policy.', points: ['Auto-confirm or approve', 'Choose bookable services and staff', '“Anyone available” spreads bookings fairly'] },
+      { title: 'Your brand, your rules', body: 'The page shows your logo and name. Confirm bookings automatically or approve each one, choose which services and team members appear, and add a message such as your cancellation policy.', points: ['Auto-confirm or approve', 'Choose bookable services and staff', '“Anyone available” spreads bookings fairly'] },
       { title: 'Several services, the right people', body: 'Clients can book a colour with one stylist and a blow-dry with another in a single visit. SnipForce only offers the team members who actually do each service, and plans the times back to back.', points: ['Different team member per service', 'Only people who do the service are offered', 'Times planned back to back'] },
       { title: 'Nothing to re-type', body: 'Online bookings appear in Appointments and the calendar with an “Booked online” tag, new clients are added to your client list, and both you and the client get an email confirmation.', points: ['Instant notification', 'Email confirmations and reminders', 'Add-to-calendar for clients'] },
     ],
@@ -144,6 +144,8 @@ export const FEATURES: FeaturePage[] = [
     sections: [
       { title: 'Profiles that build themselves', body: 'Phone number is the key, so every booking and sale lands on the right profile without manual data entry.', points: ['Full visit history', 'Loyalty points earned and redeemed', 'Active memberships and packages'] },
       { title: 'A loyalty programme with no extra software', body: 'Choose what percentage of each bill becomes points and how long points last. Clients redeem them at checkout.', points: ['Configurable earn rate', 'Optional points expiry', 'Full transaction log'] },
+      { title: 'Consultation and consent forms', body: 'Clients answer your questions and sign on their own phone before the visit, or on your tablet when they arrive. Answers that need care are flagged on the booking, and a signed form can’t be changed afterwards.', points: ['Ask once, every visit or every few months', 'Linked to the services that need them', 'Only people you allow can read the answers'] },
+      { title: 'Emails that bring clients back', body: 'Send birthday and “we miss you” emails automatically, or write to a group such as regulars or clients who haven’t been in for 60 days. Only clients who agreed are emailed, unless you choose otherwise.', points: ['Birthday and win-back emails', 'Unsubscribe link in every email', 'See how many came back afterwards'] },
       { title: 'Your data, exportable', body: 'Export clients, appointments, expenses and payroll to CSV whenever you need to.', points: ['CSV export for your records', 'Profit & loss as PDF'] },
     ],
     related: ['memberships', 'appointments', 'reporting'],
@@ -194,7 +196,7 @@ export const FEATURES: FeaturePage[] = [
     sections: [
       { title: 'Central control, local focus', body: 'Owners and regional managers see every location; branch managers and front-desk staff can be restricted to their own.', points: ['Location filters across the product', 'Branch-restricted team logins', 'Regional manager role'] },
       { title: 'Access that follows the location', body: 'Give a user one location or several. They only see those locations — in every list, report and screen — and the system refuses anything outside them, even if someone edits a request by hand.', points: ['One or many locations per user', 'Enforced on the server, not just hidden', 'Each location with its own hours, queue and TV'] },
-      { title: 'Branded as your business', body: 'Upload your logo and choose your brand colour — your team sees your business, not ours.', points: ['Your logo and colour', 'Light and dark mode'] },
+      { title: 'Branded as your business', body: 'Upload your logo and it appears in the app, on your booking page, receipts and client emails.', points: ['Your logo and name', 'Light and dark mode'] },
       { title: 'Configured for your region', body: 'Currency, time zone, tax rate and date formats are settings, not code. SnipForce works the same in Dubai, London or Lahore.', points: ['Any currency and time zone', 'Local tax label and rate'] },
     ],
     related: ['staff', 'reporting', 'walk-in-queue'],
@@ -264,9 +266,9 @@ export const INDUSTRIES: Industry[] = [
   ], features: ['clients', 'appointments', 'reporting'] },
   { slug: 'med-spas', name: 'Med spas & clinics', short: 'High-value treatments', title: 'Organised operations for aesthetic clinics', intro: 'High-value treatments demand accurate records, clear packages and a team that knows exactly what they can access.', points: [
     { title: 'Role-based access', body: 'Front desk, practitioners and managers each see only what they need.' },
+    { title: 'Signed consent before treatment', body: 'Health questions and signatures collected on the client’s phone, with answers that need care flagged for the practitioner.' },
     { title: 'Treatment packages', body: 'Sell courses of treatments with expiry dates and automatic session tracking.' },
-    { title: 'Multi-location ready', body: 'Run several clinics with central reporting.' },
-  ], features: ['memberships', 'staff', 'multi-location'] },
+  ], features: ['clients', 'memberships', 'multi-location'] },
   { slug: 'massage-studios', name: 'Massage studios', short: 'Therapists and rooms', title: 'Simple software for massage studios', intro: 'Book therapists, sell packages and pay commission — without a complicated system.', points: [
     { title: 'Therapist schedules side by side', body: 'Staff view shows every therapist’s day in one screen.' },
     { title: 'Packages and memberships', body: 'Reward regular clients and smooth out revenue.' },
@@ -276,11 +278,12 @@ export const INDUSTRIES: Industry[] = [
 
 export const FAQ: { q: string; a: string }[] = [
   { q: 'How do I get started?', a: 'Book a demo. We walk you through SnipForce with your own services in mind, agree a plan that fits your locations and team, and set up your account with you. A guided setup then takes you through your business details, services and team — and everything can be changed later.' },
-  { q: 'Can I use SnipForce in my country and currency?', a: 'Yes. Currency, time zone, tax rate and date format are all settings. Your country is chosen when your account is set up, and SnipForce sets sensible defaults.' },
+  { q: 'Can I use SnipForce in my country and currency?', a: 'Yes. Currency, time zone, tax rate and date format are all settings, and your prices can include tax or have it added at checkout. Your country is chosen when your account is set up, and SnipForce sets sensible defaults.' },
   { q: 'Does SnipForce process card payments?', a: 'SnipForce records payments by method — cash, card terminal, bank transfer, wallets or anything you configure — and works alongside your existing card terminal.' },
   { q: 'What happens to my data if I stop using SnipForce?', a: 'Your data stays yours. You can export clients, appointments, expenses and payroll to CSV at any time.' },
-  { q: 'Can clients book online?', a: 'Yes. Every plan includes an online booking page with your logo and colours. Clients only see times that are genuinely free, and bookings go straight into your calendar.' },
+  { q: 'Can clients book online?', a: 'Yes. Every plan includes an online booking page with your logo and name. Clients only see times that are genuinely free, and bookings go straight into your calendar.' },
   { q: 'Does SnipForce send appointment reminders?', a: 'Yes — automatic email reminders before each appointment, sent from your salon’s name, whenever the client’s email is known. You choose how far ahead (2 hours to 2 days). Text and WhatsApp reminders are not available yet.' },
+  { q: 'Can clients sign consent forms?', a: 'Yes. You write the questions, or start from an example and adapt it. Clients fill the form in and sign on their phone or your tablet, and the signed copy stays on their profile. Our examples are a starting point, not legal or medical advice.' },
   { q: 'Can my staff have their own logins?', a: 'Yes — as many logins as you need, at no extra cost. Create your own roles (cashier, receptionist, manager…), choose exactly which pages each role can open, and limit each login to one or more locations.' },
   { q: 'Can walk-ins join a queue without an app?', a: 'Yes. Customers check in on a tablet at your salon or from a link or QR code, and get a private tracking link that updates live. There’s no app to install and no paid messaging — they can share the link to WhatsApp themselves.' },
   { q: 'How much does it cost?', a: 'It depends on how many locations and team members you have. Book a demo or contact us and we’ll give you a quote for your business.' },

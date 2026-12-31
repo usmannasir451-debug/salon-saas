@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState, useRef } from 'react'
-import { Bell, X, Check, Calendar, CreditCard, Star, Package, Cake } from 'lucide-react'
+import { Bell, X, Check, Calendar, CreditCard, Star, Package, Cake, FileSignature } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { createClient } from '@/lib/supabase/client'
 import { cn } from '@/lib/utils'
@@ -23,6 +23,7 @@ const typeIcon: Record<string, React.ElementType> = {
   new_review: Star,
   low_inventory: Package,
   staff_birthday: Cake,
+  form_signed: FileSignature,
 }
 
 const typeColor: Record<string, string> = {
@@ -31,6 +32,7 @@ const typeColor: Record<string, string> = {
   new_review: 'text-yellow-500 bg-yellow-50',
   low_inventory: 'text-orange-500 bg-orange-50',
   staff_birthday: 'text-pink-500 bg-pink-50',
+  form_signed: 'text-amber-700 bg-amber-50',
 }
 
 interface NotificationBellProps {

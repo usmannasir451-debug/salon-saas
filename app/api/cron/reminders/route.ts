@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import crypto from 'node:crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { sendReminderEmail, type AppointmentEmailData } from '@/lib/reminders'
+import { sendReminderEmail, waitingForms, type AppointmentEmailData } from '@/lib/reminders'
 import { emailConfigured } from '@/lib/email'
 
 export const runtime = 'nodejs'
@@ -53,7 +53,7 @@ async function run(request: Request) {
   // send in small parallel batches to stay well inside Resend's rate limits
   for (let i = 0; i < rows.length; i += 5) {
     const batch = rows.slice(i, i + 5)
-    const results = await Promise.all(batch.map((r) => sendReminderEmail(r)))
+    const results = await Promise.all(batch.map(async (r) => sendReminderEmail({ ...r, forms: await waitingForms(admin, r.manage_token) })))
     results.forEach((res, j) => (res.error ? failed.push(batch[j].appointment_id) : sent++))
   }
 

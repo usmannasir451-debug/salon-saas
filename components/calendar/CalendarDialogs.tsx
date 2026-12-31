@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { formatTime } from '@/lib/booking'
+import { phoneKey } from '@/lib/phone'
 import { apptDuration, isoAddDays, toMin, toTime, whatsappLink } from '@/lib/calendar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -14,6 +15,7 @@ import {
   Ban, CalendarClock, Check, Globe, Loader2, MapPin, MessageCircle, Pencil, Phone, Play, Receipt, Trash2, Undo2, User, UserCheck, UserX, XCircle,
 } from 'lucide-react'
 import type { AppointmentStatus } from '@/lib/types'
+import { AppointmentForms } from '@/components/forms/AppointmentForms'
 import {
   STATUS_STYLE, WEEKDAYS,
   type BizHours, type BlockedTime, type CalAppt, type CalBranch, type CalStaff, type StaffHours,
@@ -102,7 +104,7 @@ export function ApptDetailDialog(props: {
             <div className="flex items-center gap-3">
               <span className="flex size-11 shrink-0 items-center justify-center rounded-full bg-[#b4246e] text-sm font-semibold text-white">{initials}</span>
               <div className="min-w-0 flex-1">
-                <Link href={`/clients/${a.client_phone && a.client_phone.replace(/\D/g, '').length >= 5 ? (a.client_phone.replace(/\D/g, '').length >= 10 ? a.client_phone.replace(/\D/g, '').slice(-10) : a.client_phone.replace(/\D/g, '')) : encodeURIComponent(a.client_name)}`} className="block truncate text-[15px] font-semibold hover:underline">{a.client_name}</Link>
+                <Link href={`/clients/${(phoneKey(a.client_phone)?.length ?? 0) >= 5 ? phoneKey(a.client_phone) : encodeURIComponent(a.client_name)}`} className="block truncate text-[15px] font-semibold hover:underline">{a.client_name}</Link>
                 {a.client_phone && <a href={`tel:${a.client_phone.replace(/[^\d+]/g, '')}`} className="text-[13px] text-muted-foreground hover:text-foreground">{a.client_phone}</a>}
               </div>
               {wa && (
@@ -144,6 +146,8 @@ export function ApptDetailDialog(props: {
             )}
             {a.duration_override && <p className="mt-2 text-[12px] text-muted-foreground">Custom length: {dur} min</p>}
           </div>
+
+          <AppointmentForms appointmentId={a.id} clientName={a.client_name} clientPhone={a.client_phone} open={!closed} className="border-b border-[#efeef5] px-5 py-4 dark:border-white/8" />
 
           {(props.branchName || a.notes) && (
             <div className="space-y-3 px-5 py-4 text-sm">

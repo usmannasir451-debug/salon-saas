@@ -26,6 +26,8 @@ import {
 } from 'lucide-react'
 import { BulkImportDialog } from '@/components/import/BulkImportDialog'
 import { can } from '@/lib/permissions'
+import { phoneKey } from '@/lib/phone'
+import { DuplicateClients } from '@/components/clients/DuplicateClients'
 
 const SEGMENT_STYLE: Record<SegmentKey, { icon: React.ElementType; tint: string }> = {
   new: { icon: Sparkles, tint: 'bg-[#e0daf8] text-[#3c3591]' },
@@ -124,7 +126,7 @@ export default function ClientsPage() {
     const term = q.trim().toLowerCase()
     const digits = term.replace(/\D/g, '')
     let list = tagged.filter(({ r, s }) =>
-      (!term || (r.name ?? '').toLowerCase().includes(term) || (term.length >= 3 && !!r.email?.toLowerCase().includes(term)) || (digits.length >= 3 && (r.phone ?? '').replace(/\D/g, '').includes(digits))) &&
+      (!term || (r.name ?? '').toLowerCase().includes(term) || (term.length >= 3 && !!r.email?.toLowerCase().includes(term)) || (digits.length >= 3 && ((r.phone ?? '').replace(/\D/g, '').includes(digits) || ((phoneKey(term)?.length ?? 0) >= 6 && r.key.includes(phoneKey(term)!))))) &&
       (!segment || s.has(segment)) &&
       (!notSince || (r.last_visit !== null && daysBetween(r.last_visit, today) >= Number(notSince))) &&
       (!serviceId || r.service_ids.includes(serviceId)),
@@ -196,6 +198,8 @@ export default function ClientsPage() {
           </div>
         ))}
       </div>
+
+      <DuplicateClients onMerged={() => { void load() }} />
 
       {/* Smart segments */}
       <div>
@@ -371,7 +375,7 @@ function AddClientDialog({ open, onClose, onSaved }: { open: boolean; onClose: (
     if (error) { toast.error(error.message); return }
     toast.success('Client saved')
     setF({ name: '', phone: '', email: '', birthday: '', notes: '' })
-    onSaved(digits.length >= 10 ? digits.slice(-10) : digits)
+    onSaved(phoneKey(f.phone) ?? digits)
   }
   return (
     <Dialog open={open} onOpenChange={(o) => { if (!o) onClose() }}>

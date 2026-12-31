@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { CalendarClock, Check, Loader2, MapPin, Phone, XCircle } from 'lucide-react'
 import { formatDateLong, formatDuration, formatPrice, formatTime } from '@/lib/booking'
+import { formPath } from '@/lib/forms'
 
 export type ManageData = {
   business: { name: string; logo: string | null; color: string | null; phone: string | null; address: string | null; currency: string; locale: string
@@ -22,7 +23,9 @@ const ERR: Record<string, string> = {
   NOT_ALLOWED: 'This appointment can’t be changed online.',
 }
 
-export default function ManageBooking({ token, initial }: { token: string; initial: ManageData }) {
+export type BookingForm = { name: string; status: 'pending' | 'signed'; token: string | null }
+
+export default function ManageBooking({ token, initial, forms = [] }: { token: string; initial: ManageData; forms?: BookingForm[] }) {
   const [d, setD] = useState(initial)
   const [mode, setMode] = useState<'view' | 'move' | 'cancel'>('view')
   const [busy, setBusy] = useState(false)
@@ -87,6 +90,22 @@ export default function ManageBooking({ token, initial }: { token: string; initi
         </section>
 
         {msg && <p className={`mt-4 rounded-xl p-3 text-sm ${msg.ok ? 'bg-emerald-50 text-emerald-900' : 'bg-red-50 text-red-700'}`}>{msg.text}</p>}
+
+        {!cancelled && !done && forms.length > 0 && (
+          <section className="mt-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200">
+            <p className="font-semibold text-gray-900">{forms.some((f) => f.status === 'pending') ? 'Please fill in before your visit' : 'Your forms are done'}</p>
+            <ul className="mt-3 divide-y divide-gray-100">
+              {forms.map((f, i) => (
+                <li key={i} className="flex items-center justify-between gap-3 py-2.5 text-sm">
+                  <span className="font-medium text-gray-900">{f.name}</span>
+                  {f.status === 'pending' && f.token
+                    ? <a href={formPath(f.token)} className="inline-flex h-9 shrink-0 items-center rounded-lg px-4 font-semibold text-white" style={{ background: brand }}>Fill in</a>
+                    : <span className="flex shrink-0 items-center gap-1.5 text-emerald-700"><Check className="h-4 w-4" /> Signed</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
 
         {!cancelled && !done && mode === 'view' && (
           <div className="mt-4 grid gap-2">

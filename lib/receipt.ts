@@ -1,5 +1,6 @@
 import { formatMoney } from '@/lib/region'
 import { formatInvoiceNo } from '@/lib/checkout/sale'
+import { taxLabel, taxName } from '@/lib/checkout/tax'
 
 /** One receipt, as returned by receipt_data / public_receipt (20261211_orders_receipts.sql). */
 export type Receipt = {
@@ -17,9 +18,11 @@ export type Receipt = {
   subtotal: number; discount: number; loyalty: number; tax: number; tax_pct: number; total: number; tip: number
   /** split and rates as charged on the day (21 Dec update); null on older sales */
   service_tax?: number | null; product_tax?: number | null; service_tax_rate?: number | null; product_tax_rate?: number | null
+  /** true: the prices and total include the tax; false / missing: it was added on top (31 Dec update) */
+  tax_inclusive?: boolean; tax_label?: string | null; tax_number?: string | null
   gift_card_used: number; gift_card_code: string | null
-  cards_sold: { code: string; amount: number; tax: number; status: string }[]
-  packages_sold?: { kind: 'package' | 'membership'; name: string; amount: number; tax: number; rate: number | null; expires: string | null }[] | null
+  cards_sold: { code: string; amount: number; tax: number; tax_included?: boolean; status: string }[]
+  packages_sold?: { kind: 'package' | 'membership'; name: string; amount: number; tax: number; tax_included?: boolean; rate: number | null; expires: string | null }[] | null
   payments: { method: string; type: string; label: string; amount: number }[]
   amount: number
   tendered: number | null
@@ -61,6 +64,23 @@ export function receiptDate(r: Pick<Receipt, 'created_at' | 'timezone'>) {
   }
 }
 
+/** Tax lines of the sale itself, e.g. "VAT on services (20%)" or "Includes VAT on services (20%)". */
+function saleTaxRows(r: Receipt) {
+  const o = { name: r.tax_label, inclusive: !!r.tax_inclusive }
+  const rows: { label: string; value: string }[] = []
+  if (r.service_tax != null || r.product_tax != null) {
+    if (n(r.service_tax) > 0) rows.push({ label: taxLabel('service', n(r.service_tax_rate), o), value: money(r, n(r.service_tax)) })
+    if (n(r.product_tax) > 0) rows.push({ label: taxLabel('product', n(r.product_tax_rate), o), value: money(r, n(r.product_tax)) })
+  } else if (n(r.tax) > 0) rows.push({ label: `${taxName(r.tax_label) ?? 'Tax'}${n(r.tax_pct) ? ` (${n(r.tax_pct)}%)` : ''}`, value: money(r, r.tax) })
+  return rows
+}
+
+/** "VAT no. GB123456789", or null when the salon hasn't entered one. */
+export const taxNumberLine = (r: Receipt) => (r.tax_number ? `${taxName(r.tax_label) ?? 'Tax'} no. ${r.tax_number}` : null)
+
+/** Any tax on this receipt (sale, packages or gift cards). */
+export const receiptHasTax = (r: Receipt) => n(r.tax) > 0 || r.cards_sold.some((c) => n(c.tax) > 0) || (r.packages_sold ?? []).some((k) => n(k.tax) > 0)
+
 /** The money summary under the items, in the order printed. */
 export function receiptTotals(r: Receipt) {
   const rows: { label: string; value: string; strong?: boolean }[] = []
@@ -71,22 +91,22 @@ export function receiptTotals(r: Receipt) {
     rows.push({ label: 'Subtotal', value: money(r, r.subtotal) })
     if (n(r.discount) > 0) rows.push({ label: 'Discount', value: `-${money(r, r.discount)}` })
     if (n(r.loyalty) > 0) rows.push({ label: 'Loyalty points', value: `-${money(r, r.loyalty)}` })
-    if (r.service_tax != null || r.product_tax != null) {
-      if (n(r.service_tax) > 0) rows.push({ label: `Service tax${n(r.service_tax_rate) ? ` (${n(r.service_tax_rate)}%)` : ''}`, value: money(r, n(r.service_tax)) })
-      if (n(r.product_tax) > 0) rows.push({ label: `Product tax${n(r.product_tax_rate) ? ` (${n(r.product_tax_rate)}%)` : ''}`, value: money(r, n(r.product_tax)) })
-    } else if (n(r.tax) > 0) rows.push({ label: `Tax${n(r.tax_pct) ? ` (${n(r.tax_pct)}%)` : ''}`, value: money(r, r.tax) })
+    // on top: before the total, which adds it; already in the price: after the total, as information
+    if (!r.tax_inclusive) rows.push(...saleTaxRows(r))
     rows.push({ label: 'Total', value: money(r, r.total), strong: true })
+    if (r.tax_inclusive) rows.push(...saleTaxRows(r))
   }
   for (const c of r.cards_sold) rows.push({ label: `Gift card ${c.code}`, value: money(r, c.amount) })
   const cardTax = r.cards_sold.reduce((t, c) => t + n(c.tax), 0)
-  if (cardTax > 0) rows.push({ label: 'Tax on gift cards', value: money(r, cardTax) })
+  const name = taxName(r.tax_label) ?? 'Tax', inside = `Includes ${taxName(r.tax_label) ?? 'tax'}`
+  if (cardTax > 0) rows.push({ label: `${r.cards_sold.some((c) => c.tax_included) ? inside : name} on gift cards`, value: money(r, cardTax) })
   // packages / memberships bought in this order: taxed once, here (services used from them later aren't taxed again)
   const pkgs = r.packages_sold ?? []
   for (const k of pkgs) rows.push({ label: `${k.kind === 'membership' ? 'Membership' : 'Package'}: ${k.name}${k.expires ? ` (valid to ${k.expires})` : ''}`, value: money(r, n(k.amount)) })
   const pkgTax = pkgs.reduce((t, k) => t + n(k.tax), 0)
   if (pkgTax > 0) {
     const rates = [...new Set(pkgs.filter((k) => n(k.tax) > 0).map((k) => n(k.rate)))]
-    rows.push({ label: `Tax on packages${rates.length === 1 && rates[0] ? ` (${rates[0]}%)` : ''}`, value: money(r, pkgTax) })
+    rows.push({ label: `${pkgs.some((k) => k.tax_included) ? inside : name} on packages${rates.length === 1 && rates[0] ? ` (${rates[0]}%)` : ''}`, value: money(r, pkgTax) })
   }
   if (!isSale && (r.cards_sold.length + pkgs.length) > 1) rows.push({ label: 'Total', value: money(r, n(r.amount)), strong: true })
   if (n(r.tip) > 0) rows.push({ label: 'Tip', value: money(r, r.tip) })

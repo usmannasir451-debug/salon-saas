@@ -13,7 +13,7 @@ import { ROLE_LABELS, ROLE_NAV } from '@/lib/roles'
 import {
   LayoutDashboard, CalendarDays, CalendarRange, Scissors, Users, LogOut, Menu, X, UserSearch, Building2,
   UserCog, Settings, Zap, Receipt, Package, Wallet, BarChart2, TrendingUp, Star, Sun, Moon,
-  ClipboardList, Crown, LifeBuoy, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, Banknote, ListOrdered, Smartphone, Search, ChevronRight } from 'lucide-react'
+  ClipboardList, Crown, LifeBuoy, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, Banknote, ListOrdered, Smartphone, Search, ChevronRight, FileSignature, Megaphone } from 'lucide-react'
 import NotificationBell from '@/components/NotificationBell'
 import Topbar from '@/components/Topbar'
 
@@ -31,6 +31,8 @@ const PERM_TO_HREF: Record<string, string> = {
   performance: '/staff/performance',
   reviews: '/reviews',
   clients: '/clients',
+  forms: '/forms',
+  campaigns: '/campaigns',
   inventory: '/inventory',
   expenses: '/expenses',
   payroll: '/payroll',
@@ -81,7 +83,9 @@ export const allNavItems: NavItem[] = [
   { href: '/shifts', label: 'Shifts', icon: Banknote, group: 'Sales' },
   { href: '/gift-cards', label: 'Gift cards', icon: Gift, group: 'Sales' },
   { href: '/clients', label: 'Clients', icon: UserSearch, group: 'Clients' },
+  { href: '/forms', label: 'Forms', icon: FileSignature, group: 'Clients' },
   { href: '/memberships', label: 'Memberships', icon: Crown, group: 'Clients' },
+  { href: '/campaigns', label: 'Campaigns', icon: Megaphone, group: 'Clients' },
   { href: '/reviews', label: 'Reviews', icon: Star, group: 'Clients' },
   { href: '/services', label: 'Services', icon: Scissors, group: 'Catalog' },
   { href: '/inventory', label: 'Inventory', icon: Package, group: 'Catalog' },
@@ -121,6 +125,8 @@ function getEnabledHrefs(enabledModules: string[] | null | undefined): Set<strin
   // the queue is part of the core front desk (salons with a module list from before it existed keep it)
   hrefs.add('/queue')
   hrefs.add('/my-queue')
+  hrefs.add('/forms')
+  hrefs.add('/campaigns')
   return hrefs
 }
 
@@ -149,6 +155,8 @@ export function visibleNavItems(role: UserRole, permissions: string[] | null | u
   }
   // pages of features the salon switched off (Settings → Features)
   if (features?.gift_cards === false) allowedPaths = allowedPaths.filter((p) => p !== '/gift-cards')
+  if (features?.forms === false) allowedPaths = allowedPaths.filter((p) => p !== '/forms')
+  if (features?.campaigns === false) allowedPaths = allowedPaths.filter((p) => p !== '/campaigns')
   if (features?.shifts !== true) allowedPaths = allowedPaths.filter((p) => p !== '/shifts')
   // Attendance & Payroll is one menu item: it opens attendance, or payroll for people who only have payroll
   return allNavItems.filter((item) => allowedPaths.includes(item.href) && !(item.href === '/payroll' && allowedPaths.includes('/attendance')))

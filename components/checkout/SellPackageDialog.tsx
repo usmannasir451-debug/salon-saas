@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Loader2, Package, Crown } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
+import { taxOn } from '@/lib/checkout/tax'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
 /** A package or membership in the checkout cart. Tax is charged once, here, at the service tax rate. */
@@ -14,12 +15,8 @@ type Plan = { id: string; name: string; price: number; type: string; billing_per
 
 const PERIOD: Record<string, string> = { monthly: 'month', quarterly: 'quarter', yearly: 'year' }
 
-export function packageTax(price: number, serviceRate: number) {
-  return Math.round(price * serviceRate) / 100
-}
-
-export function SellPackageDialog({ open, onOpenChange, ownerId, serviceRate, money, onAdd }: {
-  open: boolean; onOpenChange: (o: boolean) => void; ownerId: string; serviceRate: number; money: (n: number) => string
+export function SellPackageDialog({ open, onOpenChange, ownerId, serviceRate, taxInclusive = false, money, onAdd }: {
+  open: boolean; onOpenChange: (o: boolean) => void; ownerId: string; serviceRate: number; taxInclusive?: boolean; money: (n: number) => string
   onAdd: (item: CartPackage) => void
 }) {
   const [loading, setLoading] = useState(false)
@@ -50,7 +47,7 @@ export function SellPackageDialog({ open, onOpenChange, ownerId, serviceRate, mo
     (list ?? []).map((x) => `${x.quantity ?? x.quantity_per_period ?? 1}× ${svcNames.get(x.service_id) ?? 'service'}`).join(', ')
 
   function add(item: Omit<CartPackage, 'key' | 'tax'>) {
-    onAdd({ ...item, key: `${item.kind}:${item.id}:${++seq.current}`, tax: packageTax(item.price, serviceRate) })
+    onAdd({ ...item, key: `${item.kind}:${item.id}:${++seq.current}`, tax: taxOn(item.price, serviceRate, taxInclusive) })
     onOpenChange(false)
   }
 
@@ -61,7 +58,7 @@ export function SellPackageDialog({ open, onOpenChange, ownerId, serviceRate, mo
       <DialogContent className="max-h-[88vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader><DialogTitle>Sell a package or membership</DialogTitle></DialogHeader>
         <p className="text-sm text-gray-500">
-          It starts for this order’s client once paid.{serviceRate > 0 ? ` Service tax (${serviceRate}%) is added now; services used from it later aren’t taxed again.` : ''}
+          It starts for this order’s client once paid.{serviceRate > 0 ? ` ${taxInclusive ? `The price includes tax (${serviceRate}%)` : `Service tax (${serviceRate}%) is added now`}; services used from it later aren’t taxed again.` : ''}
         </p>
         {loading ? <div className="flex justify-center py-10"><Loader2 className="size-5 animate-spin text-primary" /></div> : (
           <div className="space-y-4">

@@ -5,6 +5,7 @@ import { format } from 'date-fns'
 import { toast } from 'sonner'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { lookupPhoneClient } from '@/lib/client-lookup'
 import { formatMoney } from '@/lib/region'
 import { statusPatch, STATUS_WORD } from '@/lib/appointment-status'
 import { EMPTY_PRICING, loadPricingSetup, unitPrice, type PricingSetup } from '@/lib/pricing'
@@ -60,6 +61,7 @@ import {
 import { BrandLoader } from '@/components/brand/BrandLoader'
 import { StaffAvatar } from '@/components/StaffAvatar'
 import { useConfirm } from '@/components/ConfirmProvider'
+import { AppointmentForms } from '@/components/forms/AppointmentForms'
 
 type ServiceRef = { id: string; name: string; price: number; duration: number }
 
@@ -156,6 +158,7 @@ export default function AppointmentsPage() {
   const [pricing, setPricing] = useState<PricingSetup>(EMPTY_PRICING)
   const money = (n: number) => formatMoney(Number(n) || 0, currency, typeof navigator !== 'undefined' ? navigator.language : 'en-US')
   const [taxPercentage, setTaxPercentage] = useState(0)
+  const [taxInclusive, setTaxInclusive] = useState(false)
 
   type PhoneClientInfo = {
     name: string
@@ -168,26 +171,11 @@ export default function AppointmentsPage() {
   const phoneTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   const lookupPhone = useCallback(async (phone: string) => {
-    if (phone.replace(/\D/g, '').length < 7) { setPhoneClientInfo(null); return }
     setPhoneSearching(true)
-    const supabase = createClient()
-    const [clientRes, loyaltyRes, membershipRes] = await Promise.all([
-      supabase.from('appointments').select('client_name').eq('user_id', ownerId).eq('client_phone', phone).limit(1).maybeSingle(),
-      supabase.from('loyalty_transactions').select('amount, transaction_type').eq('user_id', ownerId).eq('client_phone', phone),
-      supabase.from('client_memberships').select('membership_plans(name)').eq('user_id', ownerId).eq('client_phone', phone).eq('status', 'active').limit(1).maybeSingle(),
-    ])
-    if (!clientRes.data) { setPhoneClientInfo(null); setPhoneSearching(false); return }
-    const allAppts = await supabase.from('appointments').select('id', { count: 'exact', head: true }).eq('user_id', ownerId).eq('client_phone', phone)
-    const pts = (loyaltyRes.data ?? []).reduce((sum, t) => t.transaction_type === 'earned' ? sum + t.amount : sum - t.amount, 0)
-    const mem = membershipRes.data?.membership_plans as { name?: string } | null
-    setPhoneClientInfo({
-      name: clientRes.data.client_name,
-      totalVisits: allAppts.count ?? 0,
-      loyaltyPoints: Math.max(0, pts),
-      activeMembership: mem?.name ?? null,
-    })
+    const found = await lookupPhoneClient(createClient(), phone)
+    setPhoneClientInfo(found && { name: found.name, totalVisits: found.totalVisits, loyaltyPoints: found.loyaltyPoints, activeMembership: found.activeMemberships[0] ?? null })
     setPhoneSearching(false)
-  }, [ownerId])
+  }, [])
 
   function handlePhoneChange(phone: string) {
     setForm(f => ({ ...f, client_phone: phone }))
@@ -231,6 +219,8 @@ export default function AppointmentsPage() {
     setSalonAddress(profileRes.data?.salon_address ?? '')
     setCurrency(profileRes.data?.salon_currency ?? 'PKR')
     setTaxPercentage(profileRes.data?.tax_percentage ?? 0)
+    supabase.from('profiles').select('tax_inclusive, tax_number').eq('id', ownerId).single()
+      .then(({ data, error }) => setTaxInclusive(!error && !!data?.tax_inclusive))
     setDeals((dealsRes.data as unknown as DealItem[]) ?? [])
     // which services each person does (23 Dec update; without it everyone does everything)
     supabase.from('staff_services').select('staff_id, service_id').eq('owner_id', ownerId).then(({ data, error }) => {
@@ -874,6 +864,7 @@ export default function AppointmentsPage() {
                               subtotal: serviceTotal || appt.services?.price || 0,
                               discountAmount: appt.discount_amount ?? 0,
                               taxPercentage,
+                              taxInclusive,
                               total: Math.max(0, (serviceTotal || appt.services?.price || 0) - (appt.discount_amount ?? 0)),
                               currency,
                             })}
@@ -912,6 +903,7 @@ export default function AppointmentsPage() {
               </DialogTitle>
             </DialogHeader>
 
+            {editingId && <AppointmentForms appointmentId={editingId} clientName={form.client_name} clientPhone={form.client_phone} open={!['completed', 'cancelled', 'no_show'].includes(form.status)} />}
             <form onSubmit={handleSave} className="space-y-4">
               <div className="space-y-1.5">
                 <Label htmlFor="clientName">Client Name *</Label>

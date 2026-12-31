@@ -8,6 +8,8 @@ export const FEATURES = {
   gift_cards: { label: 'Gift cards', hint: 'Sell gift cards, take them as payment, and the Gift cards page.', group: 'Checkout', default: true },
   wallet: { label: 'Client wallet', hint: 'Clients keep money with you: top up, pay from it at checkout, keep change in it. When off, balances still show on client profiles.', group: 'Checkout', default: true },
   shifts: { label: 'Shifts and cash drawer', hint: 'Open a shift with a starting float before taking payments, record cash in and out and tips paid to staff, then count the drawer when closing. While on, payments need an open shift.', group: 'Checkout', default: false },
+  forms: { label: 'Consultation and consent forms', hint: 'Clients answer health questions and sign before their visit, on their phone or your tablet. Set them up in Clients → Forms.', group: 'Bookings', default: true },
+  campaigns: { label: 'Email campaigns', hint: 'Birthday and win-back emails that send themselves, and one-off emails to a group of clients. Set them up in Clients → Campaigns.', group: 'Marketing', default: true },
   review_prompt: { label: 'Ask for a review after payment', hint: 'After the receipt is closed, the client can rate their stylist on screen.', group: 'Checkout', default: true },
 } as const
 

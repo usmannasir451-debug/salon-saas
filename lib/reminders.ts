@@ -2,6 +2,8 @@ import 'server-only'
 import { emailLayout, escapeHtml, detailsTable, sendEmail } from '@/lib/email'
 import { formatDateLong, formatTime } from '@/lib/booking'
 import { siteUrl } from '@/lib/site'
+import { formsLine } from '@/lib/forms'
+import type { SupabaseClient } from '@supabase/supabase-js'
 
 export type AppointmentEmailData = {
   client_name: string
@@ -23,6 +25,8 @@ export type AppointmentEmailData = {
   salon_logo_url?: string | null
   /** the appointment's private link: the client confirms, moves or cancels there */
   manage_token?: string | null
+  /** forms still to be filled in before the visit (names only, never answers) */
+  forms?: { name: string }[] | null
 }
 
 function when(d: AppointmentEmailData) {
@@ -32,6 +36,22 @@ function when(d: AppointmentEmailData) {
 /** "Confirm, change or cancel" button for client emails. */
 export function manageButton(token: string) {
   return `<p style="margin:18px 0 0"><a href="${siteUrl()}/my-booking/${encodeURIComponent(token)}" style="display:inline-block;background:#1f1d4f;color:#fff;text-decoration:none;font-weight:600;font-size:14px;padding:10px 18px;border-radius:10px">Confirm, change or cancel</a></p>`
+}
+
+/** "Please fill in …" for booking emails, with a button to the booking page where the forms are. */
+export function formsBlock(forms: { name: string }[] | null | undefined, manageToken: string | null | undefined) {
+  if (!forms?.length || !manageToken) return ''
+  return `<div style="margin:18px 0 0;padding:14px 16px;border:1px solid #e6e5ef;border-radius:12px;background:#faf9fd"><p style="margin:0">${escapeHtml(formsLine(forms))}</p>
+    <p style="margin:10px 0 0"><a href="${siteUrl()}/my-booking/${encodeURIComponent(manageToken)}" style="color:#3c3591;font-weight:600">${forms.length === 1 ? 'Fill in the form' : 'Fill in the forms'}</a></p></div>`
+}
+
+/** The forms a booking still needs. Works with any client: the booking's private link is the key. Never fails an email. */
+export async function waitingForms(sb: SupabaseClient, manageToken: string | null | undefined): Promise<{ name: string }[]> {
+  if (!manageToken) return []
+  try {
+    const { data } = await sb.rpc('manage_booking_forms', { p_token: manageToken })
+    return ((data ?? []) as { name: string; status: string }[]).filter((f) => f.status === 'pending').map((f) => ({ name: f.name }))
+  } catch { return [] }
 }
 
 function body(d: AppointmentEmailData, intro: string) {
@@ -47,6 +67,7 @@ function body(d: AppointmentEmailData, intro: string) {
       ['Where', [d.branch_name, where].filter(Boolean).join(' · ') || null],
       ['Phone', d.salon_phone],
     ])}
+    ${formsBlock(d.forms, d.manage_token)}
     ${d.manage_token ? manageButton(d.manage_token) : ''}
     <p style="font-size:13px;color:#6c6b86;margin-top:18px">${d.manage_token ? 'Or reply' : 'Need to change or cancel? Reply'} to this email${d.salon_phone ? ` or call ${escapeHtml(d.salon_phone)}` : ''}.</p>
     ${d.booking_slug ? `<p style="font-size:13px;margin-top:6px"><a href="${siteUrl()}/book/${encodeURIComponent(d.booking_slug)}" style="color:#3c3591">Book your next visit with ${escapeHtml(salon)} →</a></p>` : ''}`

@@ -5,6 +5,7 @@ import { format } from 'date-fns'
 import { Download, Printer, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { formatInvoiceNo } from '@/lib/checkout/sale'
+import { taxOn } from '@/lib/checkout/tax'
 import {
   Dialog,
   DialogContent,
@@ -31,6 +32,8 @@ export interface InvoiceData {
   taxPercentage?: number
   /** Tax already calculated at checkout. When set, `total` already includes it. */
   taxAmount?: number
+  /** the prices already include the tax: shown as information, never added */
+  taxInclusive?: boolean
   total: number
   /** tip on top of the total (not part of the sale) */
   tipAmount?: number
@@ -59,11 +62,14 @@ function billLabel(data: InvoiceData, grand: number) { return paymentLines(data,
 
 function taxAndGrandTotal(data: InvoiceData): { tax: number; grand: number } {
   if (data.taxAmount != null) return { tax: data.taxAmount, grand: data.total }
+  if (data.taxInclusive) return { tax: taxOn(data.total, data.taxPercentage ?? 0, true), grand: data.total }
   const tax = data.taxPercentage && data.taxPercentage > 0
     ? (data.subtotal - (data.discountAmount ?? 0)) * (data.taxPercentage / 100)
     : 0
   return { tax, grand: data.total + tax }
 }
+
+const taxText = (d: InvoiceData) => `${d.taxInclusive ? 'Includes tax' : 'Tax'}${d.taxPercentage ? ` (${d.taxPercentage}%)` : ''}`
 
 const invoiceLabel = (d: InvoiceData) => (d.invoiceNo ? formatInvoiceNo(d.invoiceNo) : `#${d.id.slice(-8).toUpperCase()}`)
 
@@ -150,7 +156,7 @@ function InvoicePrintArea({ data }: { data: InvoiceData }) {
         )}
         {tax > 0 && (
           <div className="flex justify-between text-gray-600">
-            <span>{data.taxPercentage ? `Tax (${data.taxPercentage}%)` : 'Tax'}</span>
+            <span>{taxText(data)}</span>
             <span>{formatMoney(tax, currency)}</span>
           </div>
         )}
@@ -303,7 +309,7 @@ export default function InvoiceModal({ open, onClose, data }: InvoiceModalProps)
       rows.push([`Discount${data.discountLabel ? ` (${data.discountLabel})` : ''}`, `-${formatMoney(data.discountAmount!, currency)}`])
     }
     if (tax > 0) {
-      rows.push([data.taxPercentage ? `Tax (${data.taxPercentage}%)` : 'Tax', formatMoney(tax, currency)])
+      rows.push([taxText(data), formatMoney(tax, currency)])
     }
 
     doc.setFont('helvetica', 'normal')

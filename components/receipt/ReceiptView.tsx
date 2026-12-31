@@ -1,5 +1,5 @@
 import { formatInvoiceNo } from '@/lib/checkout/sale'
-import { money, receiptDate, receiptPayments, receiptTotals, type Paper, type Receipt } from '@/lib/receipt'
+import { money, receiptDate, receiptHasTax, receiptPayments, receiptTotals, taxNumberLine, type Paper, type Receipt } from '@/lib/receipt'
 
 /** SnipForce mark in one colour (prints cleanly on thermal paper). */
 function Mark({ size = 12 }: { size?: number }) {
@@ -39,6 +39,7 @@ export function ReceiptView({ r, paper = '80', showLogo = true, duplicate = fals
         {r.salon.branch && <p>{r.salon.branch}</p>}
         {r.salon.address && <p>{r.salon.address}</p>}
         {r.salon.phone && <p>{r.salon.phone}</p>}
+        {taxNumberLine(r) && <p>{taxNumberLine(r)}</p>}
       </div>
       {duplicate && <p className="mt-[1.5mm] border border-black py-[0.5mm] text-center font-semibold tracking-wide">DUPLICATE COPY</p>}
       {hr}
@@ -86,9 +87,10 @@ function A4Invoice({ r, showLogo, duplicate }: { r: Receipt; showLogo: boolean; 
           {r.salon.address && <p className="whitespace-pre-line">{r.salon.address}</p>}
           {r.salon.phone && <p>{r.salon.phone}</p>}
           {r.salon.email && <p>{r.salon.email}</p>}
+          {taxNumberLine(r) && <p>{taxNumberLine(r)}</p>}
         </div>
         <div className="text-right">
-          <p className="text-[18pt] font-semibold">{r.kind === 'refund' ? 'Refund' : 'Invoice'}</p>
+          <p className="text-[18pt] font-semibold">{r.kind === 'refund' ? 'Refund' : r.tax_number && receiptHasTax(r) ? 'Tax invoice' : 'Invoice'}</p>
           {duplicate && <p className="font-semibold tracking-wide">Duplicate copy</p>}
           <p className="font-semibold">{formatInvoiceNo(r.invoice_no)}</p>
           <p>{receiptDate(r)}</p>

@@ -18,7 +18,12 @@ const load = cache(async (slug: string, branch: string): Promise<CheckinPageData
     console.error('[checkin] checkin_page', error.message)
     return null
   }
-  return (data as CheckinPageData | null) ?? null
+  const page = (data as CheckinPageData | null) ?? null
+  if (page) {
+    const { data: tax } = await sb.rpc('booking_tax_note', { p_slug: slug })
+    page.business.tax_note = (tax as { label?: string } | null)?.label ?? null
+  }
+  return page
 })
 
 type Params = { params: Promise<{ slug: string; branch: string }>; searchParams: Promise<{ kiosk?: string }> }
