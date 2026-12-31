@@ -5,12 +5,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { ArrowLeft, Check, CalendarPlus, Clock, Loader2, MapPin, Phone, User, Users } from 'lucide-react'
 import {
-  addDays, addTime, bookingErrorMessage, buildIcs, formatDateLong, formatDuration, formatPrice, formatTime, hoursFor, staffDoesOnline, weekdayOf,
+  addDays, addTime, BOOKING_ERRORS, bookingErrorMessage, buildIcs, formatPrice, hoursFor, staffDoesOnline, weekdayOf,
   type BookingPageData, type BookingResult, type BookingStaff, type PlanPart,
 } from '@/lib/booking'
-import { formsLine } from '@/lib/forms'
 import { choiceExtra, priceRange, questionsFor, quoteOptions, unitPrice, type BookingAnswers, type PricingSetup } from '@/lib/pricing'
 import { StaffAvatar } from '@/components/StaffAvatar'
+import { LanguageSwitch } from '@/components/LanguageSwitch'
+import { clientText, type ClientLang } from '@/lib/client-i18n'
 
 type Step = 'services' | 'staff' | 'time' | 'details' | 'done'
 type Slot = { slot: string; staff_id: string; plan?: PlanPart[] }
@@ -26,7 +27,9 @@ function initials(name: string): string {
 // One SnipForce identity on every booking page (salons no longer pick a brand colour)
 const BRAND = '#3c3591'
 
-export default function BookingFlow({ slug, data, initialBranchId }: { slug: string; data: BookingPageData; initialBranchId?: string | null }) {
+export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', canSwitch = false }: { slug: string; data: BookingPageData; initialBranchId?: string | null; lang?: ClientLang; canSwitch?: boolean }) {
+  const L = useMemo(() => clientText(lang), [lang])
+  const { t } = L
   const { business, branches, services, staff, hours } = data
   // Optional pricing layers: price by stylist level, and questions that add price/time
   const setup: PricingSetup = useMemo(() => ({
@@ -35,7 +38,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
     staffLevels: Object.fromEntries(staff.map((s) => [s.id, s.level_id ?? null])),
     questions: (data.questions ?? []).map((q) => ({ ...q, choices: q.choices.map((c) => ({ ...c, price_delta: Number(c.price_delta), duration_delta: Number(c.duration_delta) })) })),
   }), [business.level_pricing, data.level_prices, data.questions, staff])
-  const money = (n: number) => formatPrice(n, business.currency, business.locale)
+  const money = (n: number) => formatPrice(n, business.currency, L.locale(business.locale))
   const brand = BRAND
   const [step, setStep] = useState<Step>('services')
   const [branchId, setBranchId] = useState<string | null>((initialBranchId && branches.some((b) => b.id === initialBranchId) ? initialBranchId : null) ?? branches[0]?.id ?? null)
@@ -67,7 +70,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
   const totalDuration = Math.max(5, chosen.reduce((a, s) => a + s.duration, 0) + extraMinutes)
   // booking page options (older databases: everything shown, choice optional)
   const showPrices = business.show_prices !== false
-  const taxNote = business.tax_note ? `Prices include ${business.tax_note === 'Tax' ? 'tax' : business.tax_note}` : null
+  const taxNote = business.tax_note ? t('Prices include {tax}', { tax: business.tax_note === 'Tax' ? t('tax') : business.tax_note }) : null
   const showDurations = business.show_durations !== false
   const staffChoice = business.staff_choice ?? 'optional'
   const askStaff = staffChoice !== 'hidden'
@@ -167,7 +170,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
       })
       const json = await res.json()
       if (!res.ok) {
-        setError(json.error ?? bookingErrorMessage(null))
+        setError(t(BOOKING_ERRORS[json.code as string] ?? json.error ?? bookingErrorMessage(null)))
         if (json.code === 'SLOT_TAKEN') { setStep('time'); setTime(null) }
         if (json.code === 'OPTIONS_REQUIRED') setStep('services')
         if (json.code === 'STAFF_REQUIRED') setStep(askStaff ? 'staff' : 'time')
@@ -176,7 +179,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
       setResult(json.booking as BookingResult)
       setStep('done')
     } catch {
-      setError('Network error — please check your connection and try again.')
+      setError(t('Network error — please check your connection and try again.'))
     } finally {
       setSubmitting(false)
     }
@@ -208,13 +211,13 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
   const next = () => setStep(steps[Math.min(steps.indexOf(step) + 1, steps.length - 1)])
   const back = () => setStep(steps[Math.max(steps.indexOf(step) - 1, 0)])
   const stepIndex = steps.indexOf(step)
-  const stepLabels: Record<string, string> = { services: 'Services', staff: 'Team member', time: 'Date & time', details: 'Your details' }
+  const stepLabels: Record<string, string> = { services: t('Services'), staff: t('Team member'), time: t('Date & time'), details: t('Your details') }
 
   // services under their categories (uncategorised last; no headings when the salon has no categories)
   const cats = data.categories ?? []
   const serviceGroups = cats.length
     ? [...cats.map((c) => ({ id: c.id, name: c.name, list: services.filter((x) => x.category_id === c.id) })),
-       { id: '', name: 'More services', list: services.filter((x) => !x.category_id || !cats.some((c) => c.id === x.category_id)) }].filter((g) => g.list.length)
+       { id: '', name: t('More services'), list: services.filter((x) => !x.category_id || !cats.some((c) => c.id === x.category_id)) }].filter((g) => g.list.length)
     : [{ id: '', name: '', list: services }]
 
   // times come in opening order; once the clock goes back, it's after midnight (still this day's opening — 27 Dec)
@@ -227,7 +230,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
   const evening = sameDay.filter((s) => s.slot >= '17:00')
 
   return (
-    <div className="min-h-screen bg-[#f7f7fa]" style={{ ['--brand' as string]: brand }}>
+    <div dir={L.dir} lang={lang} className="min-h-screen bg-[#f7f7fa]" style={{ ['--brand' as string]: brand }}>
       <div ref={topRef} />
       {/* Header */}
       <header className="relative overflow-hidden bg-[radial-gradient(700px_260px_at_90%_0%,#e2d4f6_0%,transparent_65%),radial-gradient(600px_240px_at_10%_0%,#f7cfe0_0%,transparent_60%)] bg-white">
@@ -237,15 +240,15 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
             : <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gradient-to-br from-[#4a41b0] to-[#1f1d4f] text-sm font-bold text-white shadow-[0_8px_20px_-8px_rgb(31_29_79/0.6)]">{initials(business.name)}</div>}
           <div className="min-w-0">
             <p className="truncate text-lg font-semibold tracking-tight text-[#17163a]">{business.name}</p>
-            <p className="truncate text-[13px] text-[#6c6b86]">{branch?.address ?? business.address ?? 'Book an appointment'}</p>
+            <p className="truncate text-[13px] text-[#6c6b86]">{branch?.address ?? business.address ?? t('Book an appointment')}</p>
           </div>
-          <span className="ml-auto hidden rounded-full bg-white/70 px-3 py-1 text-xs font-medium text-[#3c3591] ring-1 ring-[#e2dcf5] backdrop-blur sm:inline">Online booking</span>
+          {canSwitch ? <LanguageSwitch lang={lang} className="ms-auto" /> : <span className="ms-auto hidden rounded-full bg-white/70 px-3 py-1 text-xs font-medium text-[#3c3591] ring-1 ring-[#e2dcf5] backdrop-blur sm:inline">{t('Online booking')}</span>}
         </div>
       </header>
 
       {step !== 'done' && (
         <div className="mx-auto max-w-5xl px-4 pt-5">
-          <ol className={`grid gap-2 ${steps.length === 4 ? 'grid-cols-4' : 'grid-cols-3'}`} aria-label="Booking progress">
+          <ol className={`grid gap-2 ${steps.length === 4 ? 'grid-cols-4' : 'grid-cols-3'}`} aria-label={t('Booking progress')}>
             {steps.map((k) => stepLabels[k]).map((l, i) => (
               <li key={l} className="flex flex-col gap-1.5">
                 <span className="h-1 rounded-full" style={{ background: i <= stepIndex ? brand : '#e6e5ef' }} />
@@ -259,20 +262,20 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
       <div className="mx-auto grid max-w-5xl gap-6 px-4 pb-32 pt-5 lg:grid-cols-[1fr_320px] lg:pb-12">
         <main className="min-w-0">
           {step !== 'services' && step !== 'done' && (
-            <button onClick={back} className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900"><ArrowLeft className="h-4 w-4" /> Back</button>
+            <button onClick={back} className="mb-3 inline-flex items-center gap-1 text-sm text-gray-500 hover:text-gray-900"><ArrowLeft className="h-4 w-4 rtl:-scale-x-100" /> {t('Back')}</button>
           )}
 
           {step === 'services' && (
             <section>
-              <h1 className="text-xl font-bold text-gray-900">Choose your services</h1>
-              {business.note && <p className="mt-2 rounded-lg bg-white p-3 text-sm text-gray-600 ring-1 ring-gray-200">{business.note}</p>}
+              <h1 className="text-xl font-bold text-gray-900">{t('Choose your services')}</h1>
+              {business.note && <p dir="auto" className="mt-2 rounded-lg bg-white p-3 text-sm text-gray-600 ring-1 ring-gray-200">{business.note}</p>}
               {branches.length > 1 && (
                 <div className="mt-4">
-                  <p className="mb-2 text-sm font-medium text-gray-700">Location</p>
+                  <p className="mb-2 text-sm font-medium text-gray-700">{t('Location')}</p>
                   <div className="grid gap-2 sm:grid-cols-2">
                     {branches.map((b) => (
                       <button key={b.id} onClick={() => { setBranchId(b.id); setDate(null) }} aria-pressed={branchId === b.id}
-                        className="flex items-start gap-2 rounded-xl border bg-white p-3 text-left text-sm"
+                        className="flex items-start gap-2 rounded-xl border bg-white p-3 text-start text-sm"
                         style={{ borderColor: branchId === b.id ? brand : '#e6e5ef', boxShadow: branchId === b.id ? `0 0 0 1px ${brand}` : undefined }}>
                         <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />
                         <span><span className="block font-semibold text-gray-900">{b.name}</span>{b.address && <span className="text-gray-500">{b.address}</span>}</span>
@@ -290,19 +293,19 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                   const on = serviceIds.includes(s.id)
                   return (
                     <li key={s.id}>
-                      <button onClick={() => toggleService(s.id)} aria-pressed={on} className="flex w-full items-center gap-3 px-4 py-3.5 text-left hover:bg-gray-50">
+                      <button onClick={() => toggleService(s.id)} aria-pressed={on} className="flex w-full items-center gap-3 px-4 py-3.5 text-start hover:bg-gray-50">
                         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md border" style={{ background: on ? brand : 'white', borderColor: on ? brand : '#d1d5db' }}>
                           {on && <Check className="h-3.5 w-3.5 text-white" />}
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block font-medium text-gray-900">{s.name}</span>
-                          {showDurations && <span className="text-sm text-gray-500">{formatDuration(s.duration)}</span>}
-                          {s.description && <span className="mt-0.5 block text-[13px] leading-snug text-gray-500 line-clamp-2">{s.description}</span>}
+                          {showDurations && <span className="text-sm text-gray-500">{L.duration(s.duration)}</span>}
+                          {s.description && <span className="mt-0.5 block text-[13px] leading-snug text-gray-500 line-clamp-2"><bdi>{s.description}</bdi></span>}
                         </span>
                         {showPrices && <span className="text-sm font-semibold text-gray-900">{(() => {
                           const r = priceRange(setup, s, ableFor(s.id).map((p) => p.id))
-                          if (r.max <= 0) return 'Free'
-                          return r.max > r.min ? `from ${money(r.min)}` : money(r.min)
+                          if (r.max <= 0) return t('Free')
+                          return r.max > r.min ? t('from {price}', { price: money(r.min) }) : money(r.min)
                         })()}</span>}
                       </button>
                       {on && questionsFor(setup, s.id).length > 0 && (
@@ -311,21 +314,21 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                             const picked = answers[s.id]?.[q.id] ?? []
                             return (
                               <fieldset key={q.id}>
-                                <legend className="mb-1.5 text-sm font-medium text-gray-800">{q.label}{q.required ? '' : <span className="font-normal text-gray-400"> (optional)</span>}{q.kind === 'multi' && <span className="font-normal text-gray-400"> · pick any</span>}</legend>
+                                <legend className="mb-1.5 text-sm font-medium text-gray-800"><bdi>{q.label}</bdi>{q.required ? '' : <span className="font-normal text-gray-400"> {t('(optional)')}</span>}{q.kind === 'multi' && <span className="font-normal text-gray-400"> · {t('pick any')}</span>}</legend>
                                 <div className="flex flex-wrap gap-2">
                                   {q.choices.map((c) => {
                                     const sel = picked.includes(c.id)
-                                    const extra = showPrices ? choiceExtra(c, money) : (c.duration_delta && showDurations ? `${c.duration_delta > 0 ? '+' : '−'}${Math.abs(c.duration_delta)} min` : null)
+                                    const extra = showPrices ? choiceExtra(c, money, L.minutes) : (c.duration_delta && showDurations ? `${c.duration_delta > 0 ? '+' : '−'}${L.minutes(Math.abs(c.duration_delta))}` : null)
                                     return (
                                       <button key={c.id} type="button" onClick={() => answer(s.id, q, c.id)} aria-pressed={sel}
-                                        className="rounded-lg border bg-white px-3 py-1.5 text-left text-sm"
+                                        className="rounded-lg border bg-white px-3 py-1.5 text-start text-sm"
                                         style={{ borderColor: sel ? brand : '#e6e5ef', boxShadow: sel ? `0 0 0 1px ${brand}` : undefined }}>
-                                        <span className="font-medium text-gray-900">{c.label}</span>{extra && <span className="ml-1.5 text-xs text-gray-500">{extra}</span>}
+                                        <span className="font-medium text-gray-900">{c.label}</span>{extra && <span className="ms-1.5 text-xs text-gray-500">{extra}</span>}
                                       </button>
                                     )
                                   })}
                                 </div>
-                                {q.required && picked.length === 0 && <p className="mt-1 text-xs text-amber-700">Please choose one to continue</p>}
+                                {q.required && picked.length === 0 && <p className="mt-1 text-xs text-amber-700">{t('Please choose one to continue')}</p>}
                               </fieldset>
                             )
                           })}
@@ -342,47 +345,47 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
 
           {step === 'staff' && (
             <section>
-              <h1 className="text-xl font-bold text-gray-900">Who would you like?</h1>
+              <h1 className="text-xl font-bold text-gray-900">{t('Who would you like?')}</h1>
               {eachMode ? (
                 <>
-                  <p className="mt-1 text-sm text-gray-500">{needEach ? 'These services are done by different team members — choose for each, or leave it to us.' : 'Choose a team member for each service.'}</p>
+                  <p className="mt-1 text-sm text-gray-500">{needEach ? t('These services are done by different team members — choose for each, or leave it to us.') : t('Choose a team member for each service.')}</p>
                   <div className="mt-4 space-y-4">
                     {chosen.map((s) => {
                       const able = ableFor(s.id)
                       const pick = staffBySvc[s.id] ?? null
                       return (
                         <div key={s.id} className="rounded-xl border border-gray-200 bg-white p-4">
-                          <p className="font-semibold text-gray-900">{s.name}{showDurations && <span className="ml-2 text-sm font-normal text-gray-500">{formatDuration(s.duration)}</span>}</p>
+                          <p className="font-semibold text-gray-900">{s.name}{showDurations && <span className="ms-2 text-sm font-normal text-gray-500">{L.duration(s.duration)}</span>}</p>
                           <div className="mt-2.5 flex flex-wrap gap-2">
                             {!mustPick && (
                               <button type="button" onClick={() => setStaffBySvc((m) => ({ ...m, [s.id]: null }))} aria-pressed={pick === null}
                                 className="rounded-full border bg-white px-3.5 py-1.5 text-sm font-medium"
-                                style={{ borderColor: pick === null ? brand : '#e6e5ef', boxShadow: pick === null ? `0 0 0 1px ${brand}` : undefined }}>Anyone available</button>
+                                style={{ borderColor: pick === null ? brand : '#e6e5ef', boxShadow: pick === null ? `0 0 0 1px ${brand}` : undefined }}>{t('Anyone available')}</button>
                             )}
                             {able.map((p) => (
                               <button key={p.id} type="button" onClick={() => setStaffBySvc((m) => ({ ...m, [s.id]: p.id }))} aria-pressed={pick === p.id}
-                                className="inline-flex items-center gap-2 rounded-full border bg-white py-1 pr-3.5 pl-1 text-sm font-medium"
+                                className="inline-flex items-center gap-2 rounded-full border bg-white py-1 pe-3.5 ps-1 text-sm font-medium"
                                 style={{ borderColor: pick === p.id ? brand : '#e6e5ef', boxShadow: pick === p.id ? `0 0 0 1px ${brand}` : undefined }}>
                                 <StaffAvatar name={p.name} photo={p.photo} size={28} />
                                 {p.name}{showPrices && setup.levelPricing && <span className="text-xs text-gray-500">{money(unitPrice(setup, s, p.id))}</span>}
                               </button>
                             ))}
-                            {able.length === 0 && <p className="text-sm text-amber-700">Nobody is available for this service online. Please call {business.name}.</p>}
+                            {able.length === 0 && <p className="text-sm text-amber-700">{t('Nobody is available for this service online. Please call {salon}.', { salon: business.name })}</p>}
                           </div>
                         </div>
                       )
                     })}
                   </div>
-                  {!needEach && <button type="button" onClick={() => { setPerService(false); setStaffBySvc({}) }} className="mt-3 text-sm font-medium" style={{ color: brand }}>Use one person for everything</button>}
+                  {!needEach && <button type="button" onClick={() => { setPerService(false); setStaffBySvc({}) }} className="mt-3 text-sm font-medium" style={{ color: brand }}>{t('Use one person for everything')}</button>}
                 </>
               ) : (
                 <>
                   <div className="mt-4 grid gap-2 sm:grid-cols-2">
                     {!mustPick && (
-                      <button onClick={() => { setStaffId(null); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-left"
+                      <button onClick={() => { setStaffId(null); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-start"
                         style={{ borderColor: staffId === null ? brand : '#e6e5ef' }}>
                         <span className="flex h-10 w-10 items-center justify-center rounded-full bg-gray-100"><Users className="h-5 w-5 text-gray-500" /></span>
-                        <span className="min-w-0 flex-1"><span className="block font-semibold text-gray-900">Anyone available</span><span className="text-sm text-gray-500">Most availability</span></span>
+                        <span className="min-w-0 flex-1"><span className="block font-semibold text-gray-900">{t('Anyone available')}</span><span className="text-sm text-gray-500">{t('Most availability')}</span></span>
                         {showPrices && setup.levelPricing && chosen.length > 0 && (() => {
                           const lo = chosen.reduce((a, s) => a + priceRange(setup, s, allRounders.map((p) => p.id)).min, 0) + optionsPrice
                           const hi = chosen.reduce((a, s) => a + priceRange(setup, s, allRounders.map((p) => p.id)).max, 0) + optionsPrice
@@ -391,7 +394,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                       </button>
                     )}
                     {allRounders.map((p: BookingStaff) => (
-                      <button key={p.id} onClick={() => { setStaffId(p.id); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-left"
+                      <button key={p.id} onClick={() => { setStaffId(p.id); setStep('time') }} className="flex items-center gap-3 rounded-xl border bg-white p-4 text-start"
                         style={{ borderColor: staffId === p.id ? brand : '#e6e5ef' }}>
                         <StaffAvatar name={p.name} photo={p.photo} size={40} />
                         <span className="min-w-0 flex-1"><span className="block font-semibold text-gray-900">{p.name}</span>{(p.level || p.title) && <span className="text-sm text-gray-500">{[p.level, p.title].filter(Boolean).join(' · ')}</span>}</span>
@@ -400,7 +403,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                     ))}
                   </div>
                   {serviceIds.length > 1 && (
-                    <button type="button" onClick={() => { setPerService(true); setStaffId(null) }} className="mt-3 text-sm font-medium" style={{ color: brand }}>Choose a different person for each service</button>
+                    <button type="button" onClick={() => { setPerService(true); setStaffId(null) }} className="mt-3 text-sm font-medium" style={{ color: brand }}>{t('Choose a different person for each service')}</button>
                   )}
                 </>
               )}
@@ -409,10 +412,10 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
 
           {step === 'time' && (
             <section>
-              <h1 className="text-xl font-bold text-gray-900">Pick a date and time</h1>
+              <h1 className="text-xl font-bold text-gray-900">{t('Pick a date and time')}</h1>
               {error && <p role="alert" className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
               {openDays.length === 0 ? (
-                <p className="mt-4 text-sm text-gray-500">No opening hours are set for this location yet. Please contact the business.</p>
+                <p className="mt-4 text-sm text-gray-500">{t('No opening hours are set for this location yet. Please contact the business.')}</p>
               ) : (
                 <div className="-mx-4 mt-4 overflow-x-auto px-4 pb-1">
                   <div className="flex gap-2">
@@ -424,9 +427,9 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                         <button key={d} onClick={() => { autoAdvanced.current = true; setDate(d) }} aria-pressed={on}
                           className="flex w-16 shrink-0 flex-col items-center rounded-xl border bg-white py-2.5"
                           style={{ borderColor: on ? brand : '#e6e5ef', background: on ? brand : 'white', color: on ? 'white' : undefined }}>
-                          <span className={`text-xs ${on ? 'text-white/80' : 'text-gray-500'}`}>{new Intl.DateTimeFormat(business.locale, { weekday: 'short', timeZone: 'UTC' }).format(dt)}</span>
+                          <span className={`text-xs ${on ? 'text-white/80' : 'text-gray-500'}`}>{new Intl.DateTimeFormat(L.locale(business.locale), { weekday: 'short', timeZone: 'UTC' }).format(dt)}</span>
                           <span className="text-lg font-bold">{dd}</span>
-                          <span className={`text-xs ${on ? 'text-white/80' : 'text-gray-500'}`}>{new Intl.DateTimeFormat(business.locale, { month: 'short', timeZone: 'UTC' }).format(dt)}</span>
+                          <span className={`text-xs ${on ? 'text-white/80' : 'text-gray-500'}`}>{new Intl.DateTimeFormat(L.locale(business.locale), { month: 'short', timeZone: 'UTC' }).format(dt)}</span>
                         </button>
                       )
                     })}
@@ -436,21 +439,24 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
 
               {date && (
                 <div className="mt-5">
-                  <p className="text-sm font-medium text-gray-700">{formatDateLong(date, business.locale)}</p>
+                  <p className="text-sm font-medium text-gray-700">{L.date(date, business.locale)}</p>
                   {slots === null ? (
                     <div className="mt-6 flex justify-center"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>
                   ) : slots.length === 0 ? (
                     <>
                     <p className="mt-3 rounded-xl border border-dashed border-gray-300 bg-white p-5 text-center text-sm text-gray-500">
-                      {slotsError ? 'Couldn’t load times. Please try again.' : `No times left on this day${staffName ? ` with ${staffName}` : eachMode && Object.values(staffBySvc).some(Boolean) ? ' with the people you chose' : ''}. Try another day${staffName || (eachMode && Object.values(staffBySvc).some(Boolean)) ? ' or “Anyone available”' : ''}.`}
+                      {slotsError ? t('Couldn’t load times. Please try again.')
+                        : staffName ? t('No times left on this day with {name}. Try another day or “Anyone available”.', { name: staffName })
+                        : eachMode && Object.values(staffBySvc).some(Boolean) ? t('No times left on this day with the people you chose. Try another day or “Anyone available”.')
+                        : t('No times left on this day. Try another day.')}
                     </p>
                     {!slotsError && business.waitlist && (
                       <WaitlistJoin slug={slug} branchId={branchId} serviceIds={serviceIds} staffId={eachMode ? null : staffId} date={date}
-                        maxDate={isoAddDaysLocal(business.today, business.max_days)} brand={brand} requireEmail={business.require_email} />
+                        maxDate={isoAddDaysLocal(business.today, business.max_days)} brand={brand} requireEmail={business.require_email} lang={lang} />
                     )}
                     </>
                   ) : (
-                    [['Morning', morning], ['Afternoon', afternoon], ['Evening', evening], ['After midnight', afterMidnight]].map(([label, list]) => (list as Slot[]).length > 0 && (
+                    [[t('Morning'), morning], [t('Afternoon'), afternoon], [t('Evening'), evening], [t('After midnight'), afterMidnight]].map(([label, list]) => (list as Slot[]).length > 0 && (
                       <div key={label as string} className="mt-4">
                         <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-400">{label as string}</p>
                         <div className="grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-5">
@@ -460,7 +466,7 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                               <button key={s.slot} onClick={() => setTime(s)} aria-pressed={on}
                                 className="rounded-lg border bg-white py-2.5 text-sm font-medium"
                                 style={{ borderColor: on ? brand : '#e6e5ef', background: on ? brand : 'white', color: on ? 'white' : '#111827' }}>
-                                {formatTime(s.slot, business.time_format)}
+                                {L.time(s.slot, business.time_format)}
                               </button>
                             )
                           })}
@@ -470,13 +476,13 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
                   )}
                   {time?.plan && time.plan.length > 1 && (
                     <div className="mt-4 rounded-xl border border-gray-200 bg-white p-4 text-sm">
-                      <p className="font-medium text-gray-900">Your visit</p>
+                      <p className="font-medium text-gray-900">{t('Your visit')}</p>
                       <ol className="mt-2 space-y-1.5">
                         {time.plan.map((part) => (
                           <li key={part.offset} className="flex flex-wrap gap-x-2 text-gray-700">
-                            <span className="font-semibold tabular-nums text-gray-900">{formatTime(addTime(time.slot, part.offset), business.time_format)}</span>
+                            <span className="font-semibold tabular-nums text-gray-900">{L.time(addTime(time.slot, part.offset), business.time_format)}</span>
                             <span>{part.service_ids.map((sid) => services.find((x) => x.id === sid)?.name).filter(Boolean).join(' + ')}</span>
-                            <span className="text-gray-500">with {nameOf(part.staff_id) ?? 'our team'}</span>
+                            <span className="text-gray-500">{t('with {name}', { name: nameOf(part.staff_id) ?? t('our team') })}</span>
                           </li>
                         ))}
                       </ol>
@@ -489,54 +495,55 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
 
           {step === 'details' && time && date && (
             <section>
-              <h1 className="text-xl font-bold text-gray-900">Your details</h1>
+              <h1 className="text-xl font-bold text-gray-900">{t('Your details')}</h1>
               {/* phones don't show the summary panel: say when, especially for after-midnight times */}
-              <p className="mt-1 text-sm text-gray-600 lg:hidden">{formatDateLong(date, business.locale)}, {formatTime(time.slot, business.time_format)}{isLate(time.slot) ? ' (after midnight)' : ''}</p>
+              <p className="mt-1 text-sm text-gray-600 lg:hidden">{L.date(date, business.locale)}, {L.time(time.slot, business.time_format)}{isLate(time.slot) ? ` ${t('(after midnight)')}` : ''}</p>
               <form onSubmit={submit} className="mt-4 space-y-4 rounded-xl border border-gray-200 bg-white p-5" noValidate>
                 {error && <p role="alert" className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-800">{error}</p>}
                 {[
-                  { k: 'name', label: 'Full name', type: 'text', auto: 'name', req: true },
-                  { k: 'phone', label: 'Mobile number', type: 'tel', auto: 'tel', req: true },
-                  { k: 'email', label: business.require_email ? 'Email' : 'Email (for your confirmation)', type: 'email', auto: 'email', req: business.require_email },
+                  { k: 'name', label: t('Full name'), type: 'text', auto: 'name', req: true },
+                  { k: 'phone', label: t('Mobile number'), type: 'tel', auto: 'tel', req: true },
+                  { k: 'email', label: business.require_email ? t('Email') : t('Email (for your confirmation)'), type: 'email', auto: 'email', req: business.require_email },
                 ].map((f) => (
                   <div key={f.k}>
                     <label htmlFor={f.k} className="mb-1.5 block text-sm font-medium text-gray-700">{f.label}</label>
-                    <input id={f.k} type={f.type} autoComplete={f.auto} required={f.req} value={form[f.k as 'name']}
+                    <input id={f.k} type={f.type} dir={f.k === 'name' ? 'auto' : 'ltr'} autoComplete={f.auto} required={f.req} value={form[f.k as 'name']}
                       onChange={(e) => setForm({ ...form, [f.k]: e.target.value })}
-                      className="h-11 w-full rounded-lg border border-gray-200 px-3 text-[15px] outline-none focus:ring-2"
+                      className="h-11 w-full rounded-lg border border-gray-200 px-3 text-[15px] outline-none focus:ring-2 rtl:text-right"
                       style={{ ['--tw-ring-color' as string]: `${brand}33` }} />
+                    {f.k === 'phone' && business.texts && <p className="mt-1.5 text-xs text-gray-500">{business.texts === 'sms' ? t('We’ll send your appointment reminder here by text message. Your phone company’s rates may apply. Reply STOP to opt out.') : t('We’ll send your appointment reminder here by WhatsApp. Reply STOP to opt out.')}</p>}
                   </div>
                 ))}
                 {business.notes_enabled !== false && (
                   <div>
-                    <label htmlFor="notes" className="mb-1.5 block text-sm font-medium text-gray-700">Notes <span className="text-gray-400">(optional)</span></label>
-                    <textarea id="notes" rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Anything we should know?"
+                    <label htmlFor="notes" className="mb-1.5 block text-sm font-medium text-gray-700">{t('Notes')} <span className="text-gray-400">{t('(optional)')}</span></label>
+                    <textarea id="notes" rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={t('Anything we should know?')}
                       className="w-full rounded-lg border border-gray-200 px-3 py-2.5 text-[15px] outline-none focus:ring-2" />
                   </div>
                 )}
                 {business.policy && (
                   <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-                    <p className="text-sm font-medium text-gray-800">Booking policy</p>
-                    <p className="mt-1 max-h-32 overflow-y-auto text-[13px] leading-snug whitespace-pre-line text-gray-600">{business.policy}</p>
+                    <p className="text-sm font-medium text-gray-800">{t('Booking policy')}</p>
+                    <p dir="auto" className="mt-1 max-h-32 overflow-y-auto text-[13px] leading-snug whitespace-pre-line text-gray-600">{business.policy}</p>
                     <label className="mt-2.5 flex items-start gap-2 text-sm text-gray-800">
                       <input type="checkbox" className="mt-0.5 h-4 w-4" checked={policyOk} onChange={(e) => setPolicyOk(e.target.checked)} style={{ accentColor: brand }} />
-                      I’ve read and agree to the booking policy
+                      {t('I’ve read and agree to the booking policy')}
                     </label>
                   </div>
                 )}
-                <div className="flex justify-between rounded-lg bg-gray-50 px-3 py-2.5 text-sm lg:hidden"><span className="text-gray-600">{chosen.length} service{chosen.length > 1 ? 's' : ''}{showDurations ? ` · ${formatDuration(totalDuration)}` : ''}</span>{showPrices && <span className="font-semibold text-gray-900">{totalLabel}</span>}</div>
+                <div className="flex justify-between rounded-lg bg-gray-50 px-3 py-2.5 text-sm lg:hidden"><span className="text-gray-600">{L.services(chosen.length)}{showDurations ? ` · ${L.duration(totalDuration)}` : ''}</span>{showPrices && <span className="font-semibold text-gray-900">{totalLabel}</span>}</div>
                 <input tabIndex={-1} aria-hidden="true" autoComplete="off" className="hidden" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
                 {business.ask_marketing && form.email.trim() && (
                   <label className="flex items-start gap-3 text-sm text-gray-700">
                     <input type="checkbox" className="mt-0.5 h-4 w-4" checked={marketing} onChange={(e) => setMarketing(e.target.checked)} style={{ accentColor: brand }} />
-                    <span>Email me offers and news from {business.name}. You can unsubscribe at any time.</span>
+                    <span>{t('Email me offers and news from {salon}. You can unsubscribe at any time.', { salon: business.name })}</span>
                   </label>
                 )}
                 <button disabled={submitting || (!!business.policy && !policyOk)} className="inline-flex h-12 w-full items-center justify-center gap-2 rounded-lg text-base font-semibold text-white disabled:opacity-60" style={{ background: brand }}>
                   {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-                  {business.auto_confirm ? 'Confirm booking' : 'Request booking'}
+                  {business.auto_confirm ? t('Confirm booking') : t('Request booking')}
                 </button>
-                <p className="text-xs text-gray-500">{business.auto_confirm ? 'Your appointment is confirmed straight away.' : `${business.name} will confirm your request.`} Your details are only shared with {business.name}.</p>
+                <p className="text-xs text-gray-500">{business.auto_confirm ? t('Your appointment is confirmed straight away.') : t('{salon} will confirm your request.', { salon: business.name })} {t('Your details are only shared with {salon}.', { salon: business.name })}</p>
               </form>
             </section>
           )}
@@ -546,28 +553,28 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
               <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full" style={{ background: `${brand}1a` }}>
                 <Check className="h-7 w-7" style={{ color: brand }} />
               </div>
-              <h1 className="mt-4 text-2xl font-bold text-gray-900">{result.status === 'confirmed' ? 'You’re booked!' : 'Request sent'}</h1>
-              <p className="mt-2 text-gray-500">{result.status === 'confirmed' ? `See you soon at ${business.name}.` : `${business.name} will confirm your appointment shortly.`}{form.email ? ' We’ve emailed you the details.' : ''}</p>
-              <dl className="mt-6 space-y-3 rounded-xl border border-gray-200 bg-white p-5 text-left text-sm">
-                <div className="flex justify-between gap-4"><dt className="text-gray-500">When</dt><dd className="text-right font-medium text-gray-900">{formatDateLong(result.date, business.locale)} · {formatTime(result.time, business.time_format)}</dd></div>
-                <div className="flex justify-between gap-4"><dt className="text-gray-500">Services</dt><dd className="text-right font-medium text-gray-900">{result.services}</dd></div>
-                {result.staff_name && <div className="flex justify-between gap-4"><dt className="text-gray-500">With</dt><dd className="font-medium text-gray-900">{result.staff_name}</dd></div>}
-                {showPrices && result.total != null && Number(result.total) > 0 && <div className="flex justify-between gap-4"><dt className="text-gray-500">Price</dt><dd className="font-medium text-gray-900">{money(Number(result.total))}</dd></div>}
-                {(branch?.address || business.address) && <div className="flex justify-between gap-4"><dt className="text-gray-500">Where</dt><dd className="text-right font-medium text-gray-900">{branch?.name ? `${branch.name} · ` : ''}{branch?.address ?? business.address}</dd></div>}
+              <h1 className="mt-4 text-2xl font-bold text-gray-900">{result.status === 'confirmed' ? t('You’re booked!') : t('Request sent')}</h1>
+              <p className="mt-2 text-gray-500">{result.status === 'confirmed' ? t('See you soon at {salon}.', { salon: business.name }) : t('{salon} will confirm your appointment shortly.', { salon: business.name })}{form.email ? ` ${t('We’ve emailed you the details.')}` : ''}</p>
+              <dl className="mt-6 space-y-3 rounded-xl border border-gray-200 bg-white p-5 text-start text-sm">
+                <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('When')}</dt><dd className="text-end font-medium text-gray-900">{L.date(result.date, business.locale)} · {L.time(result.time, business.time_format)}</dd></div>
+                <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Services')}</dt><dd className="text-end font-medium text-gray-900">{result.services}</dd></div>
+                {result.staff_name && <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('With')}</dt><dd className="font-medium text-gray-900">{result.staff_name}</dd></div>}
+                {showPrices && result.total != null && Number(result.total) > 0 && <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Price')}</dt><dd className="font-medium text-gray-900">{money(Number(result.total))}</dd></div>}
+                {(branch?.address || business.address) && <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Where')}</dt><dd className="text-end font-medium text-gray-900">{branch?.name ? `${branch.name} · ` : ''}{branch?.address ?? business.address}</dd></div>}
               </dl>
               {result.manage_url && !!result.forms?.length && (
-                <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-left text-sm text-amber-950">
-                  <p className="font-semibold">One more thing before your visit</p>
-                  <p className="mt-1">{formsLine(result.forms.map((name) => ({ name })))}</p>
-                  <a href={result.manage_url} className="mt-3 inline-flex h-11 items-center justify-center rounded-lg px-4 font-semibold text-white" style={{ background: brand }}>{result.forms.length === 1 ? 'Fill in the form' : 'Fill in the forms'}</a>
+                <div className="mt-5 rounded-xl border border-amber-200 bg-amber-50 p-4 text-start text-sm text-amber-950">
+                  <p className="font-semibold">{t('One more thing before your visit')}</p>
+                  <p className="mt-1">{t('Please fill in before your visit: {names}', { names: result.forms.join(', ') })}</p>
+                  <a href={result.manage_url} className="mt-3 inline-flex h-11 items-center justify-center rounded-lg px-4 font-semibold text-white" style={{ background: brand }}>{result.forms.length === 1 ? t('Fill in the form') : t('Fill in the forms')}</a>
                 </div>
               )}
               <div className="mt-5 flex flex-col gap-2 sm:flex-row sm:justify-center">
-                <button onClick={downloadIcs} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800"><CalendarPlus className="h-4 w-4" /> Add to calendar</button>
-                {result.manage_url && <a href={result.manage_url} className="inline-flex h-11 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800">Change or cancel</a>}
-                <button onClick={() => { setStep('services'); setServiceIds([]); setAnswers({}); setTime(null); setDate(null); setResult(null); setStaffBySvc({}); setPerService(false); setPolicyOk(false) }} className="h-11 rounded-lg px-4 text-sm font-semibold" style={{ color: brand }}>Book another appointment</button>
+                <button onClick={downloadIcs} className="inline-flex h-11 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800"><CalendarPlus className="h-4 w-4" /> {t('Add to calendar')}</button>
+                {result.manage_url && <a href={result.manage_url} className="inline-flex h-11 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-sm font-semibold text-gray-800">{t('Change or cancel')}</a>}
+                <button onClick={() => { setStep('services'); setServiceIds([]); setAnswers({}); setTime(null); setDate(null); setResult(null); setStaffBySvc({}); setPerService(false); setPolicyOk(false) }} className="h-11 rounded-lg px-4 text-sm font-semibold" style={{ color: brand }}>{t('Book another appointment')}</button>
               </div>
-              {business.phone && <p className="mt-6 text-sm text-gray-500">Need to change something? Call <a href={`tel:${business.phone}`} className="font-medium text-gray-800 underline">{business.phone}</a></p>}
+              {business.phone && <p className="mt-6 text-sm text-gray-500">{t('Need to change something? Call')} <a dir="ltr" href={`tel:${business.phone}`} className="font-medium text-gray-800 underline">{business.phone}</a></p>}
             </section>
           )}
         </main>
@@ -576,31 +583,31 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
         {step !== 'done' && (
           <aside className="hidden lg:block">
             <div className="sticky top-6 rounded-xl border border-gray-200 bg-white p-5">
-              <p className="font-semibold text-gray-900">Your appointment</p>
-              {chosen.length === 0 ? <p className="mt-2 text-sm text-gray-500">No services selected yet.</p> : (
+              <p className="font-semibold text-gray-900">{t('Your appointment')}</p>
+              {chosen.length === 0 ? <p className="mt-2 text-sm text-gray-500">{t('No services selected yet.')}</p> : (
                 <ul className="mt-3 space-y-2 text-sm">
                   {chosen.map((s) => (
                     <li key={s.id}>
-                      <div className="flex justify-between gap-2"><span className="text-gray-700">{s.name}</span>{showPrices && <span className="text-gray-900">{serviceMax(s) === servicePrice(s) ? money(servicePrice(s)) : `from ${money(servicePrice(s))}`}</span>}</div>
-                      {(eachMode || (time?.plan && time.plan.length > 1)) && doerOf(s.id) && <div className="pl-3 text-xs text-gray-500">with {nameOf(doerOf(s.id))}</div>}
+                      <div className="flex justify-between gap-2"><span className="text-gray-700">{s.name}</span>{showPrices && <span className="text-gray-900">{serviceMax(s) === servicePrice(s) ? money(servicePrice(s)) : t('from {price}', { price: money(servicePrice(s)) })}</span>}</div>
+                      {(eachMode || (time?.plan && time.plan.length > 1)) && doerOf(s.id) && <div className="ps-3 text-xs text-gray-500">{t('with {name}', { name: nameOf(doerOf(s.id)) ?? '' })}</div>}
                       {quotes[s.id].summary.map((o) => (
-                        <div key={o.question + o.answer} className="flex justify-between gap-2 pl-3 text-xs text-gray-500"><span>{o.answer}</span>{showPrices && o.price_delta !== 0 && <span>{o.price_delta > 0 ? '+' : '−'}{money(Math.abs(o.price_delta))}</span>}</div>
+                        <div key={o.question + o.answer} className="flex justify-between gap-2 ps-3 text-xs text-gray-500"><span>{o.answer}</span>{showPrices && o.price_delta !== 0 && <span>{o.price_delta > 0 ? '+' : '−'}{money(Math.abs(o.price_delta))}</span>}</div>
                       ))}
                     </li>
                   ))}
                 </ul>
               )}
               <dl className="mt-4 space-y-2 border-t border-gray-100 pt-4 text-sm text-gray-600">
-                {chosen.length > 0 && showDurations && <div className="flex items-center gap-2"><Clock className="h-4 w-4 text-gray-400" /> {formatDuration(totalDuration)}</div>}
-                {step !== 'services' && askStaff && !eachMode && !(time?.plan && time.plan.length > 1) && <div className="flex items-center gap-2"><User className="h-4 w-4 text-gray-400" /> {staffName ?? (assignedName ? `${assignedName} (anyone available)` : mustPick ? 'Choose a team member' : 'Anyone available')}</div>}
-                {date && time && <div className="flex items-center gap-2"><CalendarPlus className="h-4 w-4 text-gray-400" /> {formatDateLong(date, business.locale)}, {formatTime(time.slot, business.time_format)}{isLate(time.slot) ? ' (after midnight)' : ''}</div>}
+                {chosen.length > 0 && showDurations && <div className="flex items-center gap-2"><Clock className="h-4 w-4 text-gray-400" /> {L.duration(totalDuration)}</div>}
+                {step !== 'services' && askStaff && !eachMode && !(time?.plan && time.plan.length > 1) && <div className="flex items-center gap-2"><User className="h-4 w-4 text-gray-400" /> {staffName ?? (assignedName ? t('{name} (anyone available)', { name: assignedName }) : mustPick ? t('Choose a team member') : t('Anyone available'))}</div>}
+                {date && time && <div className="flex items-center gap-2"><CalendarPlus className="h-4 w-4 text-gray-400" /> {L.date(date, business.locale)}, {L.time(time.slot, business.time_format)}{isLate(time.slot) ? ` ${t('(after midnight)')}` : ''}</div>}
                 {branch && branches.length > 1 && <div className="flex items-center gap-2"><MapPin className="h-4 w-4 text-gray-400" /> {branch.name}</div>}
               </dl>
-              {chosen.length > 0 && showPrices && <div className="mt-4 flex justify-between border-t border-gray-100 pt-4 font-semibold text-gray-900"><span>Total{taxNote && <span className="block text-xs font-normal text-gray-500">{taxNote}</span>}</span><span>{totalLabel}</span></div>}
+              {chosen.length > 0 && showPrices && <div className="mt-4 flex justify-between border-t border-gray-100 pt-4 font-semibold text-gray-900"><span>{t('Total')}{taxNote && <span className="block text-xs font-normal text-gray-500">{taxNote}</span>}</span><span>{totalLabel}</span></div>}
               {step !== 'details' && (
-                <button disabled={!canContinue} onClick={next} className="mt-5 h-11 w-full rounded-lg text-sm font-semibold text-white disabled:opacity-40" style={{ background: brand }}>Continue</button>
+                <button disabled={!canContinue} onClick={next} className="mt-5 h-11 w-full rounded-lg text-sm font-semibold text-white disabled:opacity-40" style={{ background: brand }}>{t('Continue')}</button>
               )}
-              {business.phone && <p className="mt-4 flex items-center gap-1.5 text-xs text-gray-500"><Phone className="h-3.5 w-3.5" /> {business.phone}</p>}
+              {business.phone && <p className="mt-4 flex items-center gap-1.5 text-xs text-gray-500"><Phone className="h-3.5 w-3.5" /> <span dir="ltr">{business.phone}</span></p>}
             </div>
           </aside>
         )}
@@ -611,15 +618,15 @@ export default function BookingFlow({ slug, data, initialBranchId }: { slug: str
         <div className="fixed inset-x-0 bottom-0 border-t border-gray-200 bg-white px-4 py-3 lg:hidden">
           <div className="mx-auto flex max-w-5xl items-center justify-between gap-3">
             <div className="min-w-0 text-sm">
-              {chosen.length ? <>{showPrices && <p className="font-semibold text-gray-900">{totalLabel}</p>}<p className="truncate text-gray-500">{chosen.length} service{chosen.length > 1 ? 's' : ''}{showDurations ? ` · ${formatDuration(totalDuration)}` : ''}</p></> : <p className="text-gray-500">Select a service</p>}
+              {chosen.length ? <>{showPrices && <p className="font-semibold text-gray-900">{totalLabel}</p>}<p className="truncate text-gray-500">{L.services(chosen.length)}{showDurations ? ` · ${L.duration(totalDuration)}` : ''}</p></> : <p className="text-gray-500">{t('Select a service')}</p>}
             </div>
-            {(step !== 'staff' || eachMode || mustPick) && <button disabled={!canContinue} onClick={next} className="h-11 shrink-0 rounded-lg px-6 text-sm font-semibold text-white disabled:opacity-40" style={{ background: brand }}>Continue</button>}
+            {(step !== 'staff' || eachMode || mustPick) && <button disabled={!canContinue} onClick={next} className="h-11 shrink-0 rounded-lg px-6 text-sm font-semibold text-white disabled:opacity-40" style={{ background: brand }}>{t('Continue')}</button>}
           </div>
         </div>
       )}
 
       <footer className="pb-24 pt-4 text-center lg:pb-8">
-        <a href="https://snip-force.com" target="_blank" rel="noreferrer" className="text-xs text-gray-400 hover:text-gray-600">Online booking by SnipForce</a>
+        <a href="https://snip-force.com" target="_blank" rel="noreferrer" className="text-xs text-gray-400 hover:text-gray-600">{t('Online booking by SnipForce')}</a>
       </footer>
     </div>
   )

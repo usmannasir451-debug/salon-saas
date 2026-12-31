@@ -13,6 +13,7 @@ import {
   getLeads,
   updateLead,
   updateSalonLimits,
+  updateTextAllowance,
   updateSalonModules,
 } from './actions'
 import { Button } from '@/components/ui/button'
@@ -96,6 +97,8 @@ type Salon = {
   member_count?: number
   max_branches?: number | null
   max_staff?: number | null
+  /** texts a month; null = the database doesn't have texts yet */
+  text_limit?: number | null
   enabled_modules?: string[] | null
 }
 
@@ -152,6 +155,7 @@ export default function AdminDashboard({ salons: initialSalons, embedded = false
   const [limitsSalonId, setLimitsSalonId] = useState<string | null>(null)
   const [limitsMaxBranches, setLimitsMaxBranches] = useState('1')
   const [limitsMaxStaff, setLimitsMaxStaff] = useState('10')
+  const [limitsTexts, setLimitsTexts] = useState<string | null>(null)
   const [savingLimits, setSavingLimits] = useState(false)
 
   // Edit modules
@@ -300,6 +304,7 @@ export default function AdminDashboard({ salons: initialSalons, embedded = false
     setLimitsSalonId(salon.id)
     setLimitsMaxBranches(String(salon.max_branches ?? 1))
     setLimitsMaxStaff(String(salon.max_staff ?? 10))
+    setLimitsTexts(salon.text_limit == null ? null : String(salon.text_limit))
     setLimitsOpen(true)
   }
 
@@ -309,12 +314,16 @@ export default function AdminDashboard({ salons: initialSalons, embedded = false
     setSavingLimits(true)
     try {
       const res = await updateSalonLimits(limitsSalonId, parseInt(limitsMaxBranches) || 1, parseInt(limitsMaxStaff) || 10)
-      if ('error' in res) {
+      const texts = limitsTexts === null ? null : parseInt(limitsTexts) || 0
+      const textRes = texts === null || 'error' in res ? null : await updateTextAllowance(limitsSalonId, texts)
+      if (textRes && 'error' in textRes) {
+        toast.error(textRes.error)
+      } else if ('error' in res) {
         toast.error(res.error)
       } else {
         toast.success('Limits updated')
         setSalons(prev => prev.map(s => s.id === limitsSalonId
-          ? { ...s, max_branches: parseInt(limitsMaxBranches) || 1, max_staff: parseInt(limitsMaxStaff) || 10 }
+          ? { ...s, max_branches: parseInt(limitsMaxBranches) || 1, max_staff: parseInt(limitsMaxStaff) || 10, text_limit: texts }
           : s
         ))
         setLimitsOpen(false)
@@ -1201,6 +1210,13 @@ export default function AdminDashboard({ salons: initialSalons, embedded = false
                 />
               </div>
             </div>
+            {limitsTexts !== null && (
+              <div className="space-y-1.5">
+                <Label htmlFor="limits-texts">Text reminders per month (SMS or WhatsApp)</Label>
+                <Input id="limits-texts" type="number" min="0" max="100000" value={limitsTexts} onChange={(e) => setLimitsTexts(e.target.value)} required />
+                <p className="text-xs text-gray-500">You pay for every text. 0 means none. The owner turns them on under Settings → Online booking.</p>
+              </div>
+            )}
             <Button type="submit" className="w-full bg-primary hover:bg-primary/90" disabled={savingLimits}>
               {savingLimits ? 'Saving...' : 'Save Limits'}
             </Button>

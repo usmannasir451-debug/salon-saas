@@ -2,6 +2,11 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import * as FM from '../lib/forms'
 import * as CP from '../lib/campaigns/core'
+import * as TX from '../lib/texts/core'
+import { textProblem } from '../lib/texts/words'
+import { countedUrl } from '../lib/analytics'
+import * as I18N from '../lib/client-i18n'
+import { BOOKING_ERRORS } from '../lib/booking'
 import { mapRows, parseCsv, toCsv, headerKey } from '../lib/import/spec'
 import { readXlsx, excelDate } from '../lib/import/xlsx-read'
 import { stockText, changeFactor, unitFactor, perBuy, buyUnit } from '../lib/inventory'
@@ -946,6 +951,88 @@ async function main() {
     assert.match(CP.draftProblem({ ...CP.STARTER.birthday, body: 'Hi {name}' })!, /\{name\}/)
     assert.match(CP.draftProblem({ ...CP.STARTER.win_back, inactive_days: 5 })!, /14/)
     assert.ok(!ROLE_TEMPLATES.some((r) => r.permissions.includes('campaigns')) && !can({ role: 'manager' }, 'campaigns'))
+  })
+
+  const due = (o: Partial<TX.DueText> = {}): TX.DueText => ({ id: 'i', phone: '07911 123456', channel: 'sms', client_name: 'Sara Khan', date: '2027-01-02', time: '14:30', token: '11111111-1111-4111-8111-111111111111', salon: 'Glow Studio', country: 'GB', locale: 'en-GB', time_format: '24h', ...o })
+  await t('texts: numbers become international, and never guessed without a country', () => {
+    const n = TX.internationalDigits
+    for (const p of ['07911 123456', '+44 7911 123456', '0044 7911 123456', '447911123456', '+44 (0)7911 123456']) assert.equal(n(p, 'GB'), '447911123456', p)
+    assert.equal(n('0300 1234567', 'PK'), '923001234567')
+    assert.equal(n('(415) 555-0100', 'US'), '14155550100')
+    assert.equal(n('050 123 4567', 'AE'), '971501234567')
+    assert.equal(n('+971 50 123 4567', 'GB'), '971501234567')
+    assert.equal(n('07911 123456', null), null)
+    assert.equal(n('07911 123456', 'ZZ'), null)
+    assert.equal(n('12', 'GB'), null)
+    assert.equal(TX.smsAllowed('447911123456', 'GB'), true)
+    assert.equal(TX.smsAllowed('971501234567', 'GB'), false)
+    assert.equal(TX.smsAllowed('447911123456', null), false)
+  })
+  await t('texts: an SMS fits in one part, whatever the salon’s language settings', () => {
+    const b = TX.smsBody(due(), 'https://snip-force.com')
+    assert.equal(b, 'Glow Studio: see you Sat 2 Jan 14:30. Change or cancel: https://snip-force.com/my-booking/11111111-1111-4111-8111-111111111111 STOP to opt out')
+    for (const locale of ['en-US', 'en-GB', 'en-AE', 'not a locale!', null]) {
+      const x = TX.smsBody(due({ locale, time_format: '12h', salon: 'Sara’s\nHair' }), 'https://snip-force.com')
+      assert.ok(x.length <= 160 && /^[\x20-\x7e]+$/.test(x), x)
+    }
+    const v = TX.whatsappVariables(due({ client_name: null, salon: '  ' }))
+    assert.ok(Object.values(v).every((x) => x.trim() && !/\n/.test(x)))
+  })
+  await t('texts: Twilio’s signature matches its published example, and nothing else passes', () => {
+    const url = 'https://mycompany.com/myapp.php?foo=1&bar=2'
+    const p = { CallSid: 'CA1234567890ABCDE', Caller: '+14158675309', Digits: '1234', From: '+14158675309', To: '+18005551212' }
+    assert.equal(TX.twilioSignature('12345', url, p), 'RSOYDt4T1cUTdK1PDd93/VVr8B8=')
+    assert.ok(TX.twilioSignatureOk('12345', url, p, 'RSOYDt4T1cUTdK1PDd93/VVr8B8='))
+    assert.ok(!TX.twilioSignatureOk('12345', url, { ...p, Digits: '9' }, 'RSOYDt4T1cUTdK1PDd93/VVr8B8='))
+    assert.ok(!TX.twilioSignatureOk('12345', url, p, null))
+  })
+  await t('texts: STOP only when it is the whole reply', () => {
+    for (const w of ['STOP', 'stop ', 'Stop.', 'unsubscribe', 'توقف']) assert.equal(TX.optKeyword(w), 'stop')
+    assert.equal(TX.optKeyword('Start'), 'start')
+    for (const w of ['please don’t stop', '', null, 'yes']) assert.equal(TX.optKeyword(w), null)
+    assert.equal(TX.textStatus('queued'), null)
+    assert.equal(textProblem('21610'), 'The client replied STOP to texts')
+  })
+
+  await t('arabic: every phrase on the client pages is translated, with the same blanks', () => {
+    const keys = new Set<string>(Object.values(BOOKING_ERRORS))
+    for (const f of I18N.CLIENT_FILES) {
+      const src = fs.readFileSync(f, 'utf8')
+      for (const m of src.matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)) keys.add(m[1])
+      for (const m of src.matchAll(/^\s+[A-Z_]{4,}: '([^']+)',$/gm)) keys.add(m[1])       // error lists
+      // text left outside t(): a word straight after a tag
+      const loose = [...src.matchAll(/>\s*([A-Z][a-z]+(?: [a-z’]+)+)[^<>{}=;()]*</g)].map((m) => m[1])
+      assert.deepEqual(loose, [], f)
+    }
+    for (const c of ['FORM_NOT_FOUND', 'FORM_CHANGED', 'ALREADY_SIGNED', 'ANSWER_REQUIRED', 'INVALID_ANSWERS', 'NAME_REQUIRED', 'SIGNATURE_REQUIRED', 'INVALID_SIGNATURE', '']) keys.add(FM.formError(c))
+    assert.ok(keys.size > 140, String(keys.size))
+    assert.deepEqual([...keys].filter((k) => !I18N.AR[k]), [])
+    const blanks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join()
+    for (const [en, ar] of Object.entries(I18N.AR)) { assert.equal(blanks(ar), blanks(en), en); assert.ok(/[\u0600-\u06ff]/.test(ar), en) }
+  })
+  await t('arabic: counts, times and dates read naturally; English is unchanged', () => {
+    const ar = I18N.clientText('ar'), en = I18N.clientText('en')
+    assert.deepEqual([1, 2, 3, 10, 11, 45, 60, 90, 120, 125].map(ar.duration), ['دقيقة واحدة', 'دقيقتان', '3 دقائق', '10 دقائق', '11 دقيقة', '45 دقيقة', 'ساعة واحدة', 'ساعة واحدة و30 دقيقة', 'ساعتان', 'ساعتان و5 دقائق'])
+    assert.deepEqual([1, 2, 5, 12].map(ar.services), ['خدمة واحدة', 'خدمتان', '5 خدمات', '12 خدمة'])
+    assert.equal(ar.time('14:30', '12h'), '2:30 م'); assert.equal(ar.time('14:30', '24h'), '14:30')
+    assert.match(ar.date('2027-01-02', 'ar-SA'), /2 يناير/)    // not the Hijri calendar, and ordinary digits
+    assert.equal(en.date('2027-01-02', 'en-GB'), 'Saturday 2 January')
+    assert.equal(en.duration(90), '1 hr 30 min'); assert.equal(en.services(2), '2 services'); assert.equal(en.t('with {name}', { name: '$& x' }), 'with $& x')
+  })
+  await t('arabic: the client’s own choice wins, then the link, then the browser', () => {
+    assert.equal(I18N.pickLang('en', 'ar', 'ar-AE'), 'en')
+    assert.equal(I18N.pickLang(undefined, 'ar', 'en-GB'), 'ar')
+    assert.equal(I18N.pickLang(undefined, undefined, 'ar-SA,ar;q=0.9,en;q=0.8'), 'ar')
+    assert.equal(I18N.pickLang('xx', 'fr', 'en-US,ar;q=0.5'), 'en')
+    assert.equal(I18N.pickLang(null, null, null), 'en')
+  })
+
+  await t('visitor count: only the public website, never private links or what comes after "?"', () => {
+    const s = 'https://snip-force.com'
+    for (const p of ['/', '/product', '/features/online-booking', '/industries', '/industries/med-spas', '/demo', '/legal/privacy']) assert.equal(countedUrl(s + p), s + p)
+    assert.equal(countedUrl(`${s}/demo?email=a@b.co#x`), `${s}/demo`)
+    for (const p of ['/my-booking/abc', '/form/abc', '/r/abc', '/q/abc', '/book/glow', '/dashboard', '/clients/123', '/login', '/unsubscribe/offers/abc', '/features/a/b']) assert.equal(countedUrl(s + p), null, p)
+    assert.equal(countedUrl('not a url'), null)
   })
 
   console.log(`\n${passed} passed`)

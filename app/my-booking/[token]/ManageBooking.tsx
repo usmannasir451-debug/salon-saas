@@ -3,7 +3,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { CalendarClock, Check, Loader2, MapPin, Phone, XCircle } from 'lucide-react'
-import { formatDateLong, formatDuration, formatPrice, formatTime } from '@/lib/booking'
+import { formatPrice } from '@/lib/booking'
+import { LanguageSwitch } from '@/components/LanguageSwitch'
+import { clientText, type ClientLang } from '@/lib/client-i18n'
 import { formPath } from '@/lib/forms'
 
 export type ManageData = {
@@ -25,7 +27,9 @@ const ERR: Record<string, string> = {
 
 export type BookingForm = { name: string; status: 'pending' | 'signed'; token: string | null }
 
-export default function ManageBooking({ token, initial, forms = [] }: { token: string; initial: ManageData; forms?: BookingForm[] }) {
+export default function ManageBooking({ token, initial, forms = [], lang }: { token: string; initial: ManageData; forms?: BookingForm[]; lang: ClientLang }) {
+  const L = clientText(lang)
+  const { t } = L
   const [d, setD] = useState(initial)
   const [mode, setMode] = useState<'view' | 'move' | 'cancel'>('view')
   const [busy, setBusy] = useState(false)
@@ -56,34 +60,35 @@ export default function ManageBooking({ token, initial, forms = [] }: { token: s
     const r = await fetch(`/api/my-booking/${token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, date, time }) })
     const j = await r.json().catch(() => ({}))
     setBusy(false)
-    if (!r.ok) { setMsg({ ok: false, text: ERR[j.code] ?? j.error ?? 'Something went wrong. Please try again.' }); return }
+    if (!r.ok) { setMsg({ ok: false, text: t(ERR[j.code] ?? j.error ?? 'Something went wrong. Please try again.') }); return }
     const fresh = await sb().rpc('manage_booking', { p_token: token })
     if (fresh.data) setD(fresh.data as ManageData)
     setMode('view'); setDate(null)
-    setMsg({ ok: true, text: action === 'confirm' ? 'Thanks — the salon knows you’re coming.' : action === 'cancel' ? 'Your appointment is cancelled.' : 'Your appointment has been moved.' })
+    setMsg({ ok: true, text: action === 'confirm' ? t('Thanks — the salon knows you’re coming.') : action === 'cancel' ? t('Your appointment is cancelled.') : t('Your appointment has been moved.') })
   }
 
-  const when = `${formatDateLong(a.date, b.locale)} at ${formatTime(a.time, b.time_format)}`
+  const when = t('{date} at {time}', { date: L.date(a.date, b.locale), time: L.time(a.time, b.time_format) })
 
   return (
-    <main className="min-h-screen bg-[#f7f7fa] px-4 py-8">
+    <main dir={L.dir} lang={lang} className="min-h-screen bg-[#f7f7fa] px-4 py-8">
       <div className="mx-auto max-w-lg">
         <div className="mb-5 flex items-center gap-3">
           {b.logo ? <img src={b.logo} alt={b.name} className="h-11 max-w-[140px] rounded-xl bg-white object-contain p-1 ring-1 ring-black/5" />
             : <div className="flex h-11 w-11 items-center justify-center rounded-xl text-sm font-bold text-white" style={{ background: brand }}>{b.name.slice(0, 2).toUpperCase()}</div>}
-          <div><p className="font-semibold text-gray-900">{b.name}</p><p className="text-sm text-gray-500">Your appointment</p></div>
+          <div><p className="font-semibold text-gray-900">{b.name}</p><p className="text-sm text-gray-500">{t('Your appointment')}</p></div>
+          <LanguageSwitch lang={lang} className="ms-auto" />
         </div>
 
         <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200">
-          <p className="text-sm text-gray-500">Hi {a.client_name.split(' ')[0]},</p>
+          <p className="text-sm text-gray-500">{t('Hi {name},', { name: a.client_name.split(' ')[0] })}</p>
           <p className={`mt-1 text-xl font-bold ${cancelled ? 'text-gray-400 line-through' : 'text-gray-900'}`}>{when}</p>
           <dl className="mt-4 space-y-1.5 text-sm">
-            <div className="flex justify-between gap-4"><dt className="text-gray-500">Services</dt><dd className="text-right font-medium text-gray-900">{a.services || '—'}</dd></div>
-            <div className="flex justify-between gap-4"><dt className="text-gray-500">Length</dt><dd className="font-medium text-gray-900">{formatDuration(a.duration)}</dd></div>
-            {a.staff && <div className="flex justify-between gap-4"><dt className="text-gray-500">With</dt><dd className="font-medium text-gray-900">{a.staff}</dd></div>}
-            {a.total != null && Number(a.total) > 0 && <div className="flex justify-between gap-4"><dt className="text-gray-500">Price</dt><dd className="font-medium text-gray-900">{formatPrice(Number(a.total), b.currency, b.locale)}</dd></div>}
-            <div className="flex justify-between gap-4"><dt className="text-gray-500">Status</dt><dd className="font-medium text-gray-900">
-              {cancelled ? 'Cancelled' : done ? 'Completed' : a.status === 'pending' ? 'Waiting for the salon to confirm' : a.confirmed_by_client ? 'Confirmed — see you then' : 'Booked'}
+            <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Services')}</dt><dd className="text-end font-medium text-gray-900">{a.services || '—'}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Length')}</dt><dd className="font-medium text-gray-900">{L.duration(a.duration)}</dd></div>
+            {a.staff && <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('With')}</dt><dd className="font-medium text-gray-900">{a.staff}</dd></div>}
+            {a.total != null && Number(a.total) > 0 && <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Price')}</dt><dd className="font-medium text-gray-900">{formatPrice(Number(a.total), b.currency, L.locale(b.locale))}</dd></div>}
+            <div className="flex justify-between gap-4"><dt className="text-gray-500">{t('Status')}</dt><dd className="font-medium text-gray-900">
+              {cancelled ? t('Cancelled') : done ? t('Completed') : a.status === 'pending' ? t('Waiting for the salon to confirm') : a.confirmed_by_client ? t('Confirmed — see you then') : t('Booked')}
             </dd></div>
           </dl>
           {(b.address || a.branch) && <p className="mt-4 flex items-start gap-2 text-sm text-gray-600"><MapPin className="mt-0.5 h-4 w-4 shrink-0 text-gray-400" />{[a.branch, b.address].filter(Boolean).join(' · ')}</p>}
@@ -93,14 +98,14 @@ export default function ManageBooking({ token, initial, forms = [] }: { token: s
 
         {!cancelled && !done && forms.length > 0 && (
           <section className="mt-4 rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200">
-            <p className="font-semibold text-gray-900">{forms.some((f) => f.status === 'pending') ? 'Please fill in before your visit' : 'Your forms are done'}</p>
+            <p className="font-semibold text-gray-900">{forms.some((f) => f.status === 'pending') ? t('Please fill in before your visit') : t('Your forms are done')}</p>
             <ul className="mt-3 divide-y divide-gray-100">
               {forms.map((f, i) => (
                 <li key={i} className="flex items-center justify-between gap-3 py-2.5 text-sm">
                   <span className="font-medium text-gray-900">{f.name}</span>
                   {f.status === 'pending' && f.token
-                    ? <a href={formPath(f.token)} className="inline-flex h-9 shrink-0 items-center rounded-lg px-4 font-semibold text-white" style={{ background: brand }}>Fill in</a>
-                    : <span className="flex shrink-0 items-center gap-1.5 text-emerald-700"><Check className="h-4 w-4" /> Signed</span>}
+                    ? <a href={formPath(f.token)} className="inline-flex h-9 shrink-0 items-center rounded-lg px-4 font-semibold text-white" style={{ background: brand }}>{t('Fill in')}</a>
+                    : <span className="flex shrink-0 items-center gap-1.5 text-emerald-700"><Check className="h-4 w-4" /> {t('Signed')}</span>}
                 </li>
               ))}
             </ul>
@@ -111,22 +116,22 @@ export default function ManageBooking({ token, initial, forms = [] }: { token: s
           <div className="mt-4 grid gap-2">
             {!a.confirmed_by_client && (
               <button onClick={() => act('confirm')} disabled={busy} className="flex h-11 items-center justify-center gap-2 rounded-xl text-sm font-semibold text-white disabled:opacity-60" style={{ background: brand }}>
-                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} I’ll be there
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} {t('I’ll be there')}
               </button>
             )}
             {d.can_reschedule && (
               <button onClick={() => { setMode('move'); setMsg(null) }} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white text-sm font-semibold text-gray-800">
-                <CalendarClock className="h-4 w-4" /> Change date or time
+                <CalendarClock className="h-4 w-4" /> {t('Change date or time')}
               </button>
             )}
             {d.can_change && (
               <button onClick={() => { setMode('cancel'); setMsg(null) }} className="flex h-11 items-center justify-center gap-2 rounded-xl border border-gray-300 bg-white text-sm font-semibold text-red-600">
-                <XCircle className="h-4 w-4" /> Cancel appointment
+                <XCircle className="h-4 w-4" /> {t('Cancel appointment')}
               </button>
             )}
             {!d.can_change && (
               <p className="text-center text-sm text-gray-500">
-                {b.change_hours == null ? 'To change or cancel, please contact the salon.' : `Changes online are possible up to ${b.change_hours} hours before. Please contact the salon.`}
+                {b.change_hours == null ? t('To change or cancel, please contact the salon.') : t('Changes online are possible up to {hours} before. Please contact the salon.', { hours: L.hours(b.change_hours) })}
               </p>
             )}
           </div>
@@ -134,12 +139,12 @@ export default function ManageBooking({ token, initial, forms = [] }: { token: s
 
         {mode === 'cancel' && (
           <div className="mt-4 rounded-2xl bg-white p-5 ring-1 ring-gray-200">
-            <p className="font-semibold text-gray-900">Cancel this appointment?</p>
-            <p className="mt-1 text-sm text-gray-500">{when}. This can’t be undone online.</p>
+            <p className="font-semibold text-gray-900">{t('Cancel this appointment?')}</p>
+            <p className="mt-1 text-sm text-gray-500">{when}. {t('This can’t be undone online.')}</p>
             <div className="mt-4 grid grid-cols-2 gap-2">
-              <button onClick={() => setMode('view')} className="h-10 rounded-lg border border-gray-300 text-sm font-medium">Keep it</button>
+              <button onClick={() => setMode('view')} className="h-10 rounded-lg border border-gray-300 text-sm font-medium">{t('Keep it')}</button>
               <button onClick={() => act('cancel')} disabled={busy} className="flex h-10 items-center justify-center gap-2 rounded-lg bg-red-600 text-sm font-semibold text-white disabled:opacity-60">
-                {busy && <Loader2 className="h-4 w-4 animate-spin" />} Yes, cancel
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />} {t('Yes, cancel')}
               </button>
             </div>
           </div>
@@ -147,37 +152,37 @@ export default function ManageBooking({ token, initial, forms = [] }: { token: s
 
         {mode === 'move' && (
           <div className="mt-4 rounded-2xl bg-white p-5 ring-1 ring-gray-200">
-            <p className="font-semibold text-gray-900">Pick a new day</p>
+            <p className="font-semibold text-gray-900">{t('Pick a new day')}</p>
             <div className="mt-3 flex gap-2 overflow-x-auto pb-2">
               {days.map((x) => {
                 const dt = new Date(x + 'T12:00:00Z'), on = x === date
                 return (
                   <button key={x} onClick={() => setDate(x)} className="flex w-14 shrink-0 flex-col items-center rounded-xl border py-2 text-sm"
                     style={{ borderColor: on ? brand : '#e5e7eb', background: on ? brand : 'white', color: on ? 'white' : '#111827' }}>
-                    <span className="text-[11px] opacity-70">{dt.toLocaleDateString(b.locale, { weekday: 'short', timeZone: 'UTC' })}</span>
+                    <span className="text-[11px] opacity-70">{dt.toLocaleDateString(L.locale(b.locale), { weekday: 'short', timeZone: 'UTC' })}</span>
                     <span className="font-semibold">{dt.getUTCDate()}</span>
                   </button>
                 )
               })}
             </div>
             {date && (slots === null ? <div className="flex justify-center py-4"><Loader2 className="h-5 w-5 animate-spin text-gray-400" /></div>
-              : slots.length === 0 ? <p className="py-3 text-center text-sm text-gray-500">No times on this day. Try another.</p>
+              : slots.length === 0 ? <p className="py-3 text-center text-sm text-gray-500">{t('No times on this day. Try another.')}</p>
               : <div className="mt-2 grid grid-cols-4 gap-2">{slots.map((s) => (
                   <button key={s} onClick={() => setTime(s)} className="h-9 rounded-lg border text-sm font-medium"
                     style={{ borderColor: time === s ? brand : '#e5e7eb', background: time === s ? brand : 'white', color: time === s ? 'white' : '#111827' }}>
-                    {formatTime(s, b.time_format)}
+                    {L.time(s, b.time_format)}
                   </button>))}</div>)}
             <div className="mt-4 grid grid-cols-2 gap-2">
-              <button onClick={() => { setMode('view'); setDate(null) }} className="h-10 rounded-lg border border-gray-300 text-sm font-medium">Back</button>
+              <button onClick={() => { setMode('view'); setDate(null) }} className="h-10 rounded-lg border border-gray-300 text-sm font-medium">{t('Back')}</button>
               <button onClick={() => act('reschedule')} disabled={busy || !date || !time} className="flex h-10 items-center justify-center gap-2 rounded-lg text-sm font-semibold text-white disabled:opacity-50" style={{ background: brand }}>
-                {busy && <Loader2 className="h-4 w-4 animate-spin" />} Move appointment
+                {busy && <Loader2 className="h-4 w-4 animate-spin" />} {t('Move appointment')}
               </button>
             </div>
           </div>
         )}
 
-        {b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, '')}`} className="mt-6 flex items-center justify-center gap-2 text-sm text-gray-600"><Phone className="h-4 w-4" /> {b.phone}</a>}
-        <p className="mt-8 text-center text-xs text-gray-400">Powered by SnipForce</p>
+        {b.phone && <a href={`tel:${b.phone.replace(/[^\d+]/g, '')}`} className="mt-6 flex items-center justify-center gap-2 text-sm text-gray-600"><Phone className="h-4 w-4" /> <span dir="ltr">{b.phone}</span></a>}
+        <p className="mt-8 text-center text-xs text-gray-400">{t('Powered by SnipForce')}</p>
       </div>
     </main>
   )

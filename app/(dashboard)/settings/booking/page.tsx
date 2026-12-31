@@ -9,6 +9,8 @@ import { createClient } from '@/lib/supabase/client'
 import { useUserContext } from '@/components/RoleContext'
 import { isValidSlug, slugify, RESERVED_SLUGS } from '@/lib/booking'
 import { cn } from '@/lib/utils'
+import { GoogleBooking } from '@/components/settings/GoogleBooking'
+import { TextReminders } from '@/components/settings/TextReminders'
 import { Switch } from '@/components/ui/switch'
 import { OperatingHoursEditor } from '@/components/settings/OperatingHoursEditor'
 import { dayProblem, fromRow, toRow, type DayHours } from '@/lib/hours'
@@ -207,6 +209,8 @@ export default function BookingSettingsPage() {
         </div>
       </section>
 
+      {s.booking_enabled && slugOk && <GoogleBooking link={link} branches={branches} />}
+
       {/* Rules */}
       <section className="mt-6 rounded-xl border border-gray-200 bg-white p-5">
         <h2 className="font-semibold text-gray-900">Booking rules</h2>
@@ -300,6 +304,7 @@ export default function BookingSettingsPage() {
           </label>
         )}
         <p className="mt-3 text-xs text-gray-500">Emails come from your salon’s name, and client replies go to your account email. Tip: add clients’ email addresses to their profiles so they get reminders too.</p>
+        <TextReminders />
       </section>
 
       {/* Hours */}

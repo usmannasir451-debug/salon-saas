@@ -817,3 +817,22 @@ Migration `20261130_insights_staff_pricing.sql` (after f; idempotent). Tests: `t
 - Groups reuse the Clients page segments (`segmentsFor`); pure logic in `lib/campaigns/core.ts`. "Booked or came in within 30 days" is an observation, don't describe it as caused by the email.
 - Every campaign email has the salon's address (`ADDRESS_REQUIRED`) and an unsubscribe link: `/unsubscribe/offers/[token]` (opening it changes nothing, the button does) and one-click `/api/campaigns/unsubscribe`.
 - UI: `/campaigns`, `components/campaigns/*`; consent on the client profile; an unticked box on the booking page once the salon uses campaigns.
+
+## 48. TEXT REMINDERS (31 Dec 2026) — migration 20261231i_text_reminders.sql
+- Twilio for both SMS and WhatsApp, no SDK. One platform account; `text_settings` holds the salon's channel and audience (owner, `text_settings_save`) and `monthly_limit` (**admin only**, `updateTextAllowance`, default 0). Never let a client raise it.
+- `claim_due_texts()` (service role) inserts the `text_messages` rows it returns; the unique owner + dedupe_key (appointment + date + time) is what stops doubles, separate from `reminder_sent_at` (emails). No answer from Twilio = failed, never re-sent; 429/401/5xx = row deleted, tried again next run.
+- **Never send a text directly from a public endpoint**: fake bookings could run up the bill. SMS goes to the salon's own country only (`smsAllowed`), WhatsApp anywhere. `text_send_at()` keeps texts between 8:00 and 21:00 salon time.
+- `text_optouts` holds full international numbers (digits) for the shared sender, so STOP counts for every salon. This is the one phone table that does not use `phone_key`.
+- `lib/texts/core.ts` (pure, server: node:crypto), `lib/texts/words.ts` (browser-safe), `lib/texts/run.ts` (job, called by `/api/cron/reminders` after the emails), `/api/webhooks/twilio` (signed: status reports and STOP/START). SMS wording must stay plain ASCII and within 160 characters.
+
+## 49. ARABIC CLIENT PAGES (31 Dec 2026) — no migration
+- Booking page (+ waitlist), manage-booking page and consent forms work in English and Arabic (right to left). **Not translated yet:** self check-in and queue tracking pages, receipts, emails and texts, and everything the team uses.
+- `lib/client-i18n.ts`: `clientText(lang)` gives `t('English text', { blanks })` plus date, time, duration and count helpers. The English text is the key; add its Arabic to `AR`. A unit test scans `CLIENT_FILES` and fails on any missing phrase or English left outside `t()`. Add a file to that list when you translate it.
+- Language = the client's own choice (cookie `sf_lang`), else `?lang=ar` in the link, else the browser (`lib/client-lang.ts`, server). `LanguageSwitch` refreshes the page without losing what was typed.
+- On these pages use logical classes (`ms-`, `ps-`, `text-start`), never `ml-`/`text-left`. Wrap text the salon wrote in `<bdi>` (short) or `dir="auto"` (paragraphs), and phone numbers in `dir="ltr"`.
+- Dates use `ar-u-ca-gregory-nu-latn`: plain `ar-SA` would show the Hijri calendar.
+
+## 50. GOOGLE LINK, WEBSITE VISITS, DPA DRAFT (31 Dec 2026) — no migration
+- `components/settings/GoogleBooking.tsx`: one booking link per location (`/book/<slug>?location=<branch id>`), because Google requires a page for that location. The booking page must stay public: no login, CAPTCHA or bot blocking, or Google removes the link.
+- `components/marketing/VisitorCount.tsx` (`@vercel/analytics`, on with `NEXT_PUBLIC_WEB_ANALYTICS=1`) lives in MarketingShell only. `lib/analytics.ts countedUrl` is an allow-list of website pages: tokens in `/my-booking`, `/form`, `/r`, `/q` links must never be sent anywhere. Add new marketing pages to it.
+- `docs/DPA_DRAFT.md` is unreviewed. Don't publish it or link to it from the website. Keep its Annex B in step with the privacy page when a provider changes.

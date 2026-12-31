@@ -3,6 +3,8 @@ import { cache } from 'react'
 import Link from 'next/link'
 import { createClient as createSbClient } from '@supabase/supabase-js'
 import type { BookingPageData } from '@/lib/booking'
+import { clientLang } from '@/lib/client-lang'
+import { clientText } from '@/lib/client-i18n'
 import BookingFlow from './BookingFlow'
 
 export const dynamic = 'force-dynamic'
@@ -20,8 +22,9 @@ const load = cache(async (slug: string): Promise<BookingPageData | null> => {
   const page = (data as BookingPageData | null) ?? null
   if (page) {
     // missing before the 31 Dec database update: just no note
-    const [{ data: tax }, { data: ask }] = await Promise.all([sb.rpc('booking_tax_note', { p_slug: slug }), sb.rpc('booking_marketing_ask', { p_slug: slug })])
+    const [{ data: tax }, { data: ask }, { data: texts }] = await Promise.all([sb.rpc('booking_tax_note', { p_slug: slug }), sb.rpc('booking_marketing_ask', { p_slug: slug }), sb.rpc('booking_texts_on', { p_slug: slug })])
     page.business.ask_marketing = ask === true
+    page.business.texts = texts === 'sms' || texts === 'whatsapp' ? texts : null
     page.business.tax_note = (tax as { label?: string } | null)?.label ?? null
   }
   return page
@@ -38,17 +41,19 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
   }
 }
 
-export default async function BookPage({ params }: { params: Promise<{ slug: string }> }) {
+export default async function BookPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ lang?: string; location?: string }> }) {
   const { slug } = await params
-  const data = await load(slug)
+  const { lang: asked, location } = await searchParams
+  const [data, lang] = await Promise.all([load(slug), clientLang(asked)])
+  const { t, dir } = clientText(lang)
 
   if (!data) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
+      <main dir={dir} lang={lang} className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
         <div className="max-w-sm text-center">
-          <h1 className="text-xl font-bold text-gray-900">Online booking isn’t available</h1>
-          <p className="mt-2 text-sm text-gray-500">This booking link is incorrect or the business has paused online bookings. Please contact them directly.</p>
-          <Link href="/" className="mt-6 inline-block text-xs text-gray-400 hover:text-gray-600">Powered by SnipForce</Link>
+          <h1 className="text-xl font-bold text-gray-900">{t('Online booking isn’t available')}</h1>
+          <p className="mt-2 text-sm text-gray-500">{t('This booking link is incorrect or the business has paused online bookings. Please contact them directly.')}</p>
+          <Link href="/" className="mt-6 inline-block text-xs text-gray-400 hover:text-gray-600">{t('Powered by SnipForce')}</Link>
         </div>
       </main>
     )
@@ -56,14 +61,14 @@ export default async function BookPage({ params }: { params: Promise<{ slug: str
 
   if (data.services.length === 0 || data.staff.length === 0) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
+      <main dir={dir} lang={lang} className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
         <div className="max-w-sm text-center">
           <h1 className="text-xl font-bold text-gray-900">{data.business.name}</h1>
-          <p className="mt-2 text-sm text-gray-500">Online booking is being set up. Please check back soon{data.business.phone ? <> or call <a className="underline" href={`tel:${data.business.phone}`}>{data.business.phone}</a></> : ''}.</p>
+          <p className="mt-2 text-sm text-gray-500">{t('Online booking is being set up. Please check back soon.')}{data.business.phone && <> <a dir="ltr" className="underline" href={`tel:${data.business.phone}`}>{data.business.phone}</a></>}</p>
         </div>
       </main>
     )
   }
 
-  return <BookingFlow slug={slug} data={data} />
+  return <BookingFlow slug={slug} data={data} lang={lang} canSwitch initialBranchId={typeof location === 'string' ? location : null} />
 }

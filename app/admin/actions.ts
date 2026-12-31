@@ -72,6 +72,16 @@ export async function createSalonAccount(
   return { data: { userId: authData.user.id, email, salonName } }
 }
 
+/** Texts cost money, so each salon gets a monthly allowance here. 0 = none. */
+export async function updateTextAllowance(userId: string, limit: number) {
+  if (!(await getAdminUser())) return DENIED
+  if (!Number.isInteger(limit) || limit < 0 || limit > 100000) return { error: 'Texts per month must be between 0 and 100,000' }
+  const { error } = await createAdminClient().from('text_settings').upsert({ owner_id: userId, monthly_limit: limit, updated_at: new Date().toISOString() }, { onConflict: 'owner_id' })
+  if (error) { console.error('[updateTextAllowance]', error); return { error: error.message } }
+  revalidatePath('/admin')
+  return { success: true }
+}
+
 export async function updateSalonLimits(userId: string, maxBranches: number, maxStaff: number) {
   if (!(await getAdminUser())) return DENIED
   const supabase = createAdminClient()

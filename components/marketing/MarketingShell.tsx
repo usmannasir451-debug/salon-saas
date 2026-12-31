@@ -1,5 +1,6 @@
 import { SiteHeader } from '@/components/marketing/SiteHeader'
 import { SiteFooter } from '@/components/marketing/SiteFooter'
+import { VisitorCount } from '@/components/marketing/VisitorCount'
 
 export function MarketingShell({ children }: { children: React.ReactNode }) {
   return (
@@ -8,6 +9,7 @@ export function MarketingShell({ children }: { children: React.ReactNode }) {
       <SiteHeader />
       <main id="main" className="flex-1">{children}</main>
       <SiteFooter />
+      <VisitorCount />
     </div>
   )
 }

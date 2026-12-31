@@ -3,12 +3,13 @@ import crypto from 'node:crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { sendReminderEmail, waitingForms, type AppointmentEmailData } from '@/lib/reminders'
 import { emailConfigured } from '@/lib/email'
+import { runTexts, textsConfigured } from '@/lib/texts/run'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /**
- * Sends appointment reminders. Called every 15 minutes by Supabase pg_cron
+ * Sends appointment reminders, by email and then by text. Called every 15 minutes by Supabase pg_cron
  * (see SETUP.md §7) with `Authorization: Bearer <CRON_SECRET>`.
  * claim_due_reminders() marks appointments as sent atomically; if an email
  * fails we clear the mark so the next run retries it.
@@ -24,13 +25,23 @@ function authorized(request: Request): boolean {
 
 async function run(request: Request) {
   if (!authorized(request)) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
-  if (!emailConfigured()) return NextResponse.json({ error: 'Email is not configured' }, { status: 503 })
+  const texts = textsConfigured()
+  if (!emailConfigured() && !texts.sms && !texts.whatsapp) return NextResponse.json({ error: 'Email is not configured' }, { status: 503 })
 
   const admin = createAdminClient()
+  const email = emailConfigured() ? await runEmails(admin) : null
+  // texts still go out when the emails couldn't, and the other way round
+  const text = await runTexts(admin)
+  if (text.error) console.error('[cron/reminders] texts', text.error)
+  if (email && 'error' in email) return NextResponse.json({ ...email, texts: text }, { status: 500 })
+  return NextResponse.json({ ...email, texts: text })
+}
+
+async function runEmails(admin: ReturnType<typeof createAdminClient>) {
   const { data, error } = await admin.rpc('claim_due_reminders', { p_limit: 200 })
   if (error) {
     console.error('[cron/reminders] claim failed', error.message)
-    return NextResponse.json({ error: 'Claim failed' }, { status: 500 })
+    return { error: 'Claim failed' }
   }
 
   const rows = (data ?? []) as (AppointmentEmailData & { appointment_id: string; owner_id: string })[]
@@ -62,7 +73,7 @@ async function run(request: Request) {
     console.error(`[cron/reminders] ${failed.length} reminder(s) failed; will retry next run`)
   }
 
-  return NextResponse.json({ claimed: rows.length, sent, failed: failed.length })
+  return { claimed: rows.length, sent, failed: failed.length }
 }
 
 export const POST = run

@@ -37,6 +37,9 @@ In the Supabase SQL Editor, open `supabase/migrations/20261129_online_booking.sq
 | `ADMIN_EMAILS` | yes | Your admin login email(s), comma-separated. Replaces `NEXT_PUBLIC_ADMIN_EMAIL` (still honoured as a fallback) |
 | `RESEND_API_KEY` | for email | Resend → API Keys |
 | `EMAIL_FROM` | optional | Default `SnipForce <hello@snip-force.com>` — the domain must be verified in Resend |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | for texts | Twilio Console → Account Info, see section 39 |
+| `TWILIO_SMS_FROM` | for SMS | A Twilio number (`+44…`), a sender name, or a Messaging Service (`MG…`) |
+| `TWILIO_WHATSAPP_FROM`, `TWILIO_WHATSAPP_TEMPLATE` | for WhatsApp | The approved WhatsApp number, and the template’s ID (`HX…`) |
 | `CAMPAIGN_EMAIL_FROM` | optional | Separate sender for salons’ marketing emails, see section 38 |
 | `CAMPAIGN_DAILY_MAX` | optional | Most campaign emails per day for all salons together. Default 1000. Set it below your Resend plan’s limit |
 | `SUPPORT_EMAIL` | optional | Default `hello@snip-force.com` — reply-to address on support emails |
@@ -365,7 +368,7 @@ select cron.schedule(
 4. **Merge duplicates:** if Clients shows "saved more than once", open **Review and merge**. Only the owner, or someone with every location and permission to delete clients, sees it. Wallet money and points are added together; it can't be undone.
 5. **Run the same file once more** after merging. It then adds the rule that stops duplicates coming back.
 
-> **Sections 35 to 38 are one release.** Run the four database files in this order, `20261231e` → `20261231f` → `20261231g` → `20261231h`, then deploy straight after. Each can be run again safely.
+> **Sections 35 to 39 are one release.** Run the five database files in this order, `20261231e` → `20261231f` → `20261231g` → `20261231h` → `20261231i`, then deploy straight after. Each can be run again safely.
 
 ## 36. Prices that include tax (31 Dec 2026)
 
@@ -392,3 +395,30 @@ select cron.schedule(
 5. **Each salon needs an address** in Settings before it can send. It’s printed at the bottom of every campaign email.
 6. **Who gets them:** only clients who agreed. That is nobody on day one. Clients agree by ticking a box when booking online, or you record it on their profile. The owner can include clients who were never asked (Campaigns → Who may be emailed), if the law where they trade allows it. Clients who said no or unsubscribed are never emailed.
 7. **Limits:** 5,000 campaign emails per salon in any 30 days. Birthday and win-back emails go out once a day, between 9:00 and 20:00 salon time.
+
+## 39. Reminders by SMS or WhatsApp (31 Dec 2026)
+
+1. **Database:** open `supabase/migrations/20261231i_text_reminders.sql`, copy everything, paste into the SQL Editor and Run (after the 20261231h file). Nothing is sent until you finish the steps below.
+2. **Twilio account:** create one at twilio.com, add credit, and set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN` in Vercel.
+3. **SMS:** buy a number or register a sender name, and set `TWILIO_SMS_FROM`. Many countries make you register the sender first, including the US, the UAE, Saudi Arabia and Pakistan. Start early, because approval can take days or weeks.
+4. **WhatsApp:** connect a WhatsApp sender in Twilio, then create a template in the Content Template Builder and submit it for approval as **Utility**:
+   - Body: `Hi {{1}}, this is a reminder of your appointment at {{2}} on {{3}}. Replies here aren’t read. Reply STOP to stop reminders.`
+   - Button, type “Visit website”: `Confirm, change or cancel` → `https://snip-force.com/my-booking/{{4}}`
+   - Once approved, set `TWILIO_WHATSAPP_FROM` (the number) and `TWILIO_WHATSAPP_TEMPLATE` (its `HX…` ID), then redeploy.
+5. **Replies:** set the incoming-message webhook of the number and of the WhatsApp sender to `https://snip-force.com/api/webhooks/twilio` (POST). STOP only works for WhatsApp once this is done.
+6. **Give a salon texts:** Admin → Businesses → Limits → **Text reminders per month**. Every text costs you money, so it starts at 0. The owner then switches them on under Settings → Online booking → Text reminders.
+7. **No new scheduled job.** The reminders job from section 7 sends them.
+8. **Safety:** also set a spending alert in Twilio. SMS goes only to the salon’s own country, texts are sent only between 8 AM and 9 PM salon time, and online bookings never trigger one straight away.
+
+## 40. Arabic for clients (31 Dec 2026)
+
+- Nothing to set up. Clients whose phone is in Arabic see the booking page, the manage-booking page and forms in Arabic, and anyone can switch at the top.
+- To send people straight to the Arabic version, add `?lang=ar` to the booking link.
+- Names of services, notes, policies and forms appear exactly as the salon typed them.
+- **Ask a native Arabic speaker to read through the pages before promoting this.** The wording was written by an AI assistant.
+
+## 41. Google bookings, visitor numbers and the DPA draft (31 Dec 2026)
+
+- **Google:** Settings → Online booking → **Get bookings from Google** shows each location’s link and the steps. It needs a verified Google Business Profile. This is the salon’s own link, not the “Reserve with Google” partner programme, which SnipForce would have to apply for.
+- **Website visitors:** in Vercel open the project → **Analytics** → **Enable**. Then set `NEXT_PUBLIC_WEB_ANALYTICS` = `1` and redeploy. It counts visits to the public website only, never the app, booking pages or private links.
+- **Data processing agreement:** `docs/DPA_DRAFT.md` is a draft for your lawyer. Salons in the UK and EU will ask for one. Fill in the points marked **[confirm]** first. Don’t send it to customers before it’s been reviewed.

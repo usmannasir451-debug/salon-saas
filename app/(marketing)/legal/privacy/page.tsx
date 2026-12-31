@@ -14,6 +14,7 @@ export default function PrivacyPage() {
       <h2>What we collect</h2>
       <ul>
         <li>Details you give us when you sign up, request a demo or contact support.</li>
+        <li>Counts of visits to our public website: the page, the country, and the type of device and browser. We don’t use advertising cookies, and we don’t count visits to booking pages or private links.</li>
         <li>Basic usage information, such as when you last signed in, to operate and improve the service.</li>
       </ul>
       <h2>How we use it</h2>
@@ -27,8 +28,9 @@ export default function PrivacyPage() {
       <p>We use trusted providers to run SnipForce. They process data only on our instructions:</p>
       <ul>
         <li>Supabase — database, sign-in and file storage</li>
-        <li>Vercel — hosting</li>
+        <li>Vercel — hosting and website visit counts</li>
         <li>Resend — email</li>
+        <li>Twilio — SMS and WhatsApp reminders, only for businesses that use them. It receives the client’s phone number and the reminder.</li>
         <li>Anthropic — only when a team member asks for a written summary of their business insights. It receives those findings, not client records.</li>
       </ul>
       <h2>International transfers</h2>
@@ -38,7 +40,7 @@ export default function PrivacyPage() {
       <p>You can ask us to access, correct, delete, restrict or transfer your personal information, or object to how we use it, and you can complain to your local data protection authority.</p>
       <p>If you are a client of a salon that uses SnipForce, please contact the salon first. We help them answer your request.</p>
       <h2>Cookies</h2>
-      <p>We use only the cookies needed to keep you signed in. Your browser also stores display preferences, such as your calendar view.</p>
+      <p>We use only the cookies needed to keep you signed in and, on booking pages, to remember the language you picked. Your browser also stores display preferences, such as your calendar view.</p>
       <h2>Security and isolation</h2>
       <p>Each business’s data is separated at the database level, connections are encrypted, and access within a business is controlled by roles you assign.</p>
       <h2>Retention and your choices</h2>

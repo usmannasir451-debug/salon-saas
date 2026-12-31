@@ -37,6 +37,8 @@ export type BookingBusiness = {
   tax_note?: string | null
   /** ask whether the client wants offers and news by email (the salon uses campaigns) */
   ask_marketing?: boolean
+  /** the salon reminds clients by text: say so next to the phone number */
+  texts?: 'sms' | 'whatsapp' | null
 }
 export type BookingService = { id: string; name: string; duration: number; price: number; description?: string | null; category_id?: string | null }
 export type BookingStaff = {

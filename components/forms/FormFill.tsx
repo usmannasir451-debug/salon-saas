@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { SignaturePad } from '@/components/forms/SignaturePad'
+import { clientText, type ClientLang } from '@/lib/client-i18n'
 import { missingAnswers, type Answer, type Answers, type FormContent, type FormField, type YesNo } from '@/lib/forms'
 
 const box = 'w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-gray-900 placeholder:text-gray-400'
@@ -15,37 +16,37 @@ function Choice({ on, onClick, children, multi, name }: { on: boolean; onClick: 
   )
 }
 
-function Question({ f, value, onChange, invalid }: { f: FormField; value: Answer | undefined; onChange: (a: Answer | undefined) => void; invalid: boolean }) {
-  if (f.type === 'heading') return <h2 className="border-b border-gray-200 pt-3 pb-2 text-lg font-semibold text-gray-900">{f.label}</h2>
+function Question({ f, value, onChange, invalid, t }: { t: ReturnType<typeof clientText>['t']; f: FormField; value: Answer | undefined; onChange: (a: Answer | undefined) => void; invalid: boolean }) {
+  if (f.type === 'heading') return <h2 className="border-b border-gray-200 pt-3 pb-2 text-lg font-semibold text-gray-900"><bdi>{f.label}</bdi></h2>
   const id = `q-${f.id}`
   const text = typeof value === 'string' ? value : ''
   const list = Array.isArray(value) ? value : []
   const yn = value && typeof value === 'object' && !Array.isArray(value) ? (value as YesNo) : null
   const group = f.type === 'yes_no' || f.type === 'single' || f.type === 'multi'
-  const label = <>{f.label}{f.required ? <span className="text-red-600" aria-hidden> *</span> : <span className="font-normal text-gray-500"> (optional)</span>}</>
+  const label = <><bdi>{f.label}</bdi>{f.required ? <span className="text-red-600" aria-hidden> *</span> : <span className="font-normal text-gray-500"> {t('(optional)')}</span>}</>
   return (
     <div id={`w-${f.id}`} className="scroll-mt-6" role={group ? (f.type === 'multi' ? 'group' : 'radiogroup') : undefined} aria-labelledby={group ? `${id}-l` : undefined}>
       {group ? <p id={`${id}-l`} className="text-[15px] font-medium text-gray-900">{label}</p> : <label htmlFor={id} className="text-[15px] font-medium text-gray-900">{label}</label>}
-      {f.help && <p className="mt-0.5 text-sm text-gray-500">{f.help}</p>}
+      {f.help && <p className="mt-0.5 text-sm text-gray-500"><bdi>{f.help}</bdi></p>}
       <div className="mt-2">
         {f.type === 'text' && <input id={id} value={text} maxLength={500} onChange={(e) => onChange(e.target.value)} className={`${box} h-11`} />}
         {f.type === 'long' && <textarea id={id} value={text} maxLength={4000} rows={3} onChange={(e) => onChange(e.target.value)} className={`${box} py-2`} />}
         {f.type === 'date' && <input id={id} type="date" value={text} onChange={(e) => onChange(e.target.value)} className={`${box} h-11`} />}
-        {f.type === 'single' && <div className="grid gap-2 sm:grid-cols-2">{(f.options ?? []).map((o) => <Choice key={o} name={id} on={text === o} onClick={() => onChange(o)}>{o}</Choice>)}</div>}
+        {f.type === 'single' && <div className="grid gap-2 sm:grid-cols-2">{(f.options ?? []).map((o) => <Choice key={o} name={id} on={text === o} onClick={() => onChange(o)}><bdi>{o}</bdi></Choice>)}</div>}
         {f.type === 'multi' && <div className="grid gap-2 sm:grid-cols-2">{(f.options ?? []).map((o) => (
-          <Choice key={o} multi on={list.includes(o)} onClick={() => onChange(list.includes(o) ? list.filter((x) => x !== o) : [...list, o])}>{o}</Choice>))}</div>}
+          <Choice key={o} multi on={list.includes(o)} onClick={() => onChange(list.includes(o) ? list.filter((x) => x !== o) : [...list, o])}><bdi>{o}</bdi></Choice>))}</div>}
         {f.type === 'yes_no' && (
           <>
             <div className="grid grid-cols-2 gap-2">
-              <Choice name={id} on={yn?.yes === true} onClick={() => onChange({ yes: true, details: yn?.details })}>Yes</Choice>
-              <Choice name={id} on={yn?.yes === false} onClick={() => onChange({ yes: false })}>No</Choice>
+              <Choice name={id} on={yn?.yes === true} onClick={() => onChange({ yes: true, details: yn?.details })}>{t('Yes')}</Choice>
+              <Choice name={id} on={yn?.yes === false} onClick={() => onChange({ yes: false })}>{t('No')}</Choice>
             </div>
-            {f.details && yn?.yes && <textarea aria-label="Please give details" placeholder="Please give details" value={yn.details ?? ''} maxLength={2000} rows={2}
+            {f.details && yn?.yes && <textarea aria-label={t('Please give details')} placeholder={t('Please give details')} value={yn.details ?? ''} maxLength={2000} rows={2}
               onChange={(e) => onChange({ yes: true, details: e.target.value })} className={`${box} mt-2 py-2`} />}
           </>
         )}
       </div>
-      {invalid && <p className="mt-1.5 text-sm text-red-600">Please answer this question.</p>}
+      {invalid && <p className="mt-1.5 text-sm text-red-600">{t('Please answer this question.')}</p>}
     </div>
   )
 }
@@ -53,7 +54,8 @@ function Question({ f, value, onChange, invalid }: { f: FormField; value: Answer
 export type Filled = { answers: Answers; name: string; signature: string | null }
 
 /** The form as the client sees it: questions, what they agree to, their name and signature. */
-export function FormFill({ form, version, requireSignature, busy, error, onSubmit }: { form: FormContent; version: number; requireSignature: boolean; busy: boolean; error: string | null; onSubmit: (f: Filled) => void }) {
+export function FormFill({ form, version, requireSignature, busy, error, onSubmit, lang = 'en' }: { lang?: ClientLang; form: FormContent; version: number; requireSignature: boolean; busy: boolean; error: string | null; onSubmit: (f: Filled) => void }) {
+  const { t } = clientText(lang)
   const [answers, setAnswers] = useState<Answers>({})
   const [name, setName] = useState('')
   // a signature belongs to the wording it was given for: new wording needs a new one
@@ -78,29 +80,29 @@ export function FormFill({ form, version, requireSignature, busy, error, onSubmi
 
   return (
     <form onSubmit={submit} className="space-y-6" noValidate>
-      {form.intro && <p className="text-[15px] whitespace-pre-wrap text-gray-600">{form.intro}</p>}
-      {form.fields.map((f) => <Question key={f.id} f={f} value={answers[f.id]} onChange={(a) => set(f.id, a)} invalid={tried && missing.includes(f.id)} />)}
+      {form.intro && <p dir="auto" className="text-[15px] whitespace-pre-wrap text-gray-600">{form.intro}</p>}
+      {form.fields.map((f) => <Question key={f.id} t={t} f={f} value={answers[f.id]} onChange={(a) => set(f.id, a)} invalid={tried && missing.includes(f.id)} />)}
       {form.consent_text && (
         <div className="rounded-xl border border-gray-200 bg-[#f7f7fa] p-4">
-          <p className="text-[15px] font-semibold text-gray-900">Please read before you sign</p>
-          <p className="mt-2 text-[15px] whitespace-pre-wrap text-gray-700">{form.consent_text}</p>
+          <p className="text-[15px] font-semibold text-gray-900">{t('Please read before you sign')}</p>
+          <p dir="auto" className="mt-2 text-[15px] whitespace-pre-wrap text-gray-700">{form.consent_text}</p>
         </div>
       )}
       <div id="w-name" className="scroll-mt-6">
-        <label htmlFor="form-name" className="text-[15px] font-medium text-gray-900">Your full name<span className="text-red-600" aria-hidden> *</span></label>
+        <label htmlFor="form-name" className="text-[15px] font-medium text-gray-900">{t('Your full name')}<span className="text-red-600" aria-hidden> *</span></label>
         <input id="form-name" value={name} maxLength={120} autoComplete="name" onChange={(e) => setName(e.target.value)} className={`${box} mt-2 h-11`} />
-        {tried && noName && <p className="mt-1.5 text-sm text-red-600">Please enter your full name.</p>}
+        {tried && noName && <p className="mt-1.5 text-sm text-red-600">{t('Please enter your full name.')}</p>}
       </div>
       {requireSignature && (
         <div id="w-sign" className="scroll-mt-6">
-          <p className="mb-2 text-[15px] font-medium text-gray-900">Your signature<span className="text-red-600" aria-hidden> *</span></p>
-          <SignaturePad key={version} typedName={name} onChange={(png) => setSigned({ version, png })} invalid={tried && noSign} />
-          {tried && noSign && <p className="mt-1 text-sm text-red-600">Please sign in the box.</p>}
+          <p className="mb-2 text-[15px] font-medium text-gray-900">{t('Your signature')}<span className="text-red-600" aria-hidden> *</span></p>
+          <SignaturePad key={version} lang={lang} typedName={name} onChange={(png) => setSigned({ version, png })} invalid={tried && noSign} />
+          {tried && noSign && <p className="mt-1 text-sm text-red-600">{t('Please sign in the box.')}</p>}
         </div>
       )}
       {error && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{error}</p>}
       <button type="submit" disabled={busy} className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#3c3591] text-[15px] font-semibold text-white hover:bg-[#2f2978] disabled:opacity-60">
-        {busy && <Loader2 className="size-4 animate-spin" />} {form.consent_text ? 'I agree and submit' : 'Submit'}
+        {busy && <Loader2 className="size-4 animate-spin" />} {form.consent_text ? t('I agree and submit') : t('Submit')}
       </button>
     </form>
   )

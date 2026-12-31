@@ -82,12 +82,12 @@ export function round2(n: number) {
 }
 
 /** "+$40 · +30 min" style label for a choice. */
-export function choiceExtra(c: QuestionChoice, money: (n: number) => string): string {
+export function choiceExtra(c: QuestionChoice, money: (n: number) => string, minutes: (n: number) => string = (n) => `${n} min`): string {
   const parts: string[] = []
   if (Number(c.price_delta) > 0) parts.push(`+${money(Number(c.price_delta))}`)
   if (Number(c.price_delta) < 0) parts.push(`−${money(Math.abs(Number(c.price_delta)))}`)
-  if (Number(c.duration_delta) > 0) parts.push(`+${c.duration_delta} min`)
-  if (Number(c.duration_delta) < 0) parts.push(`−${Math.abs(Number(c.duration_delta))} min`)
+  if (Number(c.duration_delta) > 0) parts.push(`+${minutes(Number(c.duration_delta))}`)
+  if (Number(c.duration_delta) < 0) parts.push(`−${minutes(Math.abs(Number(c.duration_delta)))}`)
   return parts.join(' · ')
 }
 
