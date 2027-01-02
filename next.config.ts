@@ -16,6 +16,12 @@ const noFrameHeaders = [
   { key: "Content-Security-Policy", value: "frame-ancestors 'none'; base-uri 'self'; object-src 'none'" },
 ];
 
+// The booking website builder shows its live preview (/booking-preview) in a frame on the same site only.
+const sameOriginFrameHeaders = [
+  { key: "X-Frame-Options", value: "SAMEORIGIN" },
+  { key: "Content-Security-Policy", value: "frame-ancestors 'self'; base-uri 'self'; object-src 'none'" },
+];
+
 const nextConfig: NextConfig = {
   // Self-serve signup, the free trial, pricing and online billing were removed: customers start with a demo.
   // Old links and bookmarks go to the nearest page that still exists.
@@ -29,7 +35,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: baseHeaders },
-      { source: "/((?!book/).*)", headers: noFrameHeaders },
+      { source: "/((?!book/|booking-preview).*)", headers: noFrameHeaders },
+      { source: "/booking-preview", headers: sameOriginFrameHeaders },
     ];
   },
 };

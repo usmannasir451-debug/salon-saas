@@ -3,6 +3,7 @@ import { cleanSlug } from '@/lib/client-app/core'
 import { appBrand, appData } from '@/lib/client-app/server'
 import { pushConfig } from '@/lib/client-app/webpush'
 import { clientPage } from '@/lib/client-lang'
+import { followMovedLink } from '@/lib/booking-links'
 import { ClientWords } from '@/components/ClientWords'
 import ClientApp from './ClientApp'
 import SignIn from './SignIn'
@@ -24,6 +25,7 @@ export default async function MyPage({ params, searchParams }: { params: Promise
   const slug = cleanSlug((await params).slug)
   const [brand, { lang, words, L }] = await Promise.all([appBrand(slug), clientPage((await searchParams).lang)])
   if (!slug || !brand) {
+    if (slug) await followMovedLink(slug, (s) => `/my/${s}`)
     const { t, dir } = L
     return (
       <main dir={dir} lang={lang} className="flex min-h-screen items-center justify-center bg-[#f4f4f6] px-4">

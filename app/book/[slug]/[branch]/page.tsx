@@ -3,7 +3,10 @@ import { cache } from 'react'
 import Link from 'next/link'
 import { createClient as createSbClient } from '@supabase/supabase-js'
 import type { CheckinPageData } from '@/lib/queue'
+import { followMovedLink } from '@/lib/booking-links'
 import CheckinFlow from './CheckinFlow'
+import '../../booking-site.css'
+import '../../site-fonts.css'
 
 export const dynamic = 'force-dynamic'
 
@@ -42,10 +45,11 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
 
 export default async function CheckinPage({ params, searchParams }: Params) {
   const { slug, branch } = await params
-  const { kiosk } = await searchParams
+  const query = await searchParams, { kiosk } = query
   const data = await load(slug, branch)
 
   if (!data) {
+    await followMovedLink(slug, (s) => `/book/${s}/${encodeURIComponent(branch)}`, query)
     return (
       <main className="flex min-h-screen items-center justify-center bg-gray-50 px-4">
         <div className="max-w-sm text-center">

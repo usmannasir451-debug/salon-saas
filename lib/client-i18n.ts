@@ -11,7 +11,7 @@ export type ClientLang = keyof typeof LANG_NAMES
 export type Words = Record<string, string>
 export const LANG_COOKIE = 'sf_lang'
 export const CLIENT_FILES = [
-  'app/book/[slug]/BookingFlow.tsx', 'app/book/[slug]/WaitlistJoin.tsx', 'app/book/[slug]/page.tsx',
+  'app/book/[slug]/BookingFlow.tsx', 'app/book/[slug]/BookingSite.tsx', 'app/book/[slug]/WaitlistJoin.tsx', 'app/book/[slug]/page.tsx',
   'app/my-booking/[token]/ManageBooking.tsx', 'app/my-booking/[token]/page.tsx',
   'app/form/[token]/FormPageView.tsx', 'app/form/[token]/page.tsx', 'components/forms/FormFill.tsx', 'components/forms/SignaturePad.tsx',
   'app/my/[slug]/page.tsx', 'app/my/[slug]/SignIn.tsx', 'app/my/[slug]/ClientApp.tsx', 'app/my/[slug]/Device.tsx', 'app/my/[slug]/shared.tsx', 'app/my/[slug]/connect/[token]/Connect.tsx',
@@ -77,5 +77,6 @@ export function clientText(lang: ClientLang, words: Words = {}) {
     time: (hhmm: string, fmt: '12h' | '24h') => (lang === 'en' ? formatTime(hhmm, fmt) : lang === 'ar' ? formatTime(hhmm, fmt).replace('AM', 'ص').replace('PM', 'م') : formatTime(hhmm, '24h')),
     duration: (min: number) => u.length(Math.floor(min / 60), min % 60),
     minutes: u.min, hours: u.hour, services: u.service,
+    days: (n: number) => new Intl.NumberFormat(LOCALES[lang], { style: 'unit', unit: 'day', unitDisplay: 'long' }).format(n),
   }
 }

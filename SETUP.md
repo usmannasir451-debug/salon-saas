@@ -364,7 +364,7 @@ select cron.schedule(
 ## 35. One phone rule for every country (31 Dec 2026)
 
 1. **Back up first:** Supabase → Database → Backups (or export the `clients` table). This update changes how clients are recognised.
-2. **Database:** open `supabase/migrations/20261231e_phone_identity.sql`, copy everything, paste into the SQL Editor and Run (after the 20261231d file). Run it when the salon is closed: it rebuilds three indexes.
+2. **Database:** open `supabase/migrations/20261231e_phone_identity.sql`, copy everything, paste into the SQL Editor and Run (after the 20261231d file; before or after the files of sections 35 to 44 is both fine). Run it when the salon is closed: it rebuilds three indexes.
 3. **Deploy straight after:** push to GitHub as usual. The app and the database must use the same rule.
 4. **Merge duplicates:** if Clients shows "saved more than once", open **Review and merge**. Only the owner, or someone with every location and permission to delete clients, sees it. Wallet money and points are added together; it can't be undone.
 5. **Run the same file once more** after merging. It then adds the rule that stops duplicates coming back.
@@ -478,3 +478,10 @@ Clients pay on Stripe’s page into **your** Stripe account. SnipForce keeps tra
 - **Still in English:** SMS and WhatsApp reminders (WhatsApp has to approve the wording in each language), receipts, self check-in and the queue screens, offers emails (the salon writes those) and everything the team uses.
 - 14 more European countries can be chosen when a salon is set up. **Check the tax wording and rate with a local accountant** before selling there. Some of these countries, such as Italy, Spain, Germany and Austria, also have their own rules for tills and receipts, and SnipForce doesn't meet those yet.
 - **Ask a native speaker to read each language before you promote it.** The wording was written by an AI assistant.
+
+## 45. Booking website builder (1 Jan 2027)
+
+1. **Database:** open `supabase/migrations/20270101a_booking_website.sql`, copy everything, paste into the SQL Editor and Run (after the 20261231d file; before or after the files of sections 35 to 44 is both fine). It also creates the `booking-site` picture storage folder. Nothing changes for any salon until it publishes a design; booking links, bookings, services, staff and reminders are untouched.
+2. **Design:** Settings → **Booking website** (also in the left menu under Business). Pick a style, add your logo, banner and gallery photos, colours, fonts, sections and contact details. Changes save as a draft automatically; clients see them only after **Publish**.
+3. **Share:** Booking website → Share: copy the link, download the QR code (PNG or SVG), share on WhatsApp/Facebook. Changing the link name keeps the old link working (it forwards to the new one).
+4. **Online booking must be on** (Settings → Online booking) for clients to open the website.

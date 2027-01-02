@@ -13,7 +13,7 @@ import { ROLE_LABELS, ROLE_NAV } from '@/lib/roles'
 import { CreditCard,
   LayoutDashboard, CalendarDays, CalendarRange, Scissors, Users, LogOut, Menu, X, UserSearch, Building2,
   UserCog, Settings, Zap, Receipt, Package, Wallet, BarChart2, TrendingUp, Star, Sun, Moon,
-  ClipboardList, Crown, LifeBuoy, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, Banknote, ListOrdered, Smartphone, Search, ChevronRight, FileSignature, Megaphone } from 'lucide-react'
+  ClipboardList, Crown, LifeBuoy, ChevronsUpDown, Sparkles, Gift, Pin, PanelLeftClose, ReceiptText, Banknote, ListOrdered, Smartphone, Search, ChevronRight, FileSignature, Megaphone, Globe } from 'lucide-react'
 import NotificationBell from '@/components/NotificationBell'
 import Topbar from '@/components/Topbar'
 
@@ -65,7 +65,7 @@ const MODULE_HREFS: Record<string, string[]> = {
   reports_pnl: ['/reports', '/reports/insights'],
   branches: ['/branches'],
   team_members: ['/team'],
-  settings: ['/settings', '/settings/audit'],
+  settings: ['/settings', '/settings/audit', '/settings/booking-site'],
   memberships: ['/memberships'],
 }
 
@@ -102,6 +102,7 @@ export const allNavItems: NavItem[] = [
   { href: '/reports', label: 'Reports', icon: BarChart2, group: 'Reports' },
   { href: '/expenses', label: 'Expenses', icon: Receipt, group: 'Business' },
   { href: '/branches', label: 'Locations', icon: Building2, group: 'Business' },
+  { href: '/settings/booking-site', label: 'Booking website', icon: Globe, group: 'Business' },
   { href: '/settings', label: 'Settings', icon: Settings, group: 'Business' },
 ]
 

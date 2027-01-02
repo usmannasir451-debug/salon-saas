@@ -54,6 +54,8 @@ export type BookingStaff = {
 export type BookingBranch = { id: string; name: string; address: string | null }
 export type BookingHours = { branch_id: string | null; weekday: number; opens: string; closes: string }
 export type BookingPageData = {
+  /** the salon's booking website design + memberships/packages/deals (1 Jan 2027 update; missing = default design) */
+  site?: import('./booking-site').SitePayload & { country?: string | null }
   business: BookingBusiness
   branches: BookingBranch[]
   services: BookingService[]
