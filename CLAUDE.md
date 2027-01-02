@@ -825,11 +825,8 @@ Migration `20261130_insights_staff_pricing.sql` (after f; idempotent). Tests: `t
 - `text_optouts` holds full international numbers (digits) for the shared sender, so STOP counts for every salon. This is the one phone table that does not use `phone_key`.
 - `lib/texts/core.ts` (pure, server: node:crypto), `lib/texts/words.ts` (browser-safe), `lib/texts/run.ts` (job, called by `/api/cron/reminders` after the emails), `/api/webhooks/twilio` (signed: status reports and STOP/START). SMS wording must stay plain ASCII and within 160 characters.
 
-## 49. ARABIC CLIENT PAGES (31 Dec 2026) — no migration
-- Booking page (+ waitlist), manage-booking page and consent forms work in English and Arabic (right to left). **Not translated yet:** self check-in and queue tracking pages, receipts, emails and texts, and everything the team uses.
-- `lib/client-i18n.ts`: `clientText(lang)` gives `t('English text', { blanks })` plus date, time, duration and count helpers. The English text is the key; add its Arabic to `AR`. A unit test scans `CLIENT_FILES` and fails on any missing phrase or English left outside `t()`. Add a file to that list when you translate it.
-- Language = the client's own choice (cookie `sf_lang`), else `?lang=ar` in the link, else the browser (`lib/client-lang.ts`, server). `LanguageSwitch` refreshes the page without losing what was typed.
-- On these pages use logical classes (`ms-`, `ps-`, `text-start`), never `ml-`/`text-left`. Wrap text the salon wrote in `<bdi>` (short) or `dir="auto"` (paragraphs), and phone numbers in `dir="ltr"`.
+## 49. ARABIC CLIENT PAGES (31 Dec 2026) — now part of §53
+- On client pages use logical classes (`ms-`, `ps-`, `text-start`), never `ml-`/`text-left`. Wrap text the salon wrote in `<bdi>` (short) or `dir="auto"` (paragraphs), and phone numbers in `dir="ltr"` (in emails: `phoneText`).
 - Dates use `ar-u-ca-gregory-nu-latn`: plain `ar-SA` would show the Hijri calendar.
 
 ## 50. GOOGLE LINK, WEBSITE VISITS, DPA DRAFT (31 Dec 2026) — no migration
@@ -853,3 +850,13 @@ Migration `20261130_insights_staff_pricing.sql` (after f; idempotent). Tests: `t
 - Cancelling: client in time → refund; late → kept; salon declines a request → refund; salon cancels a confirmed visit → the owner decides on `/payments`. Kept deposits are **not in P&L yet**.
 - UI: `/payments`, `/settings/payments`, Admin → Online payments (`app/admin/PaymentsTab.tsx`). Booking emails moved to `lib/booking-emails.ts` (sent once paid).
 - **Legal, open:** Stripe's approval of this model and EU payment rules (SETUP §43). Don't advertise it as available before that is settled.
+
+## 53. CLIENT LANGUAGES (31 Dec 2026) — migration 20261231l_client_languages.sql
+- Seven languages for everything a client sees: en, ar, de (Sie), fr (vous), es (tú), it (tu), nl (je). Covers the booking page + waitlist, manage-booking page, forms, client app, Stripe's payment page and all booking/form/app emails. **Not translated:** self check-in and queue pages, receipts, SMS/WhatsApp texts, campaigns, and everything the team uses.
+- **The English text is the key.** Dictionaries: `lib/client-words/{ar,de,es,fr,it,nl}.ts`; keep the same keys in the same order in all of them. Unit tests scan `CLIENT_FILES` (`lib/client-i18n.ts`) and fail on a missing phrase, different blanks, or English left outside `t()`. Add a file to that list when you translate it.
+- **Browser code must never import `lib/client-words`** (tested): the page (`clientPage` in `lib/client-lang.ts`) passes only the visitor's language through `<ClientWords>`, and components read it with `useClientText()`. Server code uses `serverText(lang)`.
+- Page language: the client's choice (cookie `sf_lang`), else `?lang=`, else the browser's own order. Email language: `appointments.client_lang` (set by /api/book and the manage page), else the language of `profiles.locale`, else English (`emailText`). Emails to the salon and the team stay in English.
+- `lib/client-emails.ts` = pure builders (tested); `lib/reminders.ts` = sending. In a translated sentence with bold parts use `boldLine`, which escapes everything.
+- Settings → Online booking → "Your clients' language" (`components/settings/ClientLanguage.tsx`) changes the language part of `profiles.locale` (`withLang`), which also decides how dates and amounts are written on team screens.
+- To add a language: a dictionary, one entry each in `LANG_NAMES`, `UNITS`, `LOCALES` and `WORDS`. The database accepts any two-letter code.
+- 14 more European countries in `lib/region.ts`. National till/fiscal rules (e.g. Italy, Spain, Germany, Austria) are not covered: don't advertise that they are.

@@ -5,11 +5,11 @@ import { useRouter } from 'next/navigation'
 import { Check, Phone } from 'lucide-react'
 import { FormFill, type Filled } from '@/components/forms/FormFill'
 import { LanguageSwitch } from '@/components/LanguageSwitch'
-import { clientText, type ClientLang } from '@/lib/client-i18n'
+import { useClientText } from '@/components/ClientWords'
 import { formError, type PublicForm } from '@/lib/forms'
 
-export default function FormPageView({ token, data, inSalon, lang }: { token: string; data: PublicForm; inSalon: boolean; lang: ClientLang }) {
-  const { t, dir } = clientText(lang)
+export default function FormPageView({ token, data, inSalon }: { token: string; data: PublicForm; inSalon: boolean }) {
+  const { t, dir, lang } = useClientText()
   const router = useRouter()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -41,7 +41,7 @@ export default function FormPageView({ token, data, inSalon, lang }: { token: st
           {b.logo ? <img src={b.logo} alt={b.name} className="h-11 max-w-[140px] rounded-xl bg-white object-contain p-1 ring-1 ring-black/5" />
             : <div className="flex size-11 items-center justify-center rounded-xl bg-[#3c3591] text-sm font-bold text-white">{b.name.slice(0, 2).toUpperCase()}</div>}
           <p className="font-semibold text-gray-900">{b.name}</p>
-          {!signed && <LanguageSwitch lang={lang} className="ms-auto" />}
+          {!signed && <LanguageSwitch className="ms-auto" />}
         </div>
         <section className="rounded-2xl bg-white p-5 ring-1 ring-gray-200 sm:p-7">
           {signed ? (
@@ -55,7 +55,7 @@ export default function FormPageView({ token, data, inSalon, lang }: { token: st
             <>
               <p className="text-sm text-gray-500">{t('Hi {name},', { name: data.first_name })}</p>
               <h1 className="mt-1 mb-5 text-2xl font-bold text-gray-900">{data.form!.name}</h1>
-              <FormFill form={data.form!} version={data.form!.version} requireSignature={data.form!.require_signature} lang={lang} busy={busy} error={error} onSubmit={submit} />
+              <FormFill form={data.form!} version={data.form!.version} requireSignature={data.form!.require_signature} busy={busy} error={error} onSubmit={submit} />
               <p className="mt-4 text-center text-xs text-gray-500">{t('Your answers go only to {salon}.', { salon: b.name })}</p>
             </>
           )}

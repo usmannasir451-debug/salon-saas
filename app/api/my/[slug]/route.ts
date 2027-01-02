@@ -1,3 +1,4 @@
+import { isClientLang } from '@/lib/client-i18n'
 import { after, NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { createAdminClient } from '@/lib/supabase/admin'
@@ -47,7 +48,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
     if (!r) return fail('NOT_FOUND', 404)
     // sent after the answer has gone out, so the answer and its timing don't show whether we know this address
     if (r.send) after(async () => {
-      const res = await sendEmail({ to: r.email, fromName: r.salon, replyTo: r.reply_to ?? undefined, ...codeEmail(code, r.salon, r.logo, b.lang === 'ar' ? 'ar' : 'en') })
+      const res = await sendEmail({ to: r.email, fromName: r.salon, replyTo: r.reply_to ?? undefined, ...codeEmail(code, r.salon, r.logo, isClientLang(b.lang) ? b.lang : 'en') })
       if (res.error) console.error('[client app] code email', res.error)
     })
     return NextResponse.json({ ok: true })
@@ -95,7 +96,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ slu
   } else if (action === 'push_on') {
     const key = str('p256dh', 200), auth = str('auth', 60)
     if (!pushEndpointOk(b.endpoint) || Buffer.from(key, 'base64url').length !== 65 || Buffer.from(auth, 'base64url').length !== 16) return fail('NOT_ALLOWED')
-    p = { endpoint: b.endpoint, p256dh: key, auth, lang: b.lang === 'ar' ? 'ar' : 'en' }
+    p = { endpoint: b.endpoint, p256dh: key, auth, lang: isClientLang(b.lang) ? b.lang : 'en' }
   } else if (action !== 'push_off' && action !== 'signout') return fail('NOT_ALLOWED')
 
   const { error } = await admin.rpc('client_app_act', { p_slug: slug, p_token_hash: session, p_action: action, p })

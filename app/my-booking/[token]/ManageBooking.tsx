@@ -5,7 +5,7 @@ import { createClient } from '@supabase/supabase-js'
 import { CalendarClock, Check, Loader2, MapPin, Phone, XCircle } from 'lucide-react'
 import { formatPrice } from '@/lib/booking'
 import { LanguageSwitch } from '@/components/LanguageSwitch'
-import { clientText, type ClientLang } from '@/lib/client-i18n'
+import { useClientText } from '@/components/ClientWords'
 import { formPath } from '@/lib/forms'
 import type { BookingPayment } from '@/lib/deposits'
 
@@ -28,9 +28,9 @@ const ERR: Record<string, string> = {
 
 export type BookingForm = { name: string; status: 'pending' | 'signed'; token: string | null }
 
-export default function ManageBooking({ token, initial, forms = [], payment = null, justPaid = false, lang, appSlug = null }: { token: string; initial: ManageData; forms?: BookingForm[]; payment?: BookingPayment | null; justPaid?: boolean; lang: ClientLang; appSlug?: string | null }) {
-  const L = clientText(lang)
-  const { t } = L
+export default function ManageBooking({ token, initial, forms = [], payment = null, justPaid = false, appSlug = null }: { token: string; initial: ManageData; forms?: BookingForm[]; payment?: BookingPayment | null; justPaid?: boolean; appSlug?: string | null }) {
+  const L = useClientText()
+  const { t, lang } = L
   const [d, setD] = useState(initial)
   const [pay, setPay] = useState(payment)
   const [mode, setMode] = useState<'view' | 'move' | 'cancel'>('view')
@@ -61,7 +61,7 @@ export default function ManageBooking({ token, initial, forms = [], payment = nu
 
   async function act(action: 'confirm' | 'cancel' | 'reschedule') {
     setBusy(true); setMsg(null)
-    const r = await fetch(`/api/my-booking/${token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, date, time }) })
+    const r = await fetch(`/api/my-booking/${token}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, date, time, lang }) })
     const j = await r.json().catch(() => ({}))
     setBusy(false)
     if (!r.ok) { setMsg({ ok: false, text: t(ERR[j.code] ?? j.error ?? 'Something went wrong. Please try again.') }); return }
@@ -81,7 +81,7 @@ export default function ManageBooking({ token, initial, forms = [], payment = nu
           {b.logo ? <img src={b.logo} alt={b.name} className="h-11 max-w-[140px] rounded-xl bg-white object-contain p-1 ring-1 ring-black/5" />
             : <div className="flex h-11 w-11 items-center justify-center rounded-xl text-sm font-bold text-white" style={{ background: brand }}>{b.name.slice(0, 2).toUpperCase()}</div>}
           <div><p className="font-semibold text-gray-900">{b.name}</p><p className="text-sm text-gray-500">{t('Your appointment')}</p></div>
-          <LanguageSwitch lang={lang} className="ms-auto" />
+          <LanguageSwitch className="ms-auto" />
         </div>
 
         <section className="rounded-2xl bg-white p-5 shadow-sm ring-1 ring-gray-200">

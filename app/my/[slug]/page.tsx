@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from 'next'
 import { cleanSlug } from '@/lib/client-app/core'
 import { appBrand, appData } from '@/lib/client-app/server'
 import { pushConfig } from '@/lib/client-app/webpush'
-import { clientLang } from '@/lib/client-lang'
-import { clientText } from '@/lib/client-i18n'
+import { clientPage } from '@/lib/client-lang'
+import { ClientWords } from '@/components/ClientWords'
 import ClientApp from './ClientApp'
 import SignIn from './SignIn'
 
@@ -22,9 +22,9 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
 
 export default async function MyPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ lang?: string }> }) {
   const slug = cleanSlug((await params).slug)
-  const [brand, lang] = await Promise.all([appBrand(slug), clientLang((await searchParams).lang)])
+  const [brand, { lang, words, L }] = await Promise.all([appBrand(slug), clientPage((await searchParams).lang)])
   if (!slug || !brand) {
-    const { t, dir } = clientText(lang)
+    const { t, dir } = L
     return (
       <main dir={dir} lang={lang} className="flex min-h-screen items-center justify-center bg-[#f4f4f6] px-4">
         <div className="max-w-sm rounded-xl bg-white p-8 text-center ring-1 ring-[#e4e4ea]">
@@ -35,5 +35,5 @@ export default async function MyPage({ params, searchParams }: { params: Promise
     )
   }
   const data = await appData(brand.slug)
-  return data ? <ClientApp key={data.me.id} slug={brand.slug} data={data} lang={lang} pushKey={pushConfig()?.publicKey ?? null} /> : <SignIn brand={brand} lang={lang} />
+  return <ClientWords lang={lang} words={words}>{data ? <ClientApp key={data.me.id} slug={brand.slug} data={data} pushKey={pushConfig()?.publicKey ?? null} /> : <SignIn brand={brand} />}</ClientWords>
 }

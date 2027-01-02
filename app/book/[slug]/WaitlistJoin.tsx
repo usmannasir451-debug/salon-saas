@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { createClient } from '@supabase/supabase-js'
 import { BellPlus, Check, Loader2 } from 'lucide-react'
-import { clientText, type ClientLang } from '@/lib/client-i18n'
+import { useClientText } from '@/components/ClientWords'
 
 const sb = () => createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!, { auth: { persistSession: false } })
 const addDays = (iso: string, n: number) => { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10) }
@@ -16,8 +16,8 @@ const ERRORS: Record<string, string> = {
 }
 
 /** "No times? Join the waitlist" — the salon is alerted and contacts the client when something opens up. */
-export function WaitlistJoin(props: { slug: string; branchId: string | null; serviceIds: string[]; staffId: string | null; date: string; maxDate: string; brand: string; requireEmail: boolean; lang?: ClientLang }) {
-  const { t } = clientText(props.lang ?? 'en')
+export function WaitlistJoin(props: { slug: string; branchId: string | null; serviceIds: string[]; staffId: string | null; date: string; maxDate: string; brand: string; requireEmail: boolean }) {
+  const { t } = useClientText()
   const [open, setOpen] = useState(false)
   const [span, setSpan] = useState(0)
   const [tod, setTod] = useState<'any' | 'morning' | 'afternoon' | 'evening'>('any')

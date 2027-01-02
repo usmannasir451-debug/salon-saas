@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server'
 import crypto from 'node:crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { sendReminderEmail, waitingForms, type AppointmentEmailData } from '@/lib/reminders'
+import type { AppointmentEmailData } from '@/lib/client-emails'
+import { bookingLangs, sendReminderEmail, waitingForms } from '@/lib/reminders'
 import { emailConfigured } from '@/lib/email'
 import { runTexts, textsConfigured } from '@/lib/texts/run'
 import { runPush } from '@/lib/client-app/notify'
@@ -67,6 +68,10 @@ async function runEmails(admin: ReturnType<typeof createAdminClient>) {
     const tmap = new Map(((tokens ?? []) as { id: string; manage_token: string | null }[]).map((t) => [t.id, t.manage_token]))
     for (const r of rows) r.manage_token = tmap.get(r.appointment_id) ?? null
   }
+  // each client's own language
+  const langs = await bookingLangs(admin, rows.map((r) => r.appointment_id))
+  for (const r of rows) r.client_lang = langs.get(r.appointment_id) ?? null
+
   let sent = 0
   const failed: string[] = []
 

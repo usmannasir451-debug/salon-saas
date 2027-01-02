@@ -4,12 +4,12 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
 import { LanguageSwitch } from '@/components/LanguageSwitch'
-import { clientText, type ClientLang } from '@/lib/client-i18n'
+import { useClientText } from '@/components/ClientWords'
 import type { AppBrand } from '@/lib/client-app/core'
 import { ask, field, primary, SalonMark } from './shared'
 
-export default function SignIn({ brand, lang }: { brand: AppBrand; lang: ClientLang }) {
-  const { t, dir } = clientText(lang)
+export default function SignIn({ brand }: { brand: AppBrand }) {
+  const { t, dir, lang } = useClientText()
   const router = useRouter()
   const [email, setEmail] = useState('')
   const [code, setCode] = useState('')
@@ -34,7 +34,7 @@ export default function SignIn({ brand, lang }: { brand: AppBrand; lang: ClientL
 
   return (
     <main dir={dir} lang={lang} className="flex min-h-dvh flex-col bg-[#f4f4f6] px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-8">
-      <div className="mx-auto flex w-full max-w-md justify-end"><LanguageSwitch lang={lang} /></div>
+      <div className="mx-auto flex w-full max-w-md justify-end"><LanguageSwitch /></div>
       <div className="mx-auto mt-[8vh] w-full max-w-md">
         <SalonMark name={brand.name} logo={brand.logo} size={56} />
         <h1 className="mt-5 text-2xl font-semibold tracking-tight text-[#16152b]"><bdi>{brand.name}</bdi></h1>

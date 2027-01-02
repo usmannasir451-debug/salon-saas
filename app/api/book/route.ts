@@ -3,6 +3,7 @@ import { createClient as createSbClient } from '@supabase/supabase-js'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { BOOKING_ERRORS, bookingErrorMessage } from '@/lib/booking'
 import { sendBookingEmails } from '@/lib/booking-emails'
+import { isClientLang } from '@/lib/client-i18n'
 import { waitingForms } from '@/lib/reminders'
 import { paymentsConfigured, stripeLive } from '@/lib/stripe/api'
 import { visitorHash } from '@/lib/stripe/core'
@@ -98,6 +99,16 @@ export async function POST(request: Request) {
     manageToken = (t as { manage_token?: string | null } | null)?.manage_token ?? null
   } catch { /* column missing before the 4 Dec update */ }
 
+  // the emails about this booking come in the language it was made in
+  const lang = isClientLang(b.lang) ? b.lang : null
+  if (lang && booking.id) {
+    try {
+      const admin = createAdminClient()
+      const { data: g } = await admin.from('appointments').update({ client_lang: lang }).eq('id', booking.id).select('group_id').maybeSingle()
+      if (g?.group_id) await admin.from('appointments').update({ client_lang: lang }).eq('user_id', booking.owner_id).eq('group_id', g.group_id)
+    } catch { /* only the language of the emails */ }
+  }
+
   // the client asked for offers and news by email
   if (b.marketing === true && manageToken) {
     try { await createAdminClient().rpc('booking_marketing_yes', { p_token: manageToken }) } catch { /* the booking matters more */ }
@@ -108,7 +119,7 @@ export async function POST(request: Request) {
     const admin = createAdminClient()
     if (booking.old_sessions?.length) await closeSessions(booking.old_sessions)
     const { data: biz } = await admin.from('profiles').select('salon_name').eq('id', booking.owner_id).single()
-    const url = await openCheckout(admin, booking.payment, { salon: biz?.salon_name ?? 'your salon', services: booking.services, total: Number(booking.total ?? 0), email: str('email', 254) || null, manageToken: booking.manage_token })
+    const url = await openCheckout(admin, booking.payment, { salon: biz?.salon_name ?? 'your salon', services: booking.services, total: Number(booking.total ?? 0), email: str('email', 254) || null, manageToken: booking.manage_token, lang })
     if (!url) {
       await admin.rpc('online_payment_release', { p_id: booking.payment.id, p_note: 'The payment page could not be opened' })
       return NextResponse.json({ error: bookingErrorMessage('PAYMENT_UNAVAILABLE'), code: 'PAYMENT_UNAVAILABLE' }, { status: 503 })
@@ -122,7 +133,7 @@ export async function POST(request: Request) {
   // Emails (best effort — the booking is already saved)
   try {
     await sendBookingEmails(createAdminClient(), {
-      ...booking, name: str('name', 120), phone: str('phone', 30), email: str('email', 254) || null, notes: str('notes', 1000) || null, total: booking.total ?? null, manageToken, forms,
+      ...booking, name: str('name', 120), phone: str('phone', 30), email: str('email', 254) || null, notes: str('notes', 1000) || null, total: booking.total ?? null, manageToken, forms, lang,
     })
   } catch (e) {
     console.error('[api/book] email failed', e)

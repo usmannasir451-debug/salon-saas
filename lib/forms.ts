@@ -114,12 +114,6 @@ export function formMessage(salon: string, firstName: string, formName: string, 
   return `Hi ${firstName}, please fill in “${formName}” before your visit to ${salon}. It takes a couple of minutes: ${link}`
 }
 
-/** A line for booking emails; '' when nothing is waiting. */
-export function formsLine(waiting: { name: string }[]): string {
-  if (waiting.length === 0) return ''
-  return waiting.length === 1 ? `Please fill in “${waiting[0].name}” before your visit.` : `Please fill in these ${waiting.length} forms before your visit: ${waiting.map((f) => f.name).join(', ')}.`
-}
-
 const ERRORS: Record<string, string> = {
   NOT_ALLOWED: 'Your role can’t do this. Ask the owner.',
   NOT_FOUND: 'This form is no longer there.',

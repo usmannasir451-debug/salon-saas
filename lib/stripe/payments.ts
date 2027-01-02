@@ -1,4 +1,8 @@
 import 'server-only'
+import type { ClientLang } from '@/lib/client-i18n'
+import { emailText, serverText } from '@/lib/client-words'
+import { boldLine, brandText } from '@/lib/client-emails'
+import { bookingLangs } from '@/lib/reminders'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { adminEmails } from '@/lib/auth/admin'
 import { sendPaidBookingEmails } from '@/lib/booking-emails'
@@ -17,11 +21,14 @@ type Session = {
 export type Hold = { id: string; amount: number; currency: string; refund_hours: number }
 
 /** Stripe's own page for one booking. Card details never touch our site. Returns its address, or null when Stripe couldn't make one. */
-export async function openCheckout(admin: SupabaseClient, hold: Hold, b: { salon: string; services: string; total: number; email: string | null; manageToken: string }): Promise<string | null> {
+export async function openCheckout(admin: SupabaseClient, hold: Hold, b: { salon: string; services: string; total: number; email: string | null; manageToken: string; lang?: ClientLang | null }): Promise<string | null> {
   const page = `${siteUrl()}/my-booking/${b.manageToken}`
   const full = hold.amount >= b.total
   const suffix = statementSuffix(b.salon)
-  const terms = hold.refund_hours > 0 ? `Cancel at least ${hold.refund_hours} hours before your visit and the money goes back to your card.` : 'Cancel before your visit starts and the money goes back to your card.'
+  const L = serverText(b.lang ?? 'en'), { t } = L
+  const terms = hold.refund_hours > 0
+    ? t('Cancel at least {hours} before your visit and you get this money back. After that the salon keeps it.', { hours: L.hours(hold.refund_hours) })
+    : t('Cancel before your visit starts and you get this money back.')
   const s = await stripe<Session>('POST', 'checkout/sessions', {
     mode: 'payment',
     // cards only (Apple Pay and Google Pay are cards): the money is certain, and the bank checks who is paying
@@ -29,11 +36,13 @@ export async function openCheckout(admin: SupabaseClient, hold: Hold, b: { salon
     wallet_options: { link: { display: 'never' } },
     payment_method_options: { card: { request_three_d_secure: 'any' } },
     line_items: [{ quantity: 1, price_data: { currency: hold.currency.toLowerCase(), unit_amount: toMinor(hold.amount, hold.currency),
-      product_data: { name: `${full ? 'Booking' : 'Deposit'} at ${b.salon}`.slice(0, 200), description: b.services.slice(0, 300) || undefined } } }],
+      product_data: { name: (full ? t('Booking at {salon}', { salon: b.salon }) : t('Deposit at {salon}', { salon: b.salon })).slice(0, 200), description: b.services.slice(0, 300) || undefined } } }],
     customer_email: b.email || undefined,
     client_reference_id: hold.id,
     metadata: { payment_id: hold.id },
     payment_intent_data: { metadata: { payment_id: hold.id }, description: `${full ? 'Booking' : 'Deposit'}: ${b.salon}`.slice(0, 300), statement_descriptor_suffix: suffix },
+    // Stripe follows the browser's language when we don't know the client's
+    locale: b.lang ?? 'auto',
     custom_text: { submit: { message: terms } },
     submit_type: 'book',
     expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
@@ -56,7 +65,7 @@ export async function closeSessions(ids: (string | null | undefined)[]) {
  * webhook, from the client's return and from the clean-up job: only the first call that sees the money sends emails.
  */
 export async function settle(admin: SupabaseClient, paymentId: string): Promise<'paid' | 'late' | 'already' | 'waiting' | 'expired' | 'unknown'> {
-  const { data: o } = await admin.from('online_payments').select('id, owner_id, status, paid_at, currency, stripe_session, client_email, client_name, amount').eq('id', paymentId).maybeSingle()
+  const { data: o } = await admin.from('online_payments').select('id, owner_id, appointment_id, status, paid_at, currency, stripe_session, client_email, client_name, amount').eq('id', paymentId).maybeSingle()
   if (!o?.stripe_session) return 'unknown'
   if (o.paid_at) return 'already'
   const s = await stripe<Session>('GET', `checkout/sessions/${encodeURIComponent(o.stripe_session)}`, { expand: ['payment_intent.latest_charge'] })
@@ -80,10 +89,12 @@ export async function settle(admin: SupabaseClient, paymentId: string): Promise<
       await runRefunds(admin, o.owner_id)
       if (o.client_email) {
         const { data: biz } = await admin.from('profiles').select('salon_name, salon_logo_url, email, locale').eq('id', o.owner_id).single()
-        await sendEmail({ to: o.client_email, fromName: biz?.salon_name ?? undefined, replyTo: biz?.email ?? undefined, subject: `Your payment is being returned — ${biz?.salon_name ?? 'your booking'}`,
-          html: emailLayout('Your payment is being returned', `<p>Hi ${escapeHtml(String(o.client_name ?? '').split(' ')[0])},</p>
-            <p>Your payment of <strong>${escapeHtml(formatPrice(Number(o.amount), o.currency, biz?.locale ?? 'en-US'))}</strong> arrived after your time had been given back, so there is no booking. The full amount goes back to your card, usually within 5 to 10 days.</p>
-            <p>Please book another time if you’d still like to come.</p>`, { name: biz?.salon_name ?? 'Your salon', logo: biz?.salon_logo_url ?? null }) })
+        const L = emailText(o.appointment_id ? (await bookingLangs(admin, [o.appointment_id])).get(o.appointment_id) : null, biz?.locale), { t } = L
+        const salon = biz?.salon_name ?? 'Your salon'
+        await sendEmail({ to: o.client_email, fromName: biz?.salon_name ?? undefined, replyTo: biz?.email ?? undefined, subject: `${t('Your payment is being returned')} — ${salon}`,
+          html: emailLayout(t('Your payment is being returned'), `<p>${escapeHtml(t('Hi {name},', { name: String(o.client_name ?? '').split(' ')[0] }))}</p>
+            <p>${boldLine(L, 'Your payment of {amount} arrived after your time had been given back, so there is no booking. The full amount goes back to your card, usually within 5 to 10 days.', { amount: formatPrice(Number(o.amount), o.currency, L.locale(biz?.locale ?? 'en-US')) })}</p>
+            <p>${escapeHtml(t('Please book another time if you’d still like to come.'))}</p>`, { name: salon, logo: biz?.salon_logo_url ?? null, text: brandText(L) }) })
       }
     }
   } catch (e) { console.error('[payments] emails', e instanceof Error ? e.message : e) }

@@ -6,18 +6,19 @@ import { CalendarDays, CalendarPlus, ChevronDown, FileText, Gem, Home, Loader2, 
 import { LanguageSwitch } from '@/components/LanguageSwitch'
 import { buildIcs, formatPrice } from '@/lib/booking'
 import { againUrl, type AppData, type AppUpcoming, type AppVisit, type Named } from '@/lib/client-app/core'
-import { clientText, type ClientLang } from '@/lib/client-i18n'
+import type { ClientText } from '@/lib/client-i18n'
+import { useClientText } from '@/components/ClientWords'
 import { formPath } from '@/lib/forms'
 import { InstallCard, NotificationsRow } from './Device'
 import { ask, field, primary, SalonMark, secondary } from './shared'
 
 type Tab = 'home' | 'visits' | 'balance' | 'me'
-type Ctx = { slug: string; data: AppData; L: ReturnType<typeof clientText>; money: (n: number) => string; run: (body: Record<string, unknown>) => Promise<string | null>; busy: boolean }
+type Ctx = { slug: string; data: AppData; L: ClientText; money: (n: number) => string; run: (body: Record<string, unknown>) => Promise<string | null>; busy: boolean }
 
 const card = 'rounded-xl bg-white ring-1 ring-[#e4e4ea]'
 
-export default function ClientApp({ slug, data, lang, pushKey }: { slug: string; data: AppData; lang: ClientLang; pushKey: string | null }) {
-  const L = clientText(lang)
+export default function ClientApp({ slug, data, pushKey }: { slug: string; data: AppData; pushKey: string | null }) {
+  const L = useClientText()
   const { t } = L
   const router = useRouter()
   const [tab, setTab] = useState<Tab>('home')
@@ -33,11 +34,11 @@ export default function ClientApp({ slug, data, lang, pushKey }: { slug: string;
   const go = (k: Tab) => { setTab(k); window.scrollTo({ top: 0 }) }
 
   return (
-    <div dir={L.dir} lang={lang} className="min-h-dvh bg-[#f4f4f6] pb-[calc(5.5rem+env(safe-area-inset-bottom))] text-[#16152b]">
+    <div dir={L.dir} lang={L.lang} className="min-h-dvh bg-[#f4f4f6] pb-[calc(5.5rem+env(safe-area-inset-bottom))] text-[#16152b]">
       <header className="mx-auto flex max-w-xl items-center gap-3 px-4 pt-[max(1rem,env(safe-area-inset-top))] pb-4">
         <SalonMark name={b.name} logo={b.logo} />
         <p className="min-w-0 flex-1 truncate font-semibold"><bdi>{b.name}</bdi></p>
-        <LanguageSwitch lang={lang} />
+        <LanguageSwitch />
       </header>
       <main className="mx-auto max-w-xl space-y-4 px-4">
         {me.limited && (
@@ -49,7 +50,7 @@ export default function ClientApp({ slug, data, lang, pushKey }: { slug: string;
         {tab === 'home' && <HomeTab x={x} go={go} />}
         {tab === 'visits' && <VisitsTab x={x} />}
         {tab === 'balance' && <BalanceTab x={x} />}
-        {tab === 'me' && <MeTab x={x} lang={lang} pushKey={pushKey} />}
+        {tab === 'me' && <MeTab x={x} pushKey={pushKey} />}
       </main>
       <nav aria-label={t('Menu')} className="fixed inset-x-0 bottom-0 z-10 border-t border-[#e4e4ea] bg-white pb-[env(safe-area-inset-bottom)]">
         <ul className="mx-auto flex max-w-xl">
@@ -273,7 +274,7 @@ function Plan({ x, name, left, note }: { x: Ctx; name: string; left: Named[]; no
   )
 }
 
-function MeTab({ x, lang, pushKey }: { x: Ctx; lang: ClientLang; pushKey: string | null }) {
+function MeTab({ x, pushKey }: { x: Ctx; pushKey: string | null }) {
   const { data, L, slug } = x, { t } = L, { me } = data
   const [error, setError] = useState<string | null>(null)
   const [birthday, setBirthday] = useState(me.birthday ?? '')
@@ -286,7 +287,7 @@ function MeTab({ x, lang, pushKey }: { x: Ctx; lang: ClientLang; pushKey: string
       <section className={`${card} divide-y divide-[#efeff3]`}>
         <div className="px-5 py-3.5"><p className="text-[13px] text-[#5c5b73]">{t('Name')}</p><p className="font-medium"><bdi>{me.name}</bdi></p></div>
         <div className="px-5 py-3.5"><p className="text-[13px] text-[#5c5b73]">{t('Phone')}</p><p className="font-medium"><bdi dir="ltr">{me.phone}</bdi></p></div>
-        <EmailRow x={x} lang={lang} />
+        <EmailRow x={x} />
         {!me.limited && (
           <div className="px-5 py-3.5">
             <label htmlFor="my-bday" className="text-[13px] text-[#5c5b73]">{t('Birthday')}</label>
@@ -320,7 +321,7 @@ function MeTab({ x, lang, pushKey }: { x: Ctx; lang: ClientLang; pushKey: string
 }
 
 /** Adding or changing the email needs a code sent to it, so nobody can put in an address that isn't theirs. */
-function EmailRow({ x, lang }: { x: Ctx; lang: ClientLang }) {
+function EmailRow({ x }: { x: Ctx }) {
   const { t } = x.L, { me } = x.data
   const [step, setStep] = useState<'show' | 'email' | 'code'>('show')
   const [email, setEmail] = useState('')
@@ -329,7 +330,7 @@ function EmailRow({ x, lang }: { x: Ctx; lang: ClientLang }) {
   const [error, setError] = useState<string | null>(null)
   async function go(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setError(null)
-    if (step === 'email') { const err = await ask(x.slug, { action: 'email_code', email, lang }); if (err) setError(err); else setStep('code') }
+    if (step === 'email') { const err = await ask(x.slug, { action: 'email_code', email, lang: x.L.lang }); if (err) setError(err); else setStep('code') }
     else { const err = await x.run({ action: 'email_set', email, code }); if (err) setError(err); else { setStep('show'); setEmail(''); setCode('') } }
     setBusy(false)
   }

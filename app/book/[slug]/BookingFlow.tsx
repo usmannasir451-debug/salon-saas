@@ -12,7 +12,7 @@ import { choiceExtra, priceRange, questionsFor, quoteOptions, unitPrice, type Bo
 import { depositFor } from '@/lib/deposits'
 import { StaffAvatar } from '@/components/StaffAvatar'
 import { LanguageSwitch } from '@/components/LanguageSwitch'
-import { clientText, type ClientLang } from '@/lib/client-i18n'
+import { useClientText } from '@/components/ClientWords'
 
 type Step = 'services' | 'staff' | 'time' | 'details' | 'done'
 type Slot = { slot: string; staff_id: string; plan?: PlanPart[] }
@@ -28,11 +28,11 @@ function initials(name: string): string {
 // One SnipForce identity on every booking page (salons no longer pick a brand colour)
 const BRAND = '#3c3591'
 
-export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', canSwitch = false, app = false, me = null, again = null }: { slug: string; data: BookingPageData; initialBranchId?: string | null; lang?: ClientLang; canSwitch?: boolean
+export default function BookingFlow({ slug, data, initialBranchId, canSwitch = false, app = false, me = null, again = null }: { slug: string; data: BookingPageData; initialBranchId?: string | null; canSwitch?: boolean
   /** the salon has the client app; who is signed in to it on this phone; a past visit to book again */
   app?: boolean; me?: { name: string; phone: string; email: string | null } | null; again?: { serviceIds: string[]; staffId: string | null } | null }) {
-  const L = useMemo(() => clientText(lang), [lang])
-  const { t } = L
+  const L = useClientText()
+  const { t, lang } = L
   const { business, branches, services, staff, hours } = data
   // Optional pricing layers: price by stylist level, and questions that add price/time
   const setup: PricingSetup = useMemo(() => ({
@@ -184,7 +184,7 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
       const res = await fetch('/api/book', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ slug, branchId, serviceIds, date, time: time.slot, ...form, policyOk, marketing: marketing && !!form.email.trim(),
+        body: JSON.stringify({ slug, lang, branchId, serviceIds, date, time: time.slot, ...form, policyOk, marketing: marketing && !!form.email.trim(),
           // the people the chosen time was planned with (so the booking matches what was shown)
           ...(time.plan ? { staffIds: serviceIds.map((sid) => time.plan!.find((part) => part.service_ids.includes(sid))?.staff_id ?? null) } : { staffId: staffId ?? time.staff_id }),
           answers: Object.fromEntries(serviceIds.filter((id) => answers[id]).map((id) => [id, answers[id]])) }),
@@ -269,7 +269,7 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
             <p className="truncate text-lg font-semibold tracking-tight text-[#17163a]">{business.name}</p>
             <p className="truncate text-[13px] text-[#6c6b86]">{branch?.address ?? business.address ?? t('Book an appointment')}</p>
           </div>
-          {canSwitch ? <LanguageSwitch lang={lang} className="ms-auto" /> : <span className="ms-auto hidden rounded-full bg-white/70 px-3 py-1 text-xs font-medium text-[#3c3591] ring-1 ring-[#e2dcf5] backdrop-blur sm:inline">{t('Online booking')}</span>}
+          {canSwitch ? <LanguageSwitch className="ms-auto" /> : <span className="ms-auto hidden rounded-full bg-white/70 px-3 py-1 text-xs font-medium text-[#3c3591] ring-1 ring-[#e2dcf5] backdrop-blur sm:inline">{t('Online booking')}</span>}
         </div>
       </header>
 
@@ -480,7 +480,7 @@ export default function BookingFlow({ slug, data, initialBranchId, lang = 'en', 
                     </p>
                     {!slotsError && business.waitlist && (
                       <WaitlistJoin slug={slug} branchId={branchId} serviceIds={serviceIds} staffId={eachMode ? null : staffId} date={date}
-                        maxDate={isoAddDaysLocal(business.today, business.max_days)} brand={brand} requireEmail={business.require_email} lang={lang} />
+                        maxDate={isoAddDaysLocal(business.today, business.max_days)} brand={brand} requireEmail={business.require_email} />
                     )}
                     </>
                   ) : (

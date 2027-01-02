@@ -369,7 +369,7 @@ select cron.schedule(
 4. **Merge duplicates:** if Clients shows "saved more than once", open **Review and merge**. Only the owner, or someone with every location and permission to delete clients, sees it. Wallet money and points are added together; it can't be undone.
 5. **Run the same file once more** after merging. It then adds the rule that stops duplicates coming back.
 
-> **Sections 35 to 39, 42 and 43 are one release.** Run the seven database files in this order, `20261231e` → `20261231f` → `20261231g` → `20261231h` → `20261231i` → `20261231j` → `20261231k`, then deploy straight after. Each can be run again safely.
+> **Sections 35 to 39 and 42 to 44 are one release.** Run the eight database files in this order, `20261231e` → `20261231f` → `20261231g` → `20261231h` → `20261231i` → `20261231j` → `20261231k` → `20261231l`, then deploy straight after. Each can be run again safely.
 
 ## 36. Prices that include tax (31 Dec 2026)
 
@@ -413,7 +413,7 @@ select cron.schedule(
 
 ## 40. Arabic for clients (31 Dec 2026)
 
-- Nothing to set up. Clients whose phone is in Arabic see the booking page, the manage-booking page and forms in Arabic, and anyone can switch at the top.
+- Nothing to set up. Arabic is now one of the seven languages described in section 44.
 - To send people straight to the Arabic version, add `?lang=ar` to the booking link.
 - Names of services, notes, policies and forms appear exactly as the salon typed them.
 - **Ask a native Arabic speaker to read through the pages before promoting this.** The wording was written by an AI assistant.
@@ -469,3 +469,12 @@ Clients pay on Stripe’s page into **your** Stripe account. SnipForce keeps tra
 - If a client’s bank takes a payment back, Stripe takes it from **you**. It’s taken off the salon’s balance, and two disputes in 90 days stop that salon’s payments until you look at them.
 - Deposits kept after a late cancellation or no-show appear on the Online payments page. They aren’t in the profit report yet.
 - The reminders job from section 7 also releases unpaid bookings and repeats refunds that failed. No new job is needed.
+
+## 44. German, French, Spanish, Italian and Dutch for clients (31 Dec 2026)
+
+- **Database:** run `supabase/migrations/20261231l_client_languages.sql` after the 20261231k file. Nothing else to set up.
+- Clients see the booking page, their booking, forms, the client app and Stripe's payment page in the language of their phone, and can switch at the top. To send people to one language, add for example `?lang=de` to the booking link (`ar`, `de`, `en`, `es`, `fr`, `it`, `nl`).
+- **Emails to clients** (booking, reminder, change, cancellation, form, sign-in code) come in the language the client booked in. For clients you book yourself they use the salon's language: **Settings → Online booking → Your clients' language**. It starts as the language of the salon's country, so existing salons in Germany, Austria, France and the Netherlands will send German, French or Dutch emails from now on instead of English.
+- **Still in English:** SMS and WhatsApp reminders (WhatsApp has to approve the wording in each language), receipts, self check-in and the queue screens, offers emails (the salon writes those) and everything the team uses.
+- 14 more European countries can be chosen when a salon is set up. **Check the tax wording and rate with a local accountant** before selling there. Some of these countries, such as Italy, Spain, Germany and Austria, also have their own rules for tills and receipts, and SnipForce doesn't meet those yet.
+- **Ask a native speaker to read each language before you promote it.** The wording was written by an AI assistant.

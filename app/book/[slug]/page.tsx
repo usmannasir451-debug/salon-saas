@@ -4,8 +4,8 @@ import Link from 'next/link'
 import { createClient as createSbClient } from '@supabase/supabase-js'
 import type { BookingPageData } from '@/lib/booking'
 import type { DepositInfo } from '@/lib/deposits'
-import { clientLang } from '@/lib/client-lang'
-import { clientText } from '@/lib/client-i18n'
+import { clientPage } from '@/lib/client-lang'
+import { ClientWords } from '@/components/ClientWords'
 import { cleanSlug } from '@/lib/client-app/core'
 import { appBrand, appMe } from '@/lib/client-app/server'
 import BookingFlow from './BookingFlow'
@@ -36,24 +36,25 @@ const load = cache(async (slug: string): Promise<BookingPageData | null> => {
   return page
 })
 
-export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ lang?: string }> }): Promise<Metadata> {
   const { slug } = await params
-  const data = await load(slug)
-  if (!data) return { title: 'Booking unavailable', robots: { index: false } }
+  const [data, { L: { t } }] = await Promise.all([load(slug), clientPage((await searchParams).lang)])
+  if (!data) return { title: t('Online booking isn’t available'), robots: { index: false } }
+  const title = t('Book at {salon}', { salon: data.business.name })
   return {
-    title: { absolute: `Book at ${data.business.name}` },
-    description: `Book an appointment at ${data.business.name} online in a few taps.`,
-    openGraph: { title: `Book at ${data.business.name}`, images: data.business.logo ? [data.business.logo] : undefined },
+    title: { absolute: title },
+    description: t('Book an appointment at {salon} online in a few taps.', { salon: data.business.name }),
+    openGraph: { title, images: data.business.logo ? [data.business.logo] : undefined },
   }
 }
 
 export default async function BookPage({ params, searchParams }: { params: Promise<{ slug: string }>; searchParams: Promise<{ lang?: string; location?: string; services?: string; staff?: string }> }) {
   const { slug } = await params
   const { lang: asked, location, services, staff } = await searchParams
-  const [data, lang, app] = await Promise.all([load(slug), clientLang(asked), appBrand(cleanSlug(slug))])
+  const [data, { lang, words, L }, app] = await Promise.all([load(slug), clientPage(asked), appBrand(cleanSlug(slug))])
   // signed in to the salon's app on this phone: no need to type their details again
   const me = app ? await appMe(app.slug) : null
-  const { t, dir } = clientText(lang)
+  const { t, dir } = L
 
   if (!data) {
     return (
@@ -78,6 +79,6 @@ export default async function BookPage({ params, searchParams }: { params: Promi
     )
   }
 
-  return <BookingFlow slug={slug} data={data} lang={lang} canSwitch initialBranchId={typeof location === 'string' ? location : null}
-    app={!!app} me={me} again={typeof services === 'string' ? { serviceIds: services.split(',').slice(0, 10), staffId: typeof staff === 'string' ? staff : null } : null} />
+  return <ClientWords lang={lang} words={words}><BookingFlow slug={slug} data={data} canSwitch initialBranchId={typeof location === 'string' ? location : null}
+    app={!!app} me={me} again={typeof services === 'string' ? { serviceIds: services.split(',').slice(0, 10), staffId: typeof staff === 'string' ? staff : null } : null} /></ClientWords>
 }

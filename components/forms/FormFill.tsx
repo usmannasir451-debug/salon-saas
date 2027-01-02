@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { SignaturePad } from '@/components/forms/SignaturePad'
-import { clientText, type ClientLang } from '@/lib/client-i18n'
+import type { ClientText } from '@/lib/client-i18n'
+import { useClientText } from '@/components/ClientWords'
 import { missingAnswers, type Answer, type Answers, type FormContent, type FormField, type YesNo } from '@/lib/forms'
 
 const box = 'w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-gray-900 placeholder:text-gray-400'
@@ -16,7 +17,7 @@ function Choice({ on, onClick, children, multi, name }: { on: boolean; onClick: 
   )
 }
 
-function Question({ f, value, onChange, invalid, t }: { t: ReturnType<typeof clientText>['t']; f: FormField; value: Answer | undefined; onChange: (a: Answer | undefined) => void; invalid: boolean }) {
+function Question({ f, value, onChange, invalid, t }: { t: ClientText['t']; f: FormField; value: Answer | undefined; onChange: (a: Answer | undefined) => void; invalid: boolean }) {
   if (f.type === 'heading') return <h2 className="border-b border-gray-200 pt-3 pb-2 text-lg font-semibold text-gray-900"><bdi>{f.label}</bdi></h2>
   const id = `q-${f.id}`
   const text = typeof value === 'string' ? value : ''
@@ -54,8 +55,8 @@ function Question({ f, value, onChange, invalid, t }: { t: ReturnType<typeof cli
 export type Filled = { answers: Answers; name: string; signature: string | null }
 
 /** The form as the client sees it: questions, what they agree to, their name and signature. */
-export function FormFill({ form, version, requireSignature, busy, error, onSubmit, lang = 'en' }: { lang?: ClientLang; form: FormContent; version: number; requireSignature: boolean; busy: boolean; error: string | null; onSubmit: (f: Filled) => void }) {
-  const { t } = clientText(lang)
+export function FormFill({ form, version, requireSignature, busy, error, onSubmit }: { form: FormContent; version: number; requireSignature: boolean; busy: boolean; error: string | null; onSubmit: (f: Filled) => void }) {
+  const { t } = useClientText()
   const [answers, setAnswers] = useState<Answers>({})
   const [name, setName] = useState('')
   // a signature belongs to the wording it was given for: new wording needs a new one
@@ -96,7 +97,7 @@ export function FormFill({ form, version, requireSignature, busy, error, onSubmi
       {requireSignature && (
         <div id="w-sign" className="scroll-mt-6">
           <p className="mb-2 text-[15px] font-medium text-gray-900">{t('Your signature')}<span className="text-red-600" aria-hidden> *</span></p>
-          <SignaturePad key={version} lang={lang} typedName={name} onChange={(png) => setSigned({ version, png })} invalid={tried && noSign} />
+          <SignaturePad key={version} typedName={name} onChange={(png) => setSigned({ version, png })} invalid={tried && noSign} />
           {tried && noSign && <p className="mt-1 text-sm text-red-600">{t('Please sign in the box.')}</p>}
         </div>
       )}

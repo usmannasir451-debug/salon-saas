@@ -6,6 +6,8 @@ import * as TX from '../lib/texts/core'
 import { textProblem } from '../lib/texts/words'
 import { countedUrl } from '../lib/analytics'
 import * as I18N from '../lib/client-i18n'
+import { serverText, WORDS } from '../lib/client-words'
+import { confirmedEmail, reminderEmail } from '../lib/client-emails'
 import * as APP from '../lib/client-app/core'
 import { encryptPush, vapidHeader } from '../lib/client-app/webpush'
 import { codeEmail } from '../lib/client-app/email'
@@ -883,9 +885,6 @@ async function main() {
     assert.equal(FM.answerText(f[4], '2026-05-01', () => '1 May 2026'), '1 May 2026')
   })
   await t('forms: wording, and messages that say nothing about health', () => {
-    assert.equal(FM.formsLine([]), '')
-    assert.match(FM.formsLine([{ name: 'A' }]), /“A” before your visit/)
-    assert.match(FM.formsLine([{ name: 'A' }, { name: 'B' }]), /these 2 forms.*A, B/)
     assert.equal(FM.appliesText({ applies: 'services', service_ids: ['1', '2', '3', '4'] }, { 1: 'a', 2: 'b', 3: 'c', 4: 'd' }), 'a, b and 2 more')
     assert.equal(FM.repeatText({ repeat_rule: 'months', valid_months: 12 }), 'Once a year')
     assert.equal(FM.formErrorCode('FORM_NOT_FOUND'), 'FORM_NOT_FOUND')
@@ -999,22 +998,49 @@ async function main() {
     assert.equal(textProblem('21610'), 'The client replied STOP to texts')
   })
 
-  await t('arabic: every phrase on the client pages is translated, with the same blanks', () => {
+  await t('languages: every phrase clients see is in every language, with the same blanks', () => {
     const keys = new Set<string>(Object.values(BOOKING_ERRORS))
     for (const f of I18N.CLIENT_FILES) {
       const src = fs.readFileSync(f, 'utf8')
-      for (const m of src.matchAll(/\bt\('((?:[^'\\]|\\.)*)'/g)) keys.add(m[1])
+      for (const m of src.matchAll(/\b(?:t\(|boldLine\(L, )'((?:[^'\\]|\\.)*)'/g)) keys.add(m[1])
       for (const m of src.matchAll(/^\s+[A-Z_]{4,}: '([^']+)',$/gm)) keys.add(m[1])       // error lists
       // text left outside t(): a word straight after a tag
-      const loose = [...src.matchAll(/>\s*([A-Z][a-z]+(?: [a-z’]+)+)[^<>{}=;()]*</g)].map((m) => m[1])
+      const loose = [...src.matchAll(/>\s*([A-Z][a-z]+(?: [a-z’]+)+)[^<>{}=;()]*</g)].map((m) => m[1]).filter((w) => !/^Open (appointments|payments)$/.test(w))   // those are in the salon's own emails
       assert.deepEqual(loose, [], f)
     }
     for (const c of ['FORM_NOT_FOUND', 'FORM_CHANGED', 'ALREADY_SIGNED', 'ANSWER_REQUIRED', 'INVALID_ANSWERS', 'NAME_REQUIRED', 'SIGNATURE_REQUIRED', 'INVALID_SIGNATURE', '']) keys.add(FM.formError(c))
     for (const v of fs.readFileSync('app/my/[slug]/ClientApp.tsx', 'utf8').match(/const WALLET[^\n]*/)![0].matchAll(/: '([^']+)'/g)) keys.add(v[1])
-    assert.ok(keys.size > 240, String(keys.size))
-    assert.deepEqual([...keys].filter((k) => !I18N.AR[k]), [])
+    assert.ok(keys.size > 300, String(keys.size))
     const blanks = (s: string) => (s.match(/\{\w+\}/g) ?? []).sort().join()
-    for (const [en, ar] of Object.entries(I18N.AR)) { assert.equal(blanks(ar), blanks(en), en); assert.ok(/[\u0600-\u06ff]/.test(ar), en) }
+    const all = Object.keys(WORDS.ar)
+    for (const [lang, words] of Object.entries(WORDS)) {
+      if (lang === 'en') continue
+      assert.deepEqual([...keys].filter((k) => !words[k]), [], lang)
+      assert.deepEqual(Object.keys(words), all, lang)
+      for (const [en, w] of Object.entries(words)) { assert.equal(blanks(w), blanks(en), `${lang}: ${en}`); assert.ok(w.trim() && !/[<>]/.test(w), en) }
+      // a phrase left in English by mistake: these are the only long ones allowed to look the same
+      assert.deepEqual(Object.entries(words).filter(([en, w]) => en === w && en.length > 12).map(([en]) => en), [], lang)
+    }
+    for (const [en, ar] of Object.entries(WORDS.ar)) assert.ok(/[\u0600-\u06ff]/.test(ar), en)
+  })
+  await t('languages: visitors only download their own (no browser code imports them all)', () => {
+    const walk = (d: string): string[] => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(`${d}/${e.name}`) : /\.tsx?$/.test(e.name) ? [`${d}/${e.name}`] : []))
+    for (const f of ['app', 'components', 'hooks'].flatMap(walk)) {
+      const src = fs.readFileSync(f, 'utf8')
+      if (/^['"]use client['"]/.test(src)) assert.ok(!/client-words|lib\/client-lang/.test(src), f)
+    }
+  })
+  await t('languages: emails to clients in their own language, with every name made safe', () => {
+    const d = { client_name: 'Zoë <b>X</b>', client_email: 'a@b.co', appointment_date: '2027-01-04', appointment_time: '14:30:00', services: 'Cut', staff_name: 'Ana', branch_name: null, branch_address: null, salon_name: 'Haar & <i>Co</i>',
+      salon_email: null, salon_phone: '+49 30 1234567', salon_address: 'Weg 1', locale: 'en-GB', time_format: '12h', booking_slug: 'haar', manage_token: 'tok', forms: [{ name: 'F' }] }
+    const de = reminderEmail({ ...d, client_lang: 'de' })
+    assert.equal(de.subject, 'Erinnerung: Ihr Termin bei Haar & <i>Co</i>, Montag, 4. Januar um 14:30 Uhr')
+    assert.ok(de.html.includes('<strong>Haar &amp; &lt;i&gt;Co&lt;/i&gt;</strong>') && !de.html.includes('<b>X') && !de.html.includes('<i>Co') && de.html.includes('lang="de" dir="ltr"') && de.html.includes('/book/haar?lang=de'))
+    assert.ok(!/\{\w+\}/.test(de.html), 'a blank was left open')
+    assert.ok(confirmedEmail({ ...d, client_lang: 'ar' }).html.includes('lang="ar" dir="rtl"'))
+    assert.equal(confirmedEmail({ ...d, client_lang: 'ar' }).html.split('\u2066+49 30 1234567\u2069').length, 3)   // digits kept in order, in both places
+    assert.match(confirmedEmail({ ...d, client_lang: null, locale: 'fr-FR' }).subject, /^Confirmé : votre rendez-vous/)          // no choice known: the salon's language
+    assert.match(confirmedEmail({ ...d, client_lang: 'xx', locale: 'tr-TR' }).subject, /^Confirmed: .*Monday 4 January at 2:30 PM$/) // one we don't have: English
   })
   await t('client app: notifications are encrypted exactly as the standard says (RFC 8291 example)', () => {
     const b = (s: string) => Buffer.from(s, 'base64url')
@@ -1044,25 +1070,40 @@ async function main() {
     assert.equal(APP.againUrl('glow', { again: ['1', '2'], staff_id: '3', branch_id: null }), '/book/glow?services=1%2C2&staff=3')
     assert.equal(APP.deviceName('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)'), 'iPhone'); assert.equal(APP.deviceName(null), 'Browser')
   })
-  await t('client app: the code email, in both languages, safe with odd salon names', () => {
+  await t('client app: the code email, in the client’s language, safe with odd salon names', () => {
     const en = codeEmail('012345', '<b>Glow & Co</b>', null, 'en'); assert.equal(en.subject, '012345 is your code for <b>Glow & Co</b>')
     assert.ok(en.html.includes('012345') && en.html.includes('&lt;b&gt;Glow &amp; Co') && !en.html.includes('<b>Glow'))
     const ar = codeEmail('012345', 'Glow', null, 'ar'); assert.ok(ar.html.includes('dir="rtl"') && /رمز/.test(ar.subject))
   })
-  await t('arabic: counts, times and dates read naturally; English is unchanged', () => {
-    const ar = I18N.clientText('ar'), en = I18N.clientText('en')
+  await t('languages: counts, times and dates read naturally; English is unchanged', () => {
+    const ar = serverText('ar'), en = serverText('en'), de = serverText('de'), fr = serverText('fr')
     assert.deepEqual([1, 2, 3, 10, 11, 45, 60, 90, 120, 125].map(ar.duration), ['دقيقة واحدة', 'دقيقتان', '3 دقائق', '10 دقائق', '11 دقيقة', '45 دقيقة', 'ساعة واحدة', 'ساعة واحدة و30 دقيقة', 'ساعتان', 'ساعتان و5 دقائق'])
     assert.deepEqual([1, 2, 5, 12].map(ar.services), ['خدمة واحدة', 'خدمتان', '5 خدمات', '12 خدمة'])
     assert.equal(ar.time('14:30', '12h'), '2:30 م'); assert.equal(ar.time('14:30', '24h'), '14:30')
     assert.match(ar.date('2027-01-02', 'ar-SA'), /2 يناير/)    // not the Hijri calendar, and ordinary digits
     assert.equal(en.date('2027-01-02', 'en-GB'), 'Saturday 2 January')
     assert.equal(en.duration(90), '1 hr 30 min'); assert.equal(en.services(2), '2 services'); assert.equal(en.t('with {name}', { name: '$& x' }), 'with $& x')
+    assert.deepEqual([30, 60, 90].map(de.duration), ['30 Min.', '1 Std.', '1 Std. 30 Min.']); assert.deepEqual([1, 2].map(de.services), ['1 Leistung', '2 Leistungen'])
+    assert.deepEqual([1, 24].map(fr.hours), ['1 heure', '24 heures']); assert.equal(fr.time('21:05', '12h'), '21:05')
+    assert.deepEqual(['2027-01-01', '2027-01-11', '2027-01-21'].map((x) => fr.date(x, 'fr-FR')), ['vendredi 1er janvier', 'lundi 11 janvier', 'jeudi 21 janvier'])
+    assert.equal(de.date('2027-01-04', 'de-AT'), 'Montag, 4. Jänner'); assert.equal(de.date('2027-01-04', 'en-AE'), 'Montag, 4. Januar')
+    assert.equal(en.date('2027-01-04', 'de-DE'), 'Monday 4 January')   // English page of a German salon
+    for (const l of Object.keys(WORDS) as I18N.ClientLang[]) { const x = serverText(l); assert.ok(x.duration(0) && x.minutes(5) && x.date('2027-01-04', 'en-US')) }
   })
-  await t('arabic: the client’s own choice wins, then the link, then the browser', () => {
+  await t('languages: changing the salon’s language keeps its country', () => {
+    assert.equal(I18N.withLang('nl-BE', 'BE', 'fr'), 'fr-BE'); assert.equal(I18N.withLang('de-CH', null, 'it'), 'it-CH'); assert.equal(I18N.withLang('en-AE', 'AE', 'de'), 'de-AE')
+    assert.equal(I18N.withLang(null, null, 'en'), 'en-US'); assert.equal(I18N.withLang('en', 'XX', 'fr'), 'fr-FR'); assert.equal(I18N.withLang('da-DK', 'DK', 'en'), 'en-DK')
+    for (const l of ['fr-BE', 'it-CH', 'de-AE', 'en-DK']) assert.ok(I18N.langOf(l) && new Intl.NumberFormat(l).format(1))
+  })
+  await t('languages: the client’s own choice wins, then the link, then the browser', () => {
     assert.equal(I18N.pickLang('en', 'ar', 'ar-AE'), 'en')
     assert.equal(I18N.pickLang(undefined, 'ar', 'en-GB'), 'ar')
     assert.equal(I18N.pickLang(undefined, undefined, 'ar-SA,ar;q=0.9,en;q=0.8'), 'ar')
-    assert.equal(I18N.pickLang('xx', 'fr', 'en-US,ar;q=0.5'), 'en')
+    assert.equal(I18N.pickLang('xx', 'pt', 'en-US,ar;q=0.5'), 'en')
+    assert.equal(I18N.pickLang(undefined, 'fr', 'en-US'), 'fr')
+    assert.equal(I18N.pickLang(undefined, undefined, 'de-CH,de;q=0.9,en;q=0.8'), 'de')
+    assert.equal(I18N.pickLang(undefined, undefined, 'pl-PL,pl;q=0.9,de;q=0.5,en;q=0.7'), 'en')   // the best one we have, by the browser's own order
+    assert.equal(I18N.pickLang('constructor', '__proto__', 'x'.repeat(9000)), 'en')
     assert.equal(I18N.pickLang(null, null, null), 'en')
   })
 

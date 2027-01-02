@@ -10,6 +10,7 @@ import { useUserContext } from '@/components/RoleContext'
 import { isValidSlug, slugify, RESERVED_SLUGS } from '@/lib/booking'
 import { cn } from '@/lib/utils'
 import { GoogleBooking } from '@/components/settings/GoogleBooking'
+import { ClientLanguage } from '@/components/settings/ClientLanguage'
 import { ClientAppSettings } from '@/components/settings/ClientAppSettings'
 import { TextReminders } from '@/components/settings/TextReminders'
 import { Switch } from '@/components/ui/switch'
@@ -211,6 +212,7 @@ export default function BookingSettingsPage() {
       </section>
 
       {s.booking_enabled && slugOk && <GoogleBooking link={link} branches={branches} />}
+      <ClientLanguage />
       {slugOk && <ClientAppSettings slug={s.booking_slug ?? ''} />}
 
       {/* Rules */}

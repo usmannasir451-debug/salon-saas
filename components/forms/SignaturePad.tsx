@@ -1,13 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { clientText, type ClientLang } from '@/lib/client-i18n'
+import { useClientText } from '@/components/ClientWords'
 
 const W = 600, H = 200
 
 /** Sign with a finger, pen or mouse. Gives a small PNG (data URL), or null while empty. People who can't draw can use their typed name. */
-export function SignaturePad({ typedName, onChange, invalid, lang = 'en' }: { lang?: ClientLang; typedName: string; onChange: (png: string | null) => void; invalid?: boolean }) {
-  const { t } = clientText(lang)
+export function SignaturePad({ typedName, onChange, invalid }: { typedName: string; onChange: (png: string | null) => void; invalid?: boolean }) {
+  const { t } = useClientText()
   const ref = useRef<HTMLCanvasElement>(null)
   const last = useRef<{ x: number; y: number } | null>(null)
   const [empty, setEmpty] = useState(true)
@@ -64,12 +64,12 @@ export function SignaturePad({ typedName, onChange, invalid, lang = 'en' }: { la
       <div className={`relative overflow-hidden rounded-xl border bg-white ${invalid ? 'border-red-400' : 'border-gray-300'}`}>
         <canvas ref={ref} width={W} height={H} aria-label={t('Signature box')} role="img" className="block aspect-[3/1] w-full touch-none"
           onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
-        {empty && <p className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-gray-400">{t('Sign here with your finger or mouse')}</p>}
+        {empty && <p className="pointer-events-none absolute inset-x-0 top-0 bottom-8 flex items-center justify-center px-6 pb-2 text-center text-sm text-gray-400">{t('Sign here with your finger or mouse')}</p>}
         <span className="pointer-events-none absolute inset-x-6 bottom-8 border-b border-dashed border-gray-300" />
       </div>
       <div className="mt-2 flex flex-wrap gap-x-5 text-sm">
         <button type="button" onClick={clear} disabled={empty} className="py-1 font-medium text-gray-700 underline disabled:text-gray-300 disabled:no-underline">{t('Clear')}</button>
-        <button type="button" onClick={typed} disabled={!typedName.trim()} className="py-1 font-medium text-gray-700 underline disabled:text-gray-300 disabled:no-underline">{t('Use my typed name as my signature')}</button>
+        <button type="button" onClick={typed} disabled={!typedName.trim()} className="py-1 text-start font-medium text-gray-700 underline disabled:text-gray-300 disabled:no-underline">{t('Use my typed name as my signature')}</button>
       </div>
     </div>
   )

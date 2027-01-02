@@ -1,7 +1,7 @@
 import type { Metadata } from 'next'
 import { createClient as createSbClient } from '@supabase/supabase-js'
-import { clientLang } from '@/lib/client-lang'
-import { clientText } from '@/lib/client-i18n'
+import { clientPage } from '@/lib/client-lang'
+import { ClientWords } from '@/components/ClientWords'
 import { cleanSlug } from '@/lib/client-app/core'
 import { appBrand } from '@/lib/client-app/server'
 import type { BookingPayment } from '@/lib/deposits'
@@ -11,14 +11,17 @@ import { settle } from '@/lib/stripe/payments'
 import ManageBooking, { type BookingForm, type ManageData } from './ManageBooking'
 
 export const dynamic = 'force-dynamic'
-export const metadata: Metadata = { title: { absolute: 'Your appointment' }, robots: { index: false, follow: false } }
+export async function generateMetadata({ searchParams }: { searchParams: Promise<{ lang?: string }> }): Promise<Metadata> {
+  const { L: { t } } = await clientPage((await searchParams).lang)
+  return { title: { absolute: t('Your appointment') }, robots: { index: false, follow: false } }
+}
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export default async function MyBookingPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ lang?: string; paid?: string }> }) {
   const { token } = await params
   const { lang: asked, paid } = await searchParams
-  const lang = await clientLang(asked)
+  const { lang, words, L } = await clientPage(asked)
   let data: ManageData | null = null
   let forms: BookingForm[] = []
   let payment: BookingPayment | null = null
@@ -40,7 +43,7 @@ export default async function MyBookingPage({ params, searchParams }: { params: 
     if (data) forms = ((await sb.rpc('manage_booking_forms', { p_token: token })).data as BookingForm[] | null) ?? []
   }
   if (!data) {
-    const { t, dir } = clientText(lang)
+    const { t, dir } = L
     return (
       <main dir={dir} lang={lang} className="flex min-h-screen items-center justify-center bg-[#f7f7fa] px-4">
         <div className="max-w-sm rounded-2xl bg-white p-8 text-center shadow-sm ring-1 ring-gray-200">
@@ -51,5 +54,5 @@ export default async function MyBookingPage({ params, searchParams }: { params: 
     )
   }
   const app = data.business.slug ? await appBrand(cleanSlug(data.business.slug)) : null
-  return <ManageBooking token={token} initial={data} forms={forms} payment={payment} justPaid={paid === '1'} lang={lang} appSlug={app?.slug ?? null} />
+  return <ClientWords lang={lang} words={words}><ManageBooking token={token} initial={data} forms={forms} payment={payment} justPaid={paid === '1'} appSlug={app?.slug ?? null} /></ClientWords>
 }

@@ -2,12 +2,12 @@
 
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import { clientText, type ClientLang } from '@/lib/client-i18n'
+import { useClientText } from '@/components/ClientWords'
 import type { AppBrand } from '@/lib/client-app/core'
 import { ask, MY_ERRORS, primary, SalonMark } from '../../shared'
 
-export default function Connect({ brand, token, lang }: { brand: AppBrand | null; token: string; lang: ClientLang }) {
-  const { t, dir } = clientText(lang)
+export default function Connect({ brand, token }: { brand: AppBrand | null; token: string }) {
+  const { t, dir, lang } = useClientText()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(brand ? null : MY_ERRORS.LINK_USED)
   async function open() {

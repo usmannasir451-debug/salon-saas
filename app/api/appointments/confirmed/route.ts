@@ -1,6 +1,6 @@
 import { after, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { sendConfirmedEmail, waitingForms } from '@/lib/reminders'
+import { bookingLangs, sendConfirmedEmail, waitingForms } from '@/lib/reminders'
 import { phoneKey } from '@/lib/phone'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { pushConfirmed } from '@/lib/client-app/notify'
@@ -52,6 +52,7 @@ export async function POST(request: Request) {
   const service = one(a.services as unknown as { name: string } | { name: string }[] | null)
 
   const res = await sendConfirmedEmail({
+    client_lang: (await bookingLangs(supabase, [a.id])).get(a.id) ?? null,
     client_name: a.client_name,
     client_email: email,
     appointment_date: a.appointment_date,

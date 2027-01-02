@@ -3,6 +3,9 @@ import { createClient as createSbClient } from '@supabase/supabase-js'
 import { sendEmail, emailLayout, escapeHtml, detailsTable } from '@/lib/email'
 import { formatDateLong, formatTime } from '@/lib/booking'
 import { siteUrl } from '@/lib/site'
+import { isClientLang } from '@/lib/client-i18n'
+import { emailText } from '@/lib/client-words'
+import { boldLine, brandText } from '@/lib/client-emails'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { formatPrice } from '@/lib/booking'
 import type { BookingPayment } from '@/lib/deposits'
@@ -26,7 +29,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   if (hits.length >= 10) return NextResponse.json({ error: 'Too many changes — please call the salon.' }, { status: 429 })
   recent.set(token, [...hits, now])
 
-  const b = (await request.json().catch(() => ({}))) as { action?: string; date?: string | null; time?: string | null }
+  const b = (await request.json().catch(() => ({}))) as { action?: string; date?: string | null; time?: string | null; lang?: string }
   const action = b.action
   if (action !== 'confirm' && action !== 'cancel' && action !== 'reschedule') return NextResponse.json({ error: 'Unknown action' }, { status: 400 })
   if (action === 'reschedule' && (!/^\d{4}-\d{2}-\d{2}$/.test(b.date ?? '') || !/^\d{2}:\d{2}$/.test(b.time ?? ''))) {
@@ -43,16 +46,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
     return NextResponse.json({ error: code ? undefined : 'Something went wrong', code }, { status: code === 'NOT_FOUND' ? 404 : 409 })
   }
   const r = data as Result
+  // the language they are reading this page in, also for the emails that follow
+  const L = emailText(b.lang, r.locale), { t } = L
+  if (isClientLang(b.lang)) {
+    try { await createAdminClient().from('appointments').update({ client_lang: b.lang }).eq('id', r.appointment_id) } catch { /* only the language of later emails */ }
+  }
 
   // a payment made for this booking: send the refund now, or close the unfinished payment page
-  let refunded: string | null = null, kept: string | null = null
+  let refunded: number | null = null, kept: number | null = null, currency = ''
   if (action === 'cancel' && paymentsConfigured()) {
     try {
       const { data: pay } = await sb.rpc('booking_payment', { p_token: token })
       const p = pay as BookingPayment | null
       const admin = createAdminClient()
-      if (p && Number(p.refunded) > 0) { refunded = formatPrice(Number(p.refunded), p.currency, r.locale); await runRefunds(admin, r.owner_id) }
-      else if (p?.status === 'paid') kept = formatPrice(Number(p.amount), p.currency, r.locale)
+      if (p && Number(p.refunded) > 0) { refunded = Number(p.refunded); currency = p.currency; await runRefunds(admin, r.owner_id) }
+      else if (p?.status === 'paid') { kept = Number(p.amount); currency = p.currency }
       else if (p?.status === 'expired') {
         const { data: s } = await admin.from('online_payments').select('stripe_session').eq('appointment_id', r.appointment_id).eq('status', 'expired')
         await closeSessions((s ?? []).map((x) => x.stripe_session as string | null))
@@ -64,19 +72,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   if (action !== 'confirm') {
     const when = `${formatDateLong(r.date, r.locale)}, ${formatTime(r.time, r.time_format)}`
     const before = `${formatDateLong(r.old_date, r.locale)}, ${formatTime(r.old_time, r.time_format)}`
-    const brand = { name: r.salon_name, logo: r.salon_logo }
+    const cash = (n: number, locale: string) => formatPrice(n, currency, locale)
     const link = `${siteUrl()}/my-booking/${token}`
     const tasks: Promise<unknown>[] = []
     if (r.client_email) {
+      const say = (date: string, time: string) => t('{date} at {time}', { date: L.date(date, r.locale), time: L.time(time, r.time_format) })
+      const mine = say(r.date, r.time), was = say(r.old_date, r.old_time)
       tasks.push(sendEmail({
         to: r.client_email, fromName: r.salon_name,
-        subject: action === 'cancel' ? `Appointment cancelled — ${r.salon_name}` : `Appointment moved — ${r.salon_name}, ${when}`,
-        html: emailLayout(action === 'cancel' ? 'Your appointment is cancelled' : 'Your appointment has been moved',
-          `<p>Hi ${escapeHtml(r.client_name.split(' ')[0])},</p>
+        subject: action === 'cancel' ? t('Appointment cancelled — {salon}', { salon: r.salon_name }) : t('Appointment moved — {salon}, {when}', { salon: r.salon_name, when: mine }),
+        html: emailLayout(action === 'cancel' ? t('Your appointment is cancelled.') : t('Your appointment has been moved.'),
+          `<p>${escapeHtml(t('Hi {name},', { name: r.client_name.split(' ')[0] }))}</p>
            ${action === 'cancel'
-             ? `<p>Your appointment on <strong>${escapeHtml(before)}</strong> is cancelled. We hope to see you another time.</p>${refunded ? `<p>Your online payment of <strong>${escapeHtml(refunded)}</strong> goes back to your card, usually within 5 to 10 days.</p>` : kept ? `<p>The deadline for a refund had passed, so the salon keeps your online payment of ${escapeHtml(kept)}.</p>` : ''}`
-             : `${detailsTable([['New time', when], ['Was', before], ['Services', r.services]])}<p><a href="${link}">View or change your appointment</a></p>`}`,
-          brand),
+             ? `<p>${boldLine(L, 'Your appointment on {when} is cancelled. We hope to see you another time.', { when: was })}</p>${refunded ? `<p>${boldLine(L, 'Your online payment of {amount} goes back to your card, usually within 5 to 10 days.', { amount: cash(refunded, L.locale(r.locale)) })}</p>` : kept ? `<p>${boldLine(L, 'The deadline for a refund had passed, so the salon keeps your online payment of {amount}.', {}, { amount: cash(kept, L.locale(r.locale)) })}</p>` : ''}`
+             : `${detailsTable([[t('New time'), mine], [t('Was'), was], [t('Services'), r.services]])}<p><a href="${link}">${escapeHtml(t('View or change your appointment'))}</a></p>`}`,
+          { name: r.salon_name, logo: r.salon_logo, text: brandText(L) }),
       }))
     }
     if (r.salon_email) {
@@ -85,7 +95,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
         subject: action === 'cancel' ? `Cancelled online: ${r.client_name}, ${before}` : `Moved online: ${r.client_name} → ${when}`,
         html: emailLayout(action === 'cancel' ? 'A client cancelled online' : 'A client moved their appointment',
           detailsTable(action === 'cancel'
-            ? [['Client', r.client_name], ['Was booked', before], ['Services', r.services], ['Online payment', refunded ? `${refunded} returned to the client` : kept ? `${kept} kept` : null]]
+            ? [['Client', r.client_name], ['Was booked', before], ['Services', r.services], ['Online payment', refunded ? `${cash(refunded, r.locale)} returned to the client` : kept ? `${cash(kept, r.locale)} kept` : null]]
             : [['Client', r.client_name], ['New time', when], ['Was', before], ['Services', r.services]])),
       }))
     }

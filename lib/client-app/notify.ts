@@ -1,6 +1,7 @@
 import 'server-only'
 import type { SupabaseClient } from '@supabase/supabase-js'
-import { clientText, type ClientLang } from '@/lib/client-i18n'
+import type { ClientLang } from '@/lib/client-i18n'
+import { serverText } from '@/lib/client-words'
 import { SUPPORT_EMAIL } from '@/lib/email'
 import { pushEndpointOk } from './core'
 import { pushConfig, sendPush, type PushTarget } from './webpush'
@@ -9,7 +10,7 @@ type Device = PushTarget & { id: string; lang: ClientLang; slug: string; salon: 
 
 /** Lock screens are read by others, so a notification says when, never what was booked. */
 export function noticeFor(d: Pick<Device, 'lang' | 'salon' | 'date' | 'time' | 'locale' | 'time_format'>, kind: 'reminder' | 'confirmed') {
-  const L = clientText(d.lang)
+  const L = serverText(d.lang)
   const when = L.t('{date} at {time}', { date: L.date(d.date, d.locale), time: L.time(d.time, d.time_format) })
   return { title: d.salon, body: kind === 'reminder' ? L.t('Your appointment: {when}', { when }) : L.t('Your appointment is confirmed: {when}', { when }) }
 }
